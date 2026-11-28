@@ -15,6 +15,7 @@ import { cabecalho, dado, estiloLegenda, estiloTitulo } from "./export-excel";
 import {
   assinaturaDaImagem,
   conferirDestinatarios,
+  contatosUsados,
   conferirImagemDaAssinatura,
   digitosDoCnj,
   extrairAssinaturaDoHtml,
@@ -26,6 +27,7 @@ import {
   htmlDoEmail,
   statusAposEnvio,
   type AssinaturaDoEmail,
+  type Contato,
   type EventoNegociacao,
   type ImagemDaAssinatura,
   type ImagemEmbutida,
@@ -330,14 +332,42 @@ export interface PainelDeNegociacao {
   remetenteNome: string | null;
   /** A assinatura que sai com o e-mail da caixa que envia (a do Outlook ou a imagem de Envio). */
   assinatura: AssinaturaDoEmail | null;
+  /** Endereços já usados nos e-mails e os dos advogados, para sugerir em Para e Cc. */
+  contatos: Contato[];
+}
+
+/** Os endereços dos e-mails já trocados nos acordos (os mais recentes), para as sugestões de Para e Cc. */
+async function enderecosUsados(): Promise<{ para: string[]; cc: string[]; remetente: string | null; quando: string }[]> {
+  const { data, error } = await db()
+    .from("proc_negociacao_eventos")
+    .select("para, cc, remetente, criado_em")
+    .in("tipo", ["email_enviado", "email_rascunho", "email_recebido"])
+    .order("criado_em", { ascending: false })
+    .limit(3000);
+  if (error) {
+    // Sem a migration das conversas, não há a coluna cc: as sugestões saem só dos advogados.
+    if (faltaMigration(error)) return [];
+    falhou("carregar os endereços usados", error);
+  }
+  return ((data ?? []) as Record<string, unknown>[]).map((linha) => ({
+    para: Array.isArray(linha.para) ? (linha.para as string[]) : [],
+    cc: Array.isArray(linha.cc) ? (linha.cc as string[]) : [],
+    remetente: texto(linha.remetente),
+    quando: String(linha.criado_em ?? ""),
+  }));
 }
 
 /** Todos os processos trabalhistas com a negociação de cada um. */
 export async function carregarPainelDeNegociacao(ator: Ator): Promise<PainelDeNegociacao> {
-  const [linhas, configuracao] = await Promise.all([idsTrabalhistas().then(linhasDoPainel), configuracaoDosAcordos()]);
+  const [linhas, configuracao, usados] = await Promise.all([idsTrabalhistas().then(linhasDoPainel), configuracaoDosAcordos(), enderecosUsados()]);
   const remetente = caixaQueEnvia(configuracao, ator);
   const assinatura = await assinaturaDoEnvio(remetente, configuracao, { buscar: true }).catch(() => assinaturaDaImagem(configuracao.assinaturaImagem));
-  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome, assinatura };
+  const contatos = contatosUsados(
+    [...usados, { para: [], cc: configuracao.cc, remetente: null, quando: "" }],
+    linhas.flatMap((linha) => linha.advogados),
+    [remetente]
+  );
+  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome, assinatura, contatos };
 }
 
 const COLUNAS_EVENTO = "id, tipo, descricao, valor, para, remetente, assunto, corpo, autor_nome, criado_em";

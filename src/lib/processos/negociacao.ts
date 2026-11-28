@@ -438,6 +438,50 @@ export function textoSemImagens(texto: string): string {
     .trim();
 }
 
+const MINUSCULAS = new Set(["de", "da", "do", "das", "dos", "e"]);
+
+/** Nome em caixa alta (como vem da peça) fica em caixa de título; o resto fica como está. */
+export function nomeLegivel(nome: string): string {
+  if (nome !== nome.toLocaleUpperCase("pt-BR")) return nome;
+  return nome
+    .toLocaleLowerCase("pt-BR")
+    .split(/\s+/)
+    .map((parte, indice) => (indice && MINUSCULAS.has(parte) ? parte : parte.charAt(0).toLocaleUpperCase("pt-BR") + parte.slice(1)))
+    .join(" ");
+}
+
+/** Um endereço que já apareceu nos e-mails (para sugerir em Para e Cc, como o Outlook). */
+export interface Contato {
+  email: string;
+  nome: string | null;
+}
+
+/**
+ * Os endereços para sugerir: os dos e-mails já trocados (os mais recentes e mais usados primeiro) e os dos
+ * advogados do cadastro, com o nome quando se sabe. A caixa que envia fica de fora.
+ */
+export function contatosUsados(
+  emails: { para: string[]; cc: string[]; remetente: string | null; quando: string }[],
+  advogados: { nome: string; emails: string[] }[],
+  excluir: (string | null | undefined)[] = []
+): Contato[] {
+  const fora = new Set(excluir.filter(Boolean).map((item) => String(item).toLowerCase()));
+  const placar = new Map<string, { usos: number; ultimo: string }>();
+  for (const email of emails) {
+    for (const endereco of [...email.para, ...email.cc, ...(email.remetente ? [email.remetente] : [])]) {
+      const chave = endereco.trim().toLowerCase();
+      if (!chave || fora.has(chave)) continue;
+      const atual = placar.get(chave) ?? { usos: 0, ultimo: "" };
+      placar.set(chave, { usos: atual.usos + 1, ultimo: email.quando > atual.ultimo ? email.quando : atual.ultimo });
+    }
+  }
+  const nomes = new Map<string, string>();
+  for (const advogado of advogados) for (const email of advogado.emails) if (!nomes.has(email.toLowerCase())) nomes.set(email.toLowerCase(), advogado.nome);
+  const usados = [...placar.entries()].sort((a, b) => b[1].ultimo.localeCompare(a[1].ultimo) || b[1].usos - a[1].usos).map(([email]) => email);
+  const lista = [...new Set([...usados, ...[...nomes.keys()].filter((email) => !fora.has(email))])];
+  return lista.map((email) => ({ email, nome: nomes.has(email) ? nomeLegivel(nomes.get(email) as string) : null }));
+}
+
 /* ------------------------------------------------- agrupamento por advogado */
 
 function semAcento(texto: string): string {

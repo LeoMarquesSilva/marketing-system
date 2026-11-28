@@ -10,6 +10,7 @@ import {
   STATUS_NEGOCIACAO,
   agruparPorAdvogado,
   gerarEml,
+  nomeLegivel,
   montarEmailDeAcordo,
   rotuloDoStatus,
   saudacaoPelaHora,
@@ -350,18 +351,6 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
 
 /** Quantos advogados aparecem no grupo antes de "ver os outros". */
 const ADVOGADOS_VISIVEIS = 6;
-
-const MINUSCULAS = new Set(["de", "da", "do", "das", "dos", "e"]);
-
-/** Nome em caixa alta (como vem da peça) fica em caixa de título; o resto fica como está. */
-function nomeLegivel(nome: string): string {
-  if (nome !== nome.toLocaleUpperCase("pt-BR")) return nome;
-  return nome
-    .toLocaleLowerCase("pt-BR")
-    .split(/\s+/)
-    .map((parte, indice) => (indice && MINUSCULAS.has(parte) ? parte : parte.charAt(0).toLocaleUpperCase("pt-BR") + parte.slice(1)))
-    .join(" ");
-}
 
 function GrupoNaLista({
   grupo,
@@ -717,6 +706,7 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
           setTexto(valor);
         }}
         assinatura={painel.assinatura}
+        contatos={painel.contatos}
         dicaDoTexto={editado ? "Editado à mão: trocar os processos não refaz o texto." : painel.assinatura?.origem === "outlook" ? "O nome da empresa vem do cliente do processo; a assinatura do Outlook vai embaixo do texto." : "O nome da empresa vem do cliente do processo. Sem assinatura do Outlook: vai o texto de Envio (ou o seu nome)."}
         antesDoTexto={
           <fieldset className="rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2">
@@ -1035,6 +1025,7 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
         ccPadrao={painel.configuracao.cc}
         assinatura={assinaturaEmTexto(painel)}
         assinaturaDoEmail={painel.assinatura}
+        contatos={painel.contatos}
         envioPeloOutlook={painel.envioPeloOutlook}
         onAtualizar={() => setVersaoEventos((atual) => atual + 1)}
       />

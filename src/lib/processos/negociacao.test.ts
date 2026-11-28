@@ -7,6 +7,7 @@ import {
   CID_DA_ASSINATURA,
   conferirDestinatarios,
   conferirImagemDaAssinatura,
+  contatosUsados,
   conversaDosEventos,
   copiasDaMesmaMensagem,
   destinatariosDaResposta,
@@ -321,5 +322,24 @@ describe("assinatura do Outlook", () => {
   it("o texto da conversa sai sem os marcadores das imagens", () => {
     expect(textoSemImagens("Att,\n\n[signature_1234567890]\n\nDe: Fulana")).toBe("Att,\n\nDe: Fulana");
     expect(textoSemImagens("Logo [cid:image001.png@01DA] aqui")).toBe("Logo  aqui");
+  });
+});
+
+describe("endereços sugeridos em Para e Cc", () => {
+  it("os mais recentes primeiro, com o nome do advogado, sem a caixa que envia", () => {
+    const contatos = contatosUsados(
+      [
+        { para: ["velho@exemplo.adv.br"], cc: ["equipe@exemplo.com.br"], remetente: "caixa@exemplo.com.br", quando: "2026-11-01T10:00:00Z" },
+        { para: ["Novo@Exemplo.adv.br"], cc: [], remetente: "caixa@exemplo.com.br", quando: "2026-11-20T10:00:00Z" },
+      ],
+      [{ nome: "Ana Exemplo", emails: ["novo@exemplo.adv.br"] }, { nome: "Bia Exemplo", emails: ["bia@exemplo.adv.br"] }],
+      ["caixa@exemplo.com.br"]
+    );
+    expect(contatos).toEqual([
+      { email: "novo@exemplo.adv.br", nome: "Ana Exemplo" },
+      { email: "velho@exemplo.adv.br", nome: null },
+      { email: "equipe@exemplo.com.br", nome: null },
+      { email: "bia@exemplo.adv.br", nome: "Bia Exemplo" },
+    ]);
   });
 });
