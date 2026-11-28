@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CheckCheck, ChevronDown, ChevronUp, Download, FileSpreadsheet, FileUp, Handshake, History, LoaderCircle, Mail, MailCheck, MailSearch, PencilLine, RefreshCw, Scale, Send, Settings2, Sparkles, TriangleAlert, UserCheck, Users } from "lucide-react";
+import { CheckCheck, ChevronDown, ChevronUp, Download, FileSpreadsheet, FileText, FileUp, Handshake, History, LoaderCircle, Mail, MailCheck, MailSearch, PencilLine, RefreshCw, Scale, Send, Settings2, Sparkles, TriangleAlert, UserCheck, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,6 +19,9 @@ import {
   type Negociacao,
   type StatusNegociacao,
 } from "@/lib/processos/negociacao";
+import type { AutosDoProcesso, DocumentoAutos } from "@/lib/processos/autos-types";
+import type { PedidoTrabalhista } from "@/lib/processos/trabalhista";
+import { RESULTADOS_PEDIDO } from "@/lib/processos/trabalhista-opcoes";
 import type { ConfiguracaoDosAcordos, PainelDeNegociacao, ResultadoImportacao } from "@/lib/processos/negociacao-server";
 import type { ResultadoDaConferencia } from "@/lib/processos/negociacao-conversa-server";
 import { formatarReais } from "@/lib/processos/trabalhista";
@@ -28,7 +31,8 @@ import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { Seletor, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, Busca, Campo, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, type TomSelo } from "../vistagem/ui";
 import { CompositorDeEmail, ConversaDoAcordo, DialogoConfiguracaoDoEnvio, ResumoDoEnvio, listaDeEmails } from "./acordos-conversa";
-import { formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
+import { abrirAutos, formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
+import { VisualizadorAutos } from "./visualizador-autos";
 
 const BASE = "/acordos-trabalhistas";
 
@@ -224,6 +228,8 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
         </Indicador>
       </Indicadores>
 
+      {/* Os autos abrem aqui, por cima da negociação (o navegador embutido do app não abre aba nova). */}
+      <VisualizadorAutos />
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
       {erro ? (
         <Aviso
@@ -609,7 +615,7 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
   }
 
   function baixarRascunho() {
-    baixarArquivo(gerarEml({ para: destinatarios, cc: copias, assunto, texto, de: painel.remetente }), `pretensao-acordo-${(numeros[0] ?? "processo").replace(/\D/g, "")}.eml`, "message/rfc822");
+    baixarArquivo(gerarEml({ para: destinatarios, cc: copias, assunto, texto, de: painel.remetente, imagem: painel.configuracao.assinaturaImagem }), `pretensao-acordo-${(numeros[0] ?? "processo").replace(/\D/g, "")}.eml`, "message/rfc822");
     setRascunhoBaixado(true);
   }
 
@@ -640,6 +646,7 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
           cc={copias}
           assunto={assunto}
           texto={texto}
+          imagemDaAssinatura={painel.configuracao.assinaturaImagem}
           extra={
             <div className="flex gap-3">
               <dt className="w-16 shrink-0 text-xs text-muted-foreground">Processos</dt>
@@ -702,6 +709,7 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
           setEditado(true);
           setTexto(valor);
         }}
+        imagemDaAssinatura={painel.configuracao.assinaturaImagem}
         dicaDoTexto={editado ? "Editado à mão: trocar os processos não refaz o texto." : painel.configuracao.assinatura ? "O nome da empresa vem do cliente do processo; a assinatura, de Envio." : "O nome da empresa vem do cliente do processo. A assinatura é o seu nome: cadastre a assinatura completa em Envio."}
         antesDoTexto={
           <fieldset className="rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2">
@@ -740,6 +748,165 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
 
 /* ------------------------------------------------------- negociação */
 
+/**
+ * Abre os autos do processo (o PDF guardado no ORQESTRAI) no visualizador, sem sair da negociação. Com mais de um
+ * PDF, mostra a lista para escolher.
+ */
+function BotaoDosAutos({ processoId }: { processoId: string }) {
+  const [estado, setEstado] = useState<{ carregando: boolean; documentos: DocumentoAutos[] | null; erro: string }>({ carregando: false, documentos: null, erro: "" });
+
+  async function abrir(documentoId: string) {
+    try {
+      await abrirAutos(documentoId);
+    } catch (falha) {
+      setEstado((atual) => ({ ...atual, erro: mensagemDeErro(falha) }));
+    }
+  }
+
+  async function verAutos() {
+    if (estado.documentos) return setEstado({ carregando: false, documentos: null, erro: "" });
+    setEstado({ carregando: true, documentos: null, erro: "" });
+    try {
+      const { autos } = await processosApi.get<{ autos: AutosDoProcesso }>(`/${processoId}/autos`);
+      const documentos = autos.documentos.filter((documento) => !documento.arquivoRemovidoEm).sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+      if (documentos.length === 1) {
+        setEstado({ carregando: false, documentos: null, erro: "" });
+        await abrir(documentos[0].id);
+        return;
+      }
+      setEstado({ carregando: false, documentos, erro: documentos.length ? "" : "Nenhum PDF dos autos guardado: peça ao robô ou anexe na ficha." });
+    } catch (falha) {
+      setEstado({ carregando: false, documentos: null, erro: mensagemDeErro(falha) });
+    }
+  }
+
+  return (
+    <div className="relative">
+      <Button size="xs" variant="outline" onClick={() => void verAutos()} disabled={estado.carregando}>
+        {estado.carregando ? <LoaderCircle className="animate-spin" /> : <FileText />} Ver os autos
+      </Button>
+      {estado.erro || estado.documentos?.length ? (
+        <div className="absolute right-0 top-full z-10 mt-1 w-80 rounded-md border border-[#dce9eb] bg-white p-2 shadow-lg">
+          {estado.erro ? <p className="text-xs text-amber-800">{estado.erro}</p> : null}
+          {estado.documentos?.length ? (
+            <ul className="space-y-1">
+              {estado.documentos.map((documento) => (
+                <li key={documento.id}>
+                  <button type="button" onClick={() => void abrir(documento.id)} className="w-full rounded px-2 py-1 text-left text-xs hover:bg-[#f2f8f9]">
+                    <span className="block truncate font-medium text-[#10293a]">{documento.nome}</span>
+                    <span className="text-muted-foreground">
+                      {documento.paginas ? `${documento.paginas} páginas · ` : ""}
+                      {dia(documento.criadoEm)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** O ponto em que a negociação está: status, quando o e-mail saiu e quando veio a resposta. */
+function SituacaoDaNegociacao({ status, enviadoEm, respondidoEm, emails }: { status: StatusNegociacao; enviadoEm: string | null; respondidoEm: string | null; emails: number }) {
+  const item = (rotulo: string, valor: ReactNode, destaque = false) => (
+    <div className="min-w-0">
+      <dt className="text-[11px] text-muted-foreground">{rotulo}</dt>
+      <dd className={cn("truncate text-sm font-medium tabular-nums", destaque ? "text-[#10293a]" : "text-muted-foreground")}>{valor}</dd>
+    </div>
+  );
+  return (
+    <dl className="grid grid-cols-2 gap-3 rounded-lg border border-[#dce9eb] bg-[#f7fbfc] px-3 py-2 sm:grid-cols-4">
+      {item("Status", <Selo tom={TOM_STATUS[status]}>{rotuloDoStatus(status)}</Selo>, true)}
+      {item("E-mail enviado em", enviadoEm ? formatarDataHora(enviadoEm) : "Ainda não", Boolean(enviadoEm))}
+      {item("Respondido em", respondidoEm ? formatarDataHora(respondidoEm) : "Sem resposta", Boolean(respondidoEm))}
+      {item("E-mails na conversa", emails, emails > 0)}
+    </dl>
+  );
+}
+
+/** O que a pessoa precisa do processo para negociar: partes, órgão, datas, valores e os pedidos. */
+function DadosDoProcesso({ linha, pedidos }: { linha: LinhaNegociacao; pedidos: PedidoTrabalhista[] | null }) {
+  const [todos, setTodos] = useState(false);
+  const capa = linha.capa;
+  const local = [capa?.orgaoJulgador, capa?.comarca ?? [capa?.cidade, capa?.uf].filter(Boolean).join("/")].filter(Boolean).join(" · ");
+  const item = (rotulo: string, valor: ReactNode, classe?: string) => (
+    <div className={cn("min-w-0", classe)}>
+      <dt className="text-[11px] text-muted-foreground">{rotulo}</dt>
+      <dd className="break-words text-sm text-[#10293a]">{valor || "—"}</dd>
+    </div>
+  );
+  const visiveis = pedidos ? (todos ? pedidos : pedidos.slice(0, 6)) : [];
+  const resultado = (pedido: PedidoTrabalhista) => {
+    const valor = pedido.resultadoRr ?? pedido.resultadoAcordao ?? pedido.resultadoSentenca;
+    return valor ? RESULTADOS_PEDIDO.find((item) => item.valor === valor)?.rotulo ?? valor : null;
+  };
+  return (
+    <section aria-label="Dados do processo" className="overflow-hidden rounded-lg border border-[#dce9eb] bg-white">
+      <header className="flex flex-wrap items-center gap-2 border-b border-[#eef3f5] px-3 py-1.5">
+        <p className="flex items-center gap-1.5 text-xs font-semibold uppercase text-[#285f7a]">
+          <Scale className="size-3.5" aria-hidden /> Processo
+        </p>
+        <div className="ml-auto flex items-center gap-2">
+          <BotaoDosAutos processoId={linha.processoId} />
+          <Link href={`/operacoes-legais/processos/${linha.processoId}?de=trabalhista`} target="_blank" className="text-xs font-medium text-[#285f7a] underline-offset-4 hover:underline">
+            Abrir a ficha
+          </Link>
+        </div>
+      </header>
+      <dl className="grid gap-x-4 gap-y-2 px-3 py-2 sm:grid-cols-3">
+        {item("Reclamante", linha.reclamante)}
+        {item("Cliente (reclamada)", linha.cliente)}
+        {item("Ação", capa?.acao)}
+        {item("Vara / comarca", local)}
+        {item("Distribuição", capa?.dataDistribuicao ? dia(capa.dataDistribuicao) : null)}
+        {item("Fase / situação", [linha.fase, capa?.situacao].filter(Boolean).join(" · "))}
+        {item("Valor da ação", capa?.valorAcao !== null && capa?.valorAcao !== undefined ? real(capa.valorAcao) : null)}
+        {item(
+          "Risco (valor + reflexos)",
+          linha.riscoTotal !== null ? (
+            <>
+              <span className="font-semibold">{real(linha.riscoTotal)}</span>
+              {linha.riscoValor !== null ? <span className="text-xs text-muted-foreground"> ({real(linha.riscoValor)} + {real(linha.riscoReflexos)})</span> : null}
+            </>
+          ) : null
+        )}
+        {item("Advogado responsável", linha.advogadoResponsavel)}
+      </dl>
+      <div className="border-t border-[#eef3f5] px-3 py-2">
+        <p className="mb-1 text-[11px] text-muted-foreground">Pedidos{pedidos?.length ? ` (${pedidos.length})` : ""}</p>
+        {pedidos === null ? (
+          <p className="text-xs text-muted-foreground">Carregando…</p>
+        ) : pedidos.length ? (
+          <>
+            <ul className="divide-y divide-[#f1f5f6] text-sm">
+              {visiveis.map((pedido) => (
+                <li key={pedido.id} className="flex flex-wrap items-baseline gap-x-3 py-1">
+                  <span className="min-w-0 flex-1 text-[#10293a]">{pedido.pedido}</span>
+                  {resultado(pedido) ? <span className="text-xs text-muted-foreground">{resultado(pedido)}</span> : null}
+                  <span className="w-28 shrink-0 text-right tabular-nums">{pedido.valorPedido !== null ? real(pedido.valorPedido) : "—"}</span>
+                </li>
+              ))}
+            </ul>
+            {pedidos.length > 6 ? (
+              <button type="button" onClick={() => setTodos((atual) => !atual)} className="mt-1 text-xs font-medium text-[#285f7a] hover:underline">
+                {todos ? "Mostrar menos" : `Ver os outros ${pedidos.length - 6} pedidos`}
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <p className="text-xs text-muted-foreground">Nenhum pedido lançado no saneamento.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** O histórico mostra o que não está na conversa: status, propostas, valores e e-mails sem a conversa do Outlook. */
+const noHistorico = (evento: EventoNegociacao) => evento.tipo !== "email_recebido" && !(evento.tipo === "email_enviado" && evento.mensagemId);
+
 function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaNegociacao; painel: PainelDeNegociacao; onFechar: () => void; onSalvo: (negociacao: Negociacao) => void }) {
   const n = linha.negociacao;
   const valor = (numero: number | null) => (numero === null ? "" : numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
@@ -757,6 +924,7 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
     observacoes: n.observacoes ?? "",
   });
   const [eventos, setEventos] = useState<EventoNegociacao[] | null>(null);
+  const [pedidos, setPedidos] = useState<PedidoTrabalhista[] | null>(null);
   const [versaoEventos, setVersaoEventos] = useState(0);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
@@ -768,6 +936,18 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
       () => setEventos([])
     );
   }, [linha.processoId, versaoEventos]);
+
+  useEffect(() => {
+    processosApi.get<{ trabalhista: { pedidos: PedidoTrabalhista[] } }>(`/${linha.processoId}/trabalhista`).then(
+      (resposta) => setPedidos(resposta.trabalhista.pedidos),
+      () => setPedidos([])
+    );
+  }, [linha.processoId]);
+
+  // As datas de envio e de resposta vêm da conversa quando ela é mais nova que a da negociação.
+  const emails = (eventos ?? []).filter((evento) => evento.tipo === "email_enviado" || evento.tipo === "email_rascunho" || evento.tipo === "email_recebido");
+  const primeiroEnvio = emails.filter((evento) => evento.tipo !== "email_recebido").map((evento) => evento.mensagemEm ?? evento.quando).sort()[0] ?? n.enviadoEm;
+  const primeiraResposta = emails.filter((evento) => evento.tipo === "email_recebido").map((evento) => evento.mensagemEm ?? evento.quando).sort()[0] ?? n.respondidoEm;
 
   async function salvar() {
     setSalvando(true);
@@ -796,8 +976,8 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
       ocupado={salvando}
       icone={Handshake}
       titulo={`Negociação — ${linha.cnj ?? linha.ci ?? ""}`}
-      descricao={`${linha.reclamante ?? "Reclamante"} · risco ${real(linha.riscoTotal)}`}
-      className="sm:max-w-3xl"
+      descricao={`${linha.reclamante ?? "Reclamante não cadastrado"} × ${linha.cliente ?? "cliente não cadastrado"}`}
+      className="sm:max-w-4xl"
       rodape={
         <>
           <Button variant="outline" onClick={onFechar} disabled={salvando}>
@@ -810,6 +990,11 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
       }
     >
       {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+      <SituacaoDaNegociacao status={n.status} enviadoEm={primeiroEnvio} respondidoEm={primeiraResposta} emails={emails.length} />
+      <DadosDoProcesso linha={linha} pedidos={pedidos} />
+      <h3 className="flex items-center gap-1 text-xs font-semibold uppercase text-[#285f7a]">
+        <PencilLine className="size-3.5" aria-hidden /> Negociação
+      </h3>
       <div className="grid gap-4 sm:grid-cols-3">
         <Campo rotulo="Status">
           <Seletor valor={f.status} onChange={mudar("status")} opcoes={STATUS_NEGOCIACAO} rotulo="Status da negociação" />
@@ -842,6 +1027,7 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
         eventos={eventos}
         ccPadrao={painel.configuracao.cc}
         assinatura={painel.configuracao.assinatura || painel.remetenteNome}
+        imagemDaAssinatura={painel.configuracao.assinaturaImagem}
         envioPeloOutlook={painel.envioPeloOutlook}
         onAtualizar={() => setVersaoEventos((atual) => atual + 1)}
       />
@@ -851,9 +1037,9 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
         </h3>
         {eventos === null ? (
           <p className="text-xs text-muted-foreground">Carregando…</p>
-        ) : eventos.some((evento) => evento.tipo !== "email_recebido") ? (
+        ) : eventos.some(noHistorico) ? (
           <ul className="max-h-48 divide-y divide-[#eef3f5] overflow-y-auto rounded-md border border-[#e6eef0]">
-            {eventos.filter((evento) => evento.tipo !== "email_recebido").map((evento) => (
+            {eventos.filter(noHistorico).map((evento) => (
               <li key={evento.id} className="px-3 py-1.5">
                 <p className="text-sm">{evento.descricao}</p>
                 {evento.assunto ? <p className="text-xs text-muted-foreground">{evento.assunto}</p> : null}

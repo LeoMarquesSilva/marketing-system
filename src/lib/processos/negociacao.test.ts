@@ -3,10 +3,14 @@ import {
   agruparPorAdvogado,
   assuntoDeResposta,
   chaveDoAdvogado,
+  CID_DA_ASSINATURA,
   conferirDestinatarios,
+  conferirImagemDaAssinatura,
   conversaDosEventos,
+  copiasDaMesmaMensagem,
   destinatariosDaResposta,
   gerarEml,
+  htmlDoEmail,
   juntarAdvogados,
   lerPlanilhaDeValores,
   listaPorExtenso,
@@ -253,5 +257,41 @@ describe("conversa por e-mail", () => {
     expect(assuntoDeResposta("Pretensão para acordo")).toBe("RE: Pretensão para acordo");
     expect(assuntoDeResposta("RES: Pretensão")).toBe("RES: Pretensão");
     expect(assuntoDeResposta("re: Pretensão")).toBe("re: Pretensão");
+  });
+});
+
+describe("cópias do mesmo e-mail na conversa", () => {
+  it("junta as cópias de Enviados e Caixa de Entrada pelo Message-ID", () => {
+    const grupos = copiasDaMesmaMensagem([
+      { id: "enviado-1", internetId: "<a@exemplo>" },
+      { id: "entrada-1", internetId: "<a@exemplo>" },
+      { id: "enviado-2", internetId: "<b@exemplo>" },
+      { id: "sem-id", internetId: null },
+    ]);
+    expect(grupos.map((grupo) => grupo.map((item) => item.id))).toEqual([["enviado-1", "entrada-1"], ["enviado-2"], ["sem-id"]]);
+  });
+});
+
+describe("imagem da assinatura", () => {
+  const png = { nome: "assinatura.png", tipo: "image/png", base64: "iVBORw0KGgo=" };
+
+  it("vai no fim do HTML, referida pelo Content-ID", () => {
+    expect(htmlDoEmail("Olá", png)).toContain(`src="cid:${CID_DA_ASSINATURA}"`);
+    expect(htmlDoEmail("Olá", null)).not.toContain("cid:");
+  });
+
+  it("confere tipo e tamanho; null tira a imagem", () => {
+    expect(conferirImagemDaAssinatura(null)).toBeNull();
+    expect(conferirImagemDaAssinatura({ ...png, base64: `data:image/png;base64,${png.base64}` })).toEqual(png);
+    expect(() => conferirImagemDaAssinatura({ ...png, tipo: "image/svg+xml" })).toThrow(/PNG, JPG ou GIF/);
+    expect(() => conferirImagemDaAssinatura({ ...png, base64: "A".repeat(500_000) })).toThrow(/300 KB/);
+  });
+
+  it("o rascunho .eml leva a imagem junto do HTML (multipart/related)", () => {
+    const eml = gerarEml({ para: ["advogado@exemplo.adv.br"], assunto: "Teste", texto: "Olá", imagem: png });
+    expect(eml).toContain("multipart/related");
+    expect(eml).toContain(`Content-ID: <${CID_DA_ASSINATURA}>`);
+    expect(eml).toContain(png.base64);
+    expect(gerarEml({ para: ["advogado@exemplo.adv.br"], assunto: "Teste", texto: "Olá" })).not.toContain("multipart/related");
   });
 });

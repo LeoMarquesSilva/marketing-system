@@ -1,11 +1,20 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, LoaderCircle, Mail, RefreshCw, Reply, Send, Settings2 } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, ExternalLink, ImagePlus, LoaderCircle, Mail, RefreshCw, Reply, Send, Settings2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { assuntoDeResposta, conversaDosEventos, destinatariosDaResposta, separarEmails, type EventoNegociacao } from "@/lib/processos/negociacao";
+import {
+  assuntoDeResposta,
+  conversaDosEventos,
+  destinatariosDaResposta,
+  IMAGEM_DA_ASSINATURA_MAXIMA,
+  separarEmails,
+  TIPOS_DA_IMAGEM_DA_ASSINATURA,
+  type EventoNegociacao,
+  type ImagemDaAssinatura,
+} from "@/lib/processos/negociacao";
 import type { ConfiguracaoDosAcordos } from "@/lib/processos/negociacao-server";
 import type { ResultadoDaConferencia } from "@/lib/processos/negociacao-conversa-server";
 import { cn } from "@/lib/utils";
@@ -30,6 +39,20 @@ function LinhaDoCabecalho({ rotulo, children }: { rotulo: string; children: Reac
 
 const campoSemBorda = "h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0";
 
+const urlDaImagem = (imagem: ImagemDaAssinatura) => `data:${imagem.tipo};base64,${imagem.base64}`;
+
+/** A imagem da assinatura como vai no fim do e-mail. */
+export function ImagemDaAssinaturaNoEmail({ imagem }: { imagem: ImagemDaAssinatura | null | undefined }) {
+  if (!imagem) return null;
+  return (
+    <div className="rounded-md border border-dashed border-[#dce9eb] bg-white px-3 py-2">
+      <p className="mb-1 text-[11px] text-muted-foreground">Imagem da assinatura, no fim do e-mail</p>
+      {/* eslint-disable-next-line @next/next/no-img-element -- imagem em data: guardada na configuração */}
+      <img src={urlDaImagem(imagem)} alt="Assinatura" className="max-h-40 max-w-full object-contain" />
+    </div>
+  );
+}
+
 /**
  * O e-mail como no Outlook: De (a caixa que envia), Para, Cc, Assunto e o texto. `antesDoTexto` entra entre o
  * cabeçalho e o corpo (ex.: os processos do e-mail).
@@ -46,6 +69,7 @@ export function CompositorDeEmail({
   onTexto,
   dicaDoTexto,
   antesDoTexto,
+  imagemDaAssinatura,
 }: {
   de: string | null;
   para: string;
@@ -58,6 +82,7 @@ export function CompositorDeEmail({
   onTexto: (valor: string) => void;
   dicaDoTexto?: ReactNode;
   antesDoTexto?: ReactNode;
+  imagemDaAssinatura?: ImagemDaAssinatura | null;
 }) {
   return (
     <div className="space-y-3">
@@ -84,12 +109,29 @@ export function CompositorDeEmail({
         <Textarea value={texto} rows={14} onChange={(evento) => onTexto(evento.target.value)} className="min-h-64 bg-white font-sans text-sm leading-relaxed" aria-label="Texto do e-mail" />
         {dicaDoTexto ? <p className="text-xs text-muted-foreground">{dicaDoTexto}</p> : null}
       </div>
+      <ImagemDaAssinaturaNoEmail imagem={imagemDaAssinatura} />
     </div>
   );
 }
 
 /** O resumo da confirmação (antes de qualquer e-mail sair). */
-export function ResumoDoEnvio({ de, para, cc, assunto, texto, extra }: { de: string | null; para: string[]; cc: string[]; assunto: string; texto: string; extra?: ReactNode }) {
+export function ResumoDoEnvio({
+  de,
+  para,
+  cc,
+  assunto,
+  texto,
+  extra,
+  imagemDaAssinatura,
+}: {
+  de: string | null;
+  para: string[];
+  cc: string[];
+  assunto: string;
+  texto: string;
+  extra?: ReactNode;
+  imagemDaAssinatura?: ImagemDaAssinatura | null;
+}) {
   const linha = (rotulo: string, valor: ReactNode) => (
     <div className="flex gap-3">
       <dt className="w-16 shrink-0 text-xs text-muted-foreground">{rotulo}</dt>
@@ -106,6 +148,7 @@ export function ResumoDoEnvio({ de, para, cc, assunto, texto, extra }: { de: str
         {extra}
       </dl>
       <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md border border-[#dce9eb] bg-[#f7fbfc] p-3 font-sans text-sm">{texto}</pre>
+      <ImagemDaAssinaturaNoEmail imagem={imagemDaAssinatura} />
     </>
   );
 }
@@ -117,6 +160,22 @@ export function DialogoConfiguracaoDoEnvio({ configuracao, onFechar, onSalvo }: 
   const [remetente, setRemetente] = useState(configuracao.remetente ?? "");
   const [cc, setCc] = useState(juntar(configuracao.cc));
   const [assinatura, setAssinatura] = useState(configuracao.assinatura ?? "");
+  const [imagem, setImagem] = useState<ImagemDaAssinatura | null>(configuracao.assinaturaImagem);
+  const arquivo = useRef<HTMLInputElement>(null);
+
+  function escolherImagem(lista: FileList | null) {
+    const escolhido = lista?.[0];
+    if (!escolhido) return;
+    setErro("");
+    if (!TIPOS_DA_IMAGEM_DA_ASSINATURA.includes(escolhido.type)) return setErro("A imagem da assinatura precisa ser PNG, JPG ou GIF.");
+    if (escolhido.size > IMAGEM_DA_ASSINATURA_MAXIMA) return setErro("A imagem da assinatura passa de 300 KB: use uma menor.");
+    const leitor = new FileReader();
+    leitor.onload = () => {
+      const url = String(leitor.result ?? "");
+      setImagem({ nome: escolhido.name, tipo: escolhido.type, base64: url.slice(url.indexOf(",") + 1) });
+    };
+    leitor.readAsDataURL(escolhido);
+  }
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
 
@@ -124,7 +183,7 @@ export function DialogoConfiguracaoDoEnvio({ configuracao, onFechar, onSalvo }: 
     setSalvando(true);
     setErro("");
     try {
-      const resposta = await processosApi.put<{ configuracao: ConfiguracaoDosAcordos }>(`${BASE}/configuracao`, { remetente: remetente.trim(), cc: listaDeEmails(cc), assinatura });
+      const resposta = await processosApi.put<{ configuracao: ConfiguracaoDosAcordos }>(`${BASE}/configuracao`, { remetente: remetente.trim(), cc: listaDeEmails(cc), assinatura, assinaturaImagem: imagem });
       onSalvo(resposta.configuracao);
     } catch (falha) {
       setErro(mensagemDeErro(falha));
@@ -166,6 +225,30 @@ export function DialogoConfiguracaoDoEnvio({ configuracao, onFechar, onSalvo }: 
       >
         <Textarea value={assinatura} onChange={(evento) => setAssinatura(evento.target.value)} rows={5} placeholder={"Nome\nCargo | OAB\nEscritório\nTelefone"} maxLength={1500} />
       </Campo>
+      <Campo
+        rotulo="Imagem da assinatura"
+        dica="A assinatura do Outlook costuma ser uma imagem: salve-a (PNG ou JPG, até 300 KB) e escolha aqui. Ela vai embutida no fim do e-mail, abaixo do texto."
+      >
+        <div className="space-y-2">
+          {imagem ? (
+            <div className="rounded-md border border-[#dce9eb] bg-white p-2">
+              {/* eslint-disable-next-line @next/next/no-img-element -- prévia em data: */}
+              <img src={urlDaImagem(imagem)} alt="Imagem da assinatura" className="max-h-40 max-w-full object-contain" />
+            </div>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <input ref={arquivo} type="file" accept={TIPOS_DA_IMAGEM_DA_ASSINATURA.join(",")} className="hidden" onChange={(evento) => { escolherImagem(evento.target.files); evento.target.value = ""; }} />
+            <Button type="button" size="sm" variant="outline" onClick={() => arquivo.current?.click()}>
+              <ImagePlus /> {imagem ? "Trocar imagem" : "Escolher imagem"}
+            </Button>
+            {imagem ? (
+              <Button type="button" size="sm" variant="ghost" onClick={() => setImagem(null)}>
+                <Trash2 /> Tirar a imagem
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </Campo>
       {configuracao.atualizadoPorNome ? (
         <p className="text-xs text-muted-foreground">
           Alterado por {configuracao.atualizadoPorNome}
@@ -178,35 +261,80 @@ export function DialogoConfiguracaoDoEnvio({ configuracao, onFechar, onSalvo }: 
 
 /* ------------------------------------------------------------ conversa */
 
-function MensagemDaConversa({ evento, onResponder }: { evento: EventoNegociacao; onResponder?: () => void }) {
+function MensagemDaConversa({ evento, processoId, onResponder }: { evento: EventoNegociacao; processoId: string; onResponder?: () => void }) {
   const [aberta, setAberta] = useState(false);
+  const [completo, setCompleto] = useState<{ carregando: boolean; html: string; erro: string } | null>(null);
   const recebida = evento.tipo === "email_recebido";
   const corpo = (evento.corpo ?? "").trim();
-  const longo = corpo.split("\n").length > 8 || corpo.length > 700;
+  const longo = corpo.split("\n").length > 10 || corpo.length > 900;
+
+  async function abrirCompleto() {
+    if (completo && !completo.erro) return setCompleto(null);
+    setCompleto({ carregando: true, html: "", erro: "" });
+    try {
+      const resposta = await processosApi.get<{ email: { html: string } }>(`${BASE}/${processoId}/mensagem?id=${encodeURIComponent(evento.mensagemId ?? "")}`);
+      setCompleto({ carregando: false, html: resposta.email.html, erro: "" });
+    } catch (falha) {
+      setCompleto({ carregando: false, html: "", erro: mensagemDeErro(falha) });
+    }
+  }
+
   return (
-    <li className={cn("rounded-md border px-3 py-2", recebida ? "border-[#c9e7d8] bg-[#f3fbf7]" : "border-[#dce9eb] bg-white")}>
-      <div className="flex flex-wrap items-start gap-x-2 gap-y-0.5">
-        {recebida ? <ArrowDownLeft className="mt-0.5 size-3.5 shrink-0 text-emerald-700" aria-label="Recebido" /> : <ArrowUpRight className="mt-0.5 size-3.5 shrink-0 text-[#285f7a]" aria-label="Enviado" />}
-        <p className="min-w-0 flex-1 text-sm">
-          <span className="font-medium">{evento.remetente ?? (evento.tipo === "email_rascunho" ? "Rascunho (.eml)" : "—")}</span>
-          <span className="text-muted-foreground"> → {evento.para.join(", ") || "—"}</span>
-          {evento.cc.length ? <span className="block text-xs text-muted-foreground">Cc: {evento.cc.join(", ")}</span> : null}
-        </p>
-        <span className="text-[11px] text-muted-foreground">{formatarDataHora(evento.mensagemEm ?? evento.quando)}</span>
+    <li className={cn("overflow-hidden rounded-lg border", recebida ? "border-emerald-200" : "border-[#dce9eb]")}>
+      <div className={cn("flex flex-wrap items-start gap-x-3 gap-y-1 px-3 py-2", recebida ? "bg-emerald-50" : "bg-[#f7fbfc]")}>
+        <span
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+            recebida ? "bg-emerald-600 text-white" : "bg-[#285f7a] text-white"
+          )}
+        >
+          {recebida ? <ArrowDownLeft className="size-3" aria-hidden /> : <ArrowUpRight className="size-3" aria-hidden />}
+          {recebida ? "Recebido" : evento.tipo === "email_rascunho" ? "Rascunho (.eml)" : "Enviado"}
+        </span>
+        <div className="min-w-0 flex-1 text-xs leading-relaxed">
+          <p className="truncate">
+            <span className="text-muted-foreground">De </span>
+            <span className="font-medium text-[#10293a]">{evento.remetente ?? "—"}</span>
+          </p>
+          <p className="truncate">
+            <span className="text-muted-foreground">Para </span>
+            {evento.para.join(", ") || "—"}
+          </p>
+          {evento.cc.length ? (
+            <p className="truncate">
+              <span className="text-muted-foreground">Cc </span>
+              {evento.cc.join(", ")}
+            </p>
+          ) : null}
+        </div>
+        <span className="shrink-0 text-xs font-medium tabular-nums text-[#10293a]">{formatarDataHora(evento.mensagemEm ?? evento.quando)}</span>
       </div>
-      {evento.assunto ? <p className="mt-1 text-xs font-medium text-[#10293a]">{evento.assunto}</p> : null}
-      {corpo ? <p className={cn("mt-1 whitespace-pre-wrap text-sm text-[#24323d]", !aberta && longo && "line-clamp-6")}>{corpo}</p> : null}
-      <div className="mt-1 flex flex-wrap items-center gap-2">
-        {longo ? (
-          <Button size="xs" variant="ghost" onClick={() => setAberta((atual) => !atual)}>
-            {aberta ? <ChevronUp /> : <ChevronDown />} {aberta ? "Mostrar menos" : "Mostrar tudo"}
-          </Button>
-        ) : null}
-        {onResponder ? (
-          <Button size="xs" variant="outline" onClick={onResponder} className="ml-auto">
-            <Reply /> Responder
-          </Button>
-        ) : null}
+      <div className="space-y-2 bg-white px-3 py-2">
+        {completo?.html ? (
+          <iframe title="E-mail completo" sandbox="" srcDoc={completo.html} className="h-[28rem] w-full resize-y rounded-md border border-[#e6eef0] bg-white" />
+        ) : corpo ? (
+          <p className={cn("whitespace-pre-wrap text-sm text-[#24323d]", !aberta && longo && "line-clamp-[10]")}>{corpo}</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Sem texto.</p>
+        )}
+        {completo?.erro ? <p className="text-xs text-red-700">{completo.erro}</p> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {longo && !completo?.html ? (
+            <Button size="xs" variant="ghost" onClick={() => setAberta((atual) => !atual)}>
+              {aberta ? <ChevronUp /> : <ChevronDown />} {aberta ? "Mostrar menos" : "Mostrar tudo"}
+            </Button>
+          ) : null}
+          {evento.mensagemId && evento.caixa ? (
+            <Button size="xs" variant="outline" onClick={() => void abrirCompleto()} disabled={completo?.carregando} title="Abre o e-mail como no Outlook, com as imagens (assinatura)">
+              {completo?.carregando ? <LoaderCircle className="animate-spin" /> : <ExternalLink />} {completo?.html ? "Voltar ao texto" : "Ver como no Outlook"}
+            </Button>
+          ) : null}
+          {onResponder ? (
+            <Button size="xs" variant="outline" onClick={onResponder} className="ml-auto">
+              <Reply /> Responder
+            </Button>
+          ) : null}
+        </div>
       </div>
     </li>
   );
@@ -221,6 +349,7 @@ export function ConversaDoAcordo({
   eventos,
   ccPadrao,
   assinatura,
+  imagemDaAssinatura,
   envioPeloOutlook,
   onAtualizar,
 }: {
@@ -229,6 +358,7 @@ export function ConversaDoAcordo({
   ccPadrao: string[];
   /** Vai no fim da resposta, como no e-mail de acordo. */
   assinatura?: string | null;
+  imagemDaAssinatura?: ImagemDaAssinatura | null;
   envioPeloOutlook: boolean;
   onAtualizar: () => void;
 }) {
@@ -301,13 +431,17 @@ export function ConversaDoAcordo({
           </Button>
         ) : null}
       </div>
-      {aviso ? <p className="text-xs text-muted-foreground">{aviso}</p> : null}
+      <p className="text-xs text-muted-foreground">
+        Os e-mails desta negociação, do mais antigo ao mais novo. &quot;Conferir respostas&quot; busca na caixa do Outlook o que chegou (a resposta do advogado
+        aparece como <span className="font-medium text-emerald-700">Recebido</span>).
+      </p>
+      {aviso ? <Aviso tom={/permiss|não está configurado|não foi encontrada|recusou/i.test(aviso) ? "alerta" : "info"}>{aviso}</Aviso> : null}
       {eventos === null ? (
         <p className="text-xs text-muted-foreground">Carregando…</p>
       ) : conversa.length ? (
         <ul className="max-h-[28rem] space-y-2 overflow-y-auto pr-1">
           {conversa.map((evento) => (
-            <MensagemDaConversa key={evento.id} evento={evento} onResponder={evento.mensagemId && evento.caixa && envioPeloOutlook ? () => responder(evento) : undefined} />
+            <MensagemDaConversa key={evento.id} evento={evento} processoId={processoId} onResponder={evento.mensagemId && evento.caixa && envioPeloOutlook ? () => responder(evento) : undefined} />
           ))}
         </ul>
       ) : (
@@ -347,7 +481,7 @@ export function ConversaDoAcordo({
         >
           {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
           {resposta.confirmando ? (
-            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={listaDeEmails(resposta.cc)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} />
+            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={listaDeEmails(resposta.cc)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} imagemDaAssinatura={imagemDaAssinatura} />
           ) : (
             <CompositorDeEmail
               de={resposta.evento.caixa}
@@ -359,6 +493,7 @@ export function ConversaDoAcordo({
               texto={resposta.texto}
               onTexto={(valor) => setResposta({ ...resposta, texto: valor })}
               dicaDoTexto="O e-mail respondido vai citado abaixo do seu texto, como no Outlook."
+              imagemDaAssinatura={imagemDaAssinatura}
             />
           )}
         </DialogoAcao>
