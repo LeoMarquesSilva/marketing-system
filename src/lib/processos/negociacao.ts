@@ -234,11 +234,86 @@ export const TIPOS_DA_IMAGEM_DA_ASSINATURA = ["image/png", "image/jpeg", "image/
 /** Tamanho máximo da imagem da assinatura (bytes). */
 export const IMAGEM_DA_ASSINATURA_MAXIMA = 300 * 1024;
 
-/** Corpo do e-mail: o texto e, no fim, a imagem da assinatura (quando cadastrada). */
-export function htmlDoEmail(texto: string, imagem?: Pick<ImagemDaAssinatura, "tipo"> | null): string {
+/** Imagem embutida no e-mail (referida no HTML por `cid:<contentId>`). */
+export interface ImagemEmbutida extends ImagemDaAssinatura {
+  contentId: string;
+}
+
+/**
+ * A assinatura que vai no fim do e-mail: o bloco HTML (com as imagens por cid:) e as imagens. Vem do Outlook (a
+ * assinatura do último e-mail enviado pela caixa) ou, sem ela, da imagem escolhida em Envio.
+ */
+export interface AssinaturaDoEmail {
+  origem: "outlook" | "imagem";
+  html: string;
+  imagens: ImagemEmbutida[];
+  /** Outlook: quando saiu o e-mail de onde a assinatura foi tirada. */
+  mensagemEm: string | null;
+}
+
+/** A imagem escolhida em Envio como assinatura. */
+export function assinaturaDaImagem(imagem: ImagemDaAssinatura | null | undefined): AssinaturaDoEmail | null {
+  if (!imagem) return null;
+  return {
+    origem: "imagem",
+    html: `<p><img src="cid:${CID_DA_ASSINATURA}" alt="Assinatura" style="max-width: 600px; height: auto;"></p>`,
+    imagens: [{ ...imagem, contentId: CID_DA_ASSINATURA }],
+    mensagemEm: null,
+  };
+}
+
+/** Corpo do e-mail: o texto e, no fim, a assinatura (quando houver). */
+export function htmlDoEmail(texto: string, assinatura?: AssinaturaDoEmail | null): string {
   const corpo = textoParaHtml(texto);
-  if (!imagem) return corpo;
-  return `${corpo}<p><img src="cid:${CID_DA_ASSINATURA}" alt="Assinatura" style="max-width: 600px; height: auto;"></p>`;
+  return assinatura?.html ? `${corpo}<div>${assinatura.html}</div>` : corpo;
+}
+
+/** O HTML da assinatura com as imagens em data: (para a prévia na tela). */
+export function htmlComImagens(assinatura: Pick<AssinaturaDoEmail, "html" | "imagens">): string {
+  let html = assinatura.html;
+  for (const imagem of assinatura.imagens) html = html.split(`cid:${imagem.contentId}`).join(`data:${imagem.tipo};base64,${imagem.base64}`);
+  return html;
+}
+
+/** Tira do HTML o que não vai num e-mail: scripts, estilos de página, eventos (on…) e links javascript:. */
+export function limparHtml(html: string): string {
+  return html
+    .replace(/<(script|style|iframe|object|embed|form)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<(script|iframe|object|embed|form|meta|link)[^>]*>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, "$1=$2#$2");
+}
+
+/** O bloco `<div id="Signature">…</div>` (como o Outlook marca a assinatura), com as divs de dentro. */
+function blocoDaAssinatura(html: string): string | null {
+  const inicio = html.search(/<div\b[^>]*\bid\s*=\s*["']?(x_)?Signature["'\s>]/i);
+  if (inicio < 0) return null;
+  const tag = /<\/?div\b[^>]*>/gi;
+  tag.lastIndex = inicio;
+  let nivel = 0;
+  for (let achado = tag.exec(html); achado; achado = tag.exec(html)) {
+    nivel += achado[0].startsWith("</") ? -1 : 1;
+    if (nivel === 0) return html.slice(inicio, achado.index + achado[0].length);
+  }
+  return null;
+}
+
+/**
+ * A assinatura num e-mail enviado pelo Outlook: o bloco marcado como assinatura (`id="Signature"`, do Outlook novo e
+ * da web) ou, sem ele, as imagens de assinatura (`cid:signature_…`) no fim do corpo. Devolve o HTML limpo e os cids
+ * das imagens que ele usa.
+ */
+export function extrairAssinaturaDoHtml(html: string): { html: string; cids: string[] } | null {
+  let bloco = blocoDaAssinatura(html);
+  if (!bloco) {
+    const imagens = [...html.matchAll(/<img\b[^>]*src\s*=\s*["']cid:(signature[^"'@]*)(@[^"']*)?["'][^>]*>/gi)];
+    if (!imagens.length) return null;
+    bloco = `<p>${imagens.map((item) => item[0]).join("<br>")}</p>`;
+  }
+  const limpo = limparHtml(bloco);
+  const cids = [...new Set([...limpo.matchAll(/cid:([^"'\s>)]+)/gi)].map((item) => item[1]))];
+  if (!limpo.replace(/<[^>]+>/g, "").trim() && !cids.length) return null;
+  return { html: limpo, cids };
 }
 
 /** Confere a imagem da assinatura enviada pela tela ({ nome, tipo, base64 }); null tira a imagem. */
@@ -293,12 +368,13 @@ function quebrarBase64(texto: string): string {
  * Rascunho em .eml: o Outlook abre como mensagem não enviada (X-Unsent), com destinatários, título e texto, para a
  * pessoa conferir e enviar da própria caixa.
  */
-export function gerarEml(params: { para: string[]; cc?: string[]; assunto: string; texto: string; de?: string | null; imagem?: ImagemDaAssinatura | null }): string {
-  const html = htmlDoEmail(params.texto, params.imagem);
+export function gerarEml(params: { para: string[]; cc?: string[]; assunto: string; texto: string; de?: string | null; assinatura?: AssinaturaDoEmail | null }): string {
+  const html = htmlDoEmail(params.texto, params.assinatura);
   const fronteira = "=_orqestrai_acordo";
   const relacionada = "=_orqestrai_acordo_html";
-  // Com a imagem da assinatura, o HTML vai junto com ela (multipart/related), referida por cid:.
-  const parteHtml = params.imagem
+  const imagens = params.assinatura?.imagens ?? [];
+  // Com as imagens da assinatura, o HTML vai junto com elas (multipart/related), referidas por cid:.
+  const parteHtml = imagens.length
     ? [
         `Content-Type: multipart/related; boundary="${relacionada}"`,
         "",
@@ -307,13 +383,15 @@ export function gerarEml(params: { para: string[]; cc?: string[]; assunto: strin
         "Content-Transfer-Encoding: base64",
         "",
         quebrarBase64(base64Utf8(html)),
-        `--${relacionada}`,
-        `Content-Type: ${params.imagem.tipo}; name="${params.imagem.nome.replace(/"/g, "")}"`,
-        "Content-Transfer-Encoding: base64",
-        `Content-ID: <${CID_DA_ASSINATURA}>`,
-        `Content-Disposition: inline; filename="${params.imagem.nome.replace(/"/g, "")}"`,
-        "",
-        quebrarBase64(params.imagem.base64),
+        ...imagens.flatMap((imagem) => [
+          `--${relacionada}`,
+          `Content-Type: ${imagem.tipo}; name="${imagem.nome.replace(/"/g, "")}"`,
+          "Content-Transfer-Encoding: base64",
+          `Content-ID: <${imagem.contentId}>`,
+          `Content-Disposition: inline; filename="${imagem.nome.replace(/"/g, "")}"`,
+          "",
+          quebrarBase64(imagem.base64),
+        ]),
         `--${relacionada}--`,
       ]
     : ["Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", quebrarBase64(base64Utf8(html))];
@@ -350,6 +428,14 @@ export function copiasDaMesmaMensagem<T extends { id: string; internetId: string
     grupos.set(chave, [...(grupos.get(chave) ?? []), mensagem]);
   }
   return [...grupos.values()];
+}
+
+/** O texto do e-mail sem os marcadores das imagens ("[signature_123]", "[cid:image001.png@…]"). */
+export function textoSemImagens(texto: string): string {
+  return texto
+    .replace(/\[(?:cid:)?(?:signature|image|imagem|logo)[^\]\n]{0,120}\]/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /* ------------------------------------------------- agrupamento por advogado */

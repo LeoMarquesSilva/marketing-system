@@ -3,12 +3,14 @@ import {
   agruparPorAdvogado,
   assuntoDeResposta,
   chaveDoAdvogado,
+  assinaturaDaImagem,
   CID_DA_ASSINATURA,
   conferirDestinatarios,
   conferirImagemDaAssinatura,
   conversaDosEventos,
   copiasDaMesmaMensagem,
   destinatariosDaResposta,
+  extrairAssinaturaDoHtml,
   gerarEml,
   htmlDoEmail,
   juntarAdvogados,
@@ -20,6 +22,7 @@ import {
   saudacaoPelaHora,
   statusAposEnvio,
   textoParaHtml,
+  textoSemImagens,
   valorDaCelula,
   type Advogado,
   type EventoNegociacao,
@@ -276,7 +279,7 @@ describe("imagem da assinatura", () => {
   const png = { nome: "assinatura.png", tipo: "image/png", base64: "iVBORw0KGgo=" };
 
   it("vai no fim do HTML, referida pelo Content-ID", () => {
-    expect(htmlDoEmail("Olá", png)).toContain(`src="cid:${CID_DA_ASSINATURA}"`);
+    expect(htmlDoEmail("Olá", assinaturaDaImagem(png))).toContain(`src="cid:${CID_DA_ASSINATURA}"`);
     expect(htmlDoEmail("Olá", null)).not.toContain("cid:");
   });
 
@@ -288,10 +291,35 @@ describe("imagem da assinatura", () => {
   });
 
   it("o rascunho .eml leva a imagem junto do HTML (multipart/related)", () => {
-    const eml = gerarEml({ para: ["advogado@exemplo.adv.br"], assunto: "Teste", texto: "Olá", imagem: png });
+    const eml = gerarEml({ para: ["advogado@exemplo.adv.br"], assunto: "Teste", texto: "Olá", assinatura: assinaturaDaImagem(png) });
     expect(eml).toContain("multipart/related");
     expect(eml).toContain(`Content-ID: <${CID_DA_ASSINATURA}>`);
     expect(eml).toContain(png.base64);
     expect(gerarEml({ para: ["advogado@exemplo.adv.br"], assunto: "Teste", texto: "Olá" })).not.toContain("multipart/related");
+  });
+});
+
+describe("assinatura do Outlook", () => {
+  it("tira o bloco id=Signature com as divs de dentro e os cids das imagens", () => {
+    const html = `<html><body><div>Oi, teste</div><div id="Signature"><div><p>Fulana de Tal</p><img src="cid:signature_123@exemplo" onclick="x()"></div></div><div>fim</div></body></html>`;
+    const achada = extrairAssinaturaDoHtml(html);
+    expect(achada?.html).toBe('<div id="Signature"><div><p>Fulana de Tal</p><img src="cid:signature_123@exemplo"></div></div>');
+    expect(achada?.cids).toEqual(["signature_123@exemplo"]);
+  });
+
+  it("sem o bloco, usa as imagens de assinatura (cid:signature_…)", () => {
+    const achada = extrairAssinaturaDoHtml(`<p>Att,</p><p><img src="cid:signature_999" width="400"></p>`);
+    expect(achada?.cids).toEqual(["signature_999"]);
+    expect(extrairAssinaturaDoHtml("<p>Sem assinatura</p>")).toBeNull();
+  });
+
+  it("tira scripts do bloco", () => {
+    const achada = extrairAssinaturaDoHtml(`<div id="Signature"><script>alert(1)</script><p>Nome</p></div>`);
+    expect(achada?.html).toBe('<div id="Signature"><p>Nome</p></div>');
+  });
+
+  it("o texto da conversa sai sem os marcadores das imagens", () => {
+    expect(textoSemImagens("Att,\n\n[signature_1234567890]\n\nDe: Fulana")).toBe("Att,\n\nDe: Fulana");
+    expect(textoSemImagens("Logo [cid:image001.png@01DA] aqui")).toBe("Logo  aqui");
   });
 });
