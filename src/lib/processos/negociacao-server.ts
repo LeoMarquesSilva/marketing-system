@@ -14,7 +14,9 @@ import { ProcessosError } from "./errors";
 import { cabecalho, dado, estiloLegenda, estiloTitulo } from "./export-excel";
 import {
   assinaturaDaImagem,
+  comCopiaObrigatoria,
   conferirDestinatarios,
+  contatosUsados,
   conferirImagemDaAssinatura,
   digitosDoCnj,
   extrairAssinaturaDoHtml,
@@ -26,6 +28,7 @@ import {
   htmlDoEmail,
   statusAposEnvio,
   type AssinaturaDoEmail,
+  type Contato,
   type EventoNegociacao,
   type ImagemDaAssinatura,
   type ImagemEmbutida,
@@ -156,7 +159,7 @@ const CHAVE_CONFIGURACAO = "acordos_trabalhistas";
 export interface ConfiguracaoDosAcordos {
   /** Caixa do Microsoft 365 de onde saem os e-mails de acordo; vazia: a de quem está logado. */
   remetente: string | null;
-  /** Em cópia em todo e-mail de acordo (ex.: a caixa da equipe trabalhista). */
+  /** Sempre em cópia em todo e-mail de acordo e resposta (a caixa da equipe trabalhista); o servidor garante. */
   cc: string[];
   /** Assinatura no fim do e-mail (texto). O Graph não traz a assinatura do Outlook, então ela é cadastrada aqui. */
   assinatura: string | null;
@@ -330,14 +333,42 @@ export interface PainelDeNegociacao {
   remetenteNome: string | null;
   /** A assinatura que sai com o e-mail da caixa que envia (a do Outlook ou a imagem de Envio). */
   assinatura: AssinaturaDoEmail | null;
+  /** Endereços já usados nos e-mails e os dos advogados, para sugerir em Para e Cc. */
+  contatos: Contato[];
+}
+
+/** Os endereços dos e-mails já trocados nos acordos (os mais recentes), para as sugestões de Para e Cc. */
+async function enderecosUsados(): Promise<{ para: string[]; cc: string[]; remetente: string | null; quando: string }[]> {
+  const { data, error } = await db()
+    .from("proc_negociacao_eventos")
+    .select("para, cc, remetente, criado_em")
+    .in("tipo", ["email_enviado", "email_rascunho", "email_recebido"])
+    .order("criado_em", { ascending: false })
+    .limit(3000);
+  if (error) {
+    // Sem a migration das conversas, não há a coluna cc: as sugestões saem só dos advogados.
+    if (faltaMigration(error)) return [];
+    falhou("carregar os endereços usados", error);
+  }
+  return ((data ?? []) as Record<string, unknown>[]).map((linha) => ({
+    para: Array.isArray(linha.para) ? (linha.para as string[]) : [],
+    cc: Array.isArray(linha.cc) ? (linha.cc as string[]) : [],
+    remetente: texto(linha.remetente),
+    quando: String(linha.criado_em ?? ""),
+  }));
 }
 
 /** Todos os processos trabalhistas com a negociação de cada um. */
 export async function carregarPainelDeNegociacao(ator: Ator): Promise<PainelDeNegociacao> {
-  const [linhas, configuracao] = await Promise.all([idsTrabalhistas().then(linhasDoPainel), configuracaoDosAcordos()]);
+  const [linhas, configuracao, usados] = await Promise.all([idsTrabalhistas().then(linhasDoPainel), configuracaoDosAcordos(), enderecosUsados()]);
   const remetente = caixaQueEnvia(configuracao, ator);
   const assinatura = await assinaturaDoEnvio(remetente, configuracao, { buscar: true }).catch(() => assinaturaDaImagem(configuracao.assinaturaImagem));
-  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome, assinatura };
+  const contatos = contatosUsados(
+    [...usados, { para: [], cc: configuracao.cc, remetente: null, quando: "" }],
+    linhas.flatMap((linha) => linha.advogados),
+    [remetente]
+  );
+  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome, assinatura, contatos };
 }
 
 const COLUNAS_EVENTO = "id, tipo, descricao, valor, para, remetente, assunto, corpo, autor_nome, criado_em";
@@ -570,6 +601,8 @@ export async function enviarEmailDeAcordo(entrada: Record<string, unknown>, ator
   await exigirTrabalhistas(envio.processoIds);
   if (!microsoftMailConfigurado()) throw new ProcessosError("O envio pelo Outlook não está configurado. Baixe o rascunho (.eml) e marque como enviado.", 503);
   const configuracao = await configuracaoDosAcordos();
+  // A equipe (Cópia sempre, de Envio) vai em cópia mesmo que tenham tirado na tela.
+  envio.cc = comCopiaObrigatoria(envio.para, envio.cc, configuracao.cc);
   const remetente = caixaQueEnvia(configuracao, ator);
   if (!remetente) throw new ProcessosError("Sem caixa para enviar: configure a caixa que envia ou baixe o rascunho (.eml).", 400);
   const assinatura = await assinaturaDoEnvio(remetente, configuracao, { buscar: true });
@@ -599,6 +632,7 @@ export async function enviarEmailDeAcordo(entrada: Record<string, unknown>, ator
 export async function marcarRascunhoEnviado(entrada: Record<string, unknown>, ator: Ator): Promise<{ marcados: number }> {
   const envio = lerEnvio(entrada);
   await exigirTrabalhistas(envio.processoIds);
+  envio.cc = comCopiaObrigatoria(envio.para, envio.cc, (await configuracaoDosAcordos()).cc);
   await registrarEnvio(envio, ator, "rascunho", ator.email ?? null);
   return { marcados: envio.processoIds.length };
 }

@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, ExternalLink, ImagePlus, LoaderCircle, Mail, RefreshCw, Reply, Send, Settings2, Trash2 } from "lucide-react";
+import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, ExternalLink, ImagePlus, LoaderCircle, Lock, Mail, RefreshCw, Reply, Send, Settings2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   assuntoDeResposta,
+  comCopiaObrigatoria,
   conversaDosEventos,
   destinatariosDaResposta,
   htmlComImagens,
@@ -15,6 +16,7 @@ import {
   textoSemImagens,
   TIPOS_DA_IMAGEM_DA_ASSINATURA,
   type AssinaturaDoEmail,
+  type Contato,
   type EventoNegociacao,
   type ImagemDaAssinatura,
 } from "@/lib/processos/negociacao";
@@ -33,10 +35,161 @@ const juntar = (lista: string[]) => lista.join("; ");
 /** Uma linha do cabeçalho do e-mail, como no Outlook: rótulo à esquerda, campo à direita. */
 function LinhaDoCabecalho({ rotulo, children }: { rotulo: string; children: ReactNode }) {
   return (
-    <label className="flex items-center gap-3 border-b border-[#e6eef0] px-3 py-1.5 last:border-b-0">
+    <div className="flex items-center gap-3 border-b border-[#e6eef0] px-3 py-1.5 last:border-b-0">
       <span className="w-16 shrink-0 text-xs font-medium text-muted-foreground">{rotulo}</span>
       <div className="min-w-0 flex-1">{children}</div>
-    </label>
+    </div>
+  );
+}
+
+const EMAIL_VALIDO = /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i;
+
+/**
+ * Para e Cc como no Outlook: cada endereço vira uma etiqueta (vermelha se não é e-mail), e ao digitar aparecem os
+ * endereços já usados e os dos advogados. Enter, Tab, ";" ou "," confirmam; Backspace no campo vazio apaga o último.
+ * O valor continua sendo o texto "a; b" (o que o envio já lê).
+ */
+export function CampoDeDestinatarios({
+  valor,
+  onChange,
+  sugestoes = [],
+  fixos = [],
+  rotulo,
+  placeholder,
+}: {
+  valor: string;
+  onChange: (valor: string) => void;
+  sugestoes?: Contato[];
+  /** Endereços que vão sempre (a equipe em cópia): aparecem travados, sem o ×. */
+  fixos?: string[];
+  rotulo: string;
+  placeholder?: string;
+}) {
+  const [digitando, setDigitando] = useState("");
+  const [destaque, setDestaque] = useState(0);
+  const [aberto, setAberto] = useState(false);
+  const campo = useRef<HTMLInputElement>(null);
+  const enderecos = separarEmails(valor).filter((item) => !fixos.includes(item));
+  const nomes = new Map(sugestoes.map((item) => [item.email, item.nome]));
+  const termo = digitando.trim().toLowerCase();
+  const opcoes = termo
+    ? sugestoes.filter((item) => !enderecos.includes(item.email) && !fixos.includes(item.email) && (item.email.includes(termo) || (item.nome ?? "").toLowerCase().includes(termo))).slice(0, 8)
+    : [];
+
+  function confirmar(texto: string) {
+    const novos = separarEmails(texto);
+    if (novos.length) onChange([...new Set([...enderecos, ...novos])].join("; "));
+    setDigitando("");
+    setDestaque(0);
+  }
+
+  function tirar(endereco: string) {
+    onChange(enderecos.filter((item) => item !== endereco).join("; "));
+    campo.current?.focus();
+  }
+
+  function teclar(evento: KeyboardEvent<HTMLInputElement>) {
+    if (evento.key === "ArrowDown" && opcoes.length) {
+      evento.preventDefault();
+      setDestaque((atual) => (atual + 1) % opcoes.length);
+    } else if (evento.key === "ArrowUp" && opcoes.length) {
+      evento.preventDefault();
+      setDestaque((atual) => (atual - 1 + opcoes.length) % opcoes.length);
+    } else if (evento.key === "Enter" || evento.key === ";" || evento.key === "," || (evento.key === "Tab" && termo)) {
+      if (!termo) return;
+      evento.preventDefault();
+      // Um e-mail completo digitado vale como está; senão, entra a sugestão marcada (como no Outlook).
+      const sugerida = aberto && opcoes.length && !EMAIL_VALIDO.test(termo) ? opcoes[Math.min(destaque, opcoes.length - 1)].email : null;
+      confirmar(sugerida ?? digitando);
+    } else if (evento.key === "Backspace" && !digitando && enderecos.length) {
+      tirar(enderecos[enderecos.length - 1]);
+    } else if (evento.key === "Escape" && aberto) {
+      evento.stopPropagation();
+      setAberto(false);
+    }
+  }
+
+  function colar(evento: ClipboardEvent<HTMLInputElement>) {
+    const texto = evento.clipboardData.getData("text");
+    if (!/[;,\s]/.test(texto.trim())) return;
+    evento.preventDefault();
+    confirmar(`${digitando} ${texto}`);
+  }
+
+  return (
+    <div className="relative">
+      <div className="flex min-h-8 flex-wrap items-center gap-1 py-0.5" onClick={() => campo.current?.focus()}>
+        {fixos.map((endereco) => (
+          <span
+            key={`fixo-${endereco}`}
+            title="Vai sempre em cópia (Envio): não dá para tirar no e-mail"
+            className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#183f50] py-0.5 pl-2 pr-2.5 text-xs text-white"
+          >
+            <Lock className="size-3 shrink-0" aria-hidden />
+            <span className="truncate">{nomes.get(endereco) ? `${nomes.get(endereco)} <${endereco}>` : endereco}</span>
+          </span>
+        ))}
+        {enderecos.map((endereco) => {
+          const valido = EMAIL_VALIDO.test(endereco);
+          const nome = nomes.get(endereco);
+          return (
+            <span
+              key={endereco}
+              title={valido ? endereco : `${endereco} não é um e-mail válido`}
+              className={cn(
+                "inline-flex max-w-full items-center gap-1 rounded-full py-0.5 pl-2.5 pr-1 text-xs",
+                valido ? "bg-[#e8f1f4] text-[#10293a]" : "bg-red-50 text-red-700 ring-1 ring-red-200"
+              )}
+            >
+              <span className="truncate">{nome ? `${nome} <${endereco}>` : endereco}</span>
+              <button type="button" onClick={(evento) => { evento.stopPropagation(); tirar(endereco); }} className="rounded-full p-0.5 hover:bg-black/10" aria-label={`Tirar ${endereco}`}>
+                <X className="size-3" />
+              </button>
+            </span>
+          );
+        })}
+        <input
+          ref={campo}
+          value={digitando}
+          onChange={(evento) => {
+            setDigitando(evento.target.value);
+            setAberto(true);
+            setDestaque(0);
+          }}
+          onKeyDown={teclar}
+          onPaste={colar}
+          onFocus={() => setAberto(true)}
+          onBlur={() => {
+            setAberto(false);
+            if (digitando.trim()) confirmar(digitando);
+          }}
+          placeholder={enderecos.length || fixos.length ? "" : placeholder}
+          aria-label={rotulo}
+          autoComplete="off"
+          className="h-7 min-w-40 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
+        />
+      </div>
+      {aberto && opcoes.length ? (
+        <ul role="listbox" aria-label={`Sugestões para ${rotulo}`} className="absolute left-0 right-0 top-full z-50 mt-1 max-h-64 overflow-y-auto rounded-md border border-[#dce9eb] bg-white py-1 shadow-lg">
+          {opcoes.map((item, indice) => (
+            <li key={item.email} role="option" aria-selected={indice === destaque}>
+              <button
+                type="button"
+                onMouseDown={(evento) => {
+                  evento.preventDefault();
+                  confirmar(item.email);
+                }}
+                onMouseEnter={() => setDestaque(indice)}
+                className={cn("flex w-full flex-col px-3 py-1.5 text-left", indice === destaque ? "bg-[#eef6f8]" : "hover:bg-[#f7fbfc]")}
+              >
+                {item.nome ? <span className="truncate text-sm text-[#10293a]">{item.nome}</span> : null}
+                <span className={cn("truncate", item.nome ? "text-xs text-muted-foreground" : "text-sm text-[#10293a]")}>{item.email}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -76,6 +229,8 @@ export function CompositorDeEmail({
   dicaDoTexto,
   antesDoTexto,
   assinatura,
+  contatos,
+  ccFixos,
 }: {
   de: string | null;
   para: string;
@@ -89,6 +244,10 @@ export function CompositorDeEmail({
   dicaDoTexto?: ReactNode;
   antesDoTexto?: ReactNode;
   assinatura?: AssinaturaDoEmail | null;
+  /** Endereços já usados, sugeridos ao digitar em Para e Cc. */
+  contatos?: Contato[];
+  /** Sempre em cópia (a equipe, de Envio): travados no Cc. */
+  ccFixos?: string[];
 }) {
   return (
     <div className="space-y-3">
@@ -97,10 +256,10 @@ export function CompositorDeEmail({
           <p className={cn("truncate text-sm", de ? "text-[#10293a]" : "text-amber-800")}>{de ?? "Sem caixa para enviar: configure em Envio."}</p>
         </LinhaDoCabecalho>
         <LinhaDoCabecalho rotulo="Para">
-          <Input value={para} onChange={(evento) => onPara(evento.target.value)} placeholder="advogado@exemplo.adv.br; outro@exemplo.adv.br" className={campoSemBorda} aria-label="Para" />
+          <CampoDeDestinatarios valor={para} onChange={onPara} sugestoes={contatos} rotulo="Para" placeholder="Digite o nome ou o e-mail" />
         </LinhaDoCabecalho>
         <LinhaDoCabecalho rotulo="Cc">
-          <Input value={cc} onChange={(evento) => onCc(evento.target.value)} placeholder="Em cópia (ex.: a caixa da equipe)" className={campoSemBorda} aria-label="Cc" />
+          <CampoDeDestinatarios valor={cc} onChange={onCc} sugestoes={contatos} fixos={ccFixos} rotulo="Cc" placeholder="Em cópia" />
         </LinhaDoCabecalho>
         <LinhaDoCabecalho rotulo="Assunto">
           {onAssunto ? (
@@ -258,7 +417,10 @@ export function DialogoConfiguracaoDoEnvio({
       <Campo rotulo="Caixa que envia" dica="A caixa do Microsoft 365 de onde os e-mails saem e onde as respostas chegam. Vazia: sai da caixa de quem está logado.">
         <Input value={remetente} onChange={(evento) => setRemetente(evento.target.value)} placeholder="nome@escritorio.com.br" inputMode="email" />
       </Campo>
-      <Campo rotulo="Cópia (Cc) padrão" dica="Entra em cópia em todo e-mail de acordo; dá para tirar no e-mail. Separe com ponto e vírgula.">
+      <Campo
+        rotulo="Sempre em cópia (equipe trabalhista)"
+        dica="O e-mail do grupo da equipe: vai em cópia em todo e-mail de acordo e em toda resposta, e não dá para tirar no e-mail. Mais de um? Separe com ponto e vírgula."
+      >
         <Input value={cc} onChange={(evento) => setCc(evento.target.value)} placeholder="equipe@escritorio.com.br" inputMode="email" />
       </Campo>
       <Campo
@@ -404,6 +566,7 @@ export function ConversaDoAcordo({
   ccPadrao,
   assinatura,
   assinaturaDoEmail,
+  contatos,
   envioPeloOutlook,
   onAtualizar,
 }: {
@@ -414,6 +577,7 @@ export function ConversaDoAcordo({
   assinatura?: string | null;
   /** Prévia da assinatura que sai no fim da resposta (o servidor usa a da caixa da conversa). */
   assinaturaDoEmail?: AssinaturaDoEmail | null;
+  contatos?: Contato[];
   envioPeloOutlook: boolean;
   onAtualizar: () => void;
 }) {
@@ -439,7 +603,8 @@ export function ConversaDoAcordo({
   }
 
   function responder(evento: EventoNegociacao) {
-    const destino = destinatariosDaResposta(evento, evento.caixa, ccPadrao);
+    const destino = destinatariosDaResposta(evento, evento.caixa);
+    destino.cc = destino.cc.filter((item) => !ccPadrao.includes(item));
     setErro("");
     setResposta({ evento, para: juntar(destino.para), cc: juntar(destino.cc), texto: assinatura?.trim() ? `\n\n${assinatura.trim()}` : "", confirmando: false });
   }
@@ -455,7 +620,7 @@ export function ConversaDoAcordo({
         processoId,
         mensagemId: resposta.evento.mensagemId,
         para: listaDeEmails(resposta.para),
-        cc: listaDeEmails(resposta.cc),
+        cc: comCopiaObrigatoria(listaDeEmails(resposta.para), listaDeEmails(resposta.cc), ccPadrao),
         texto: resposta.texto,
       });
       setResposta(null);
@@ -536,7 +701,7 @@ export function ConversaDoAcordo({
         >
           {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
           {resposta.confirmando ? (
-            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={listaDeEmails(resposta.cc)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} assinatura={assinaturaDoEmail} />
+            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={comCopiaObrigatoria(listaDeEmails(resposta.para), listaDeEmails(resposta.cc), ccPadrao)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} assinatura={assinaturaDoEmail} />
           ) : (
             <CompositorDeEmail
               de={resposta.evento.caixa}
@@ -544,11 +709,13 @@ export function ConversaDoAcordo({
               onPara={(valor) => setResposta({ ...resposta, para: valor })}
               cc={resposta.cc}
               onCc={(valor) => setResposta({ ...resposta, cc: valor })}
+              ccFixos={ccPadrao.filter((item) => !listaDeEmails(resposta.para).includes(item))}
               assunto={assuntoDeResposta(resposta.evento.assunto)}
               texto={resposta.texto}
               onTexto={(valor) => setResposta({ ...resposta, texto: valor })}
               dicaDoTexto="O e-mail respondido vai citado abaixo do seu texto, como no Outlook."
               assinatura={assinaturaDoEmail}
+              contatos={contatos}
             />
           )}
         </DialogoAcao>
