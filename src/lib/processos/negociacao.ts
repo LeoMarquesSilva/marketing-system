@@ -135,6 +135,20 @@ export interface LinhaNegociacao {
   riscoReflexos: number | null;
   riscoTotal: number | null;
   negociacao: Negociacao;
+  /** Dados do processo para negociar (a capa): ação, vara, comarca, distribuição, valor da ação, situação. */
+  capa?: CapaDaNegociacao;
+}
+
+export interface CapaDaNegociacao {
+  acao: string | null;
+  situacao: string | null;
+  orgaoJulgador: string | null;
+  comarca: string | null;
+  cidade: string | null;
+  uf: string | null;
+  dataDistribuicao: string | null;
+  dataCitacao: string | null;
+  valorAcao: number | null;
 }
 
 /* ------------------------------------------------------------ e-mail */
@@ -206,6 +220,41 @@ export function textoParaHtml(texto: string): string {
   return `<div style="font-family: Calibri, Arial, sans-serif; font-size: 11pt;">${paragrafos.map((paragrafo) => `<p>${escaparHtml(paragrafo).replace(/\n/g, "<br>")}</p>`).join("")}</div>`;
 }
 
+/** Imagem da assinatura cadastrada em Envio (o Graph não entrega a assinatura do Outlook). */
+export interface ImagemDaAssinatura {
+  nome: string;
+  tipo: string;
+  /** Conteúdo em base64, sem o prefixo `data:`. */
+  base64: string;
+}
+
+/** O HTML do e-mail refere a imagem da assinatura por este Content-ID. */
+export const CID_DA_ASSINATURA = "assinatura-acordo";
+export const TIPOS_DA_IMAGEM_DA_ASSINATURA = ["image/png", "image/jpeg", "image/gif"];
+/** Tamanho máximo da imagem da assinatura (bytes). */
+export const IMAGEM_DA_ASSINATURA_MAXIMA = 300 * 1024;
+
+/** Corpo do e-mail: o texto e, no fim, a imagem da assinatura (quando cadastrada). */
+export function htmlDoEmail(texto: string, imagem?: Pick<ImagemDaAssinatura, "tipo"> | null): string {
+  const corpo = textoParaHtml(texto);
+  if (!imagem) return corpo;
+  return `${corpo}<p><img src="cid:${CID_DA_ASSINATURA}" alt="Assinatura" style="max-width: 600px; height: auto;"></p>`;
+}
+
+/** Confere a imagem da assinatura enviada pela tela ({ nome, tipo, base64 }); null tira a imagem. */
+export function conferirImagemDaAssinatura(valor: unknown): ImagemDaAssinatura | null {
+  if (valor === null || valor === undefined || valor === "") return null;
+  if (typeof valor !== "object" || Array.isArray(valor)) throw new ProcessosError("Imagem da assinatura inválida.", 400);
+  const item = valor as Record<string, unknown>;
+  const tipo = typeof item.tipo === "string" ? item.tipo.toLowerCase() : "";
+  const base64 = typeof item.base64 === "string" ? item.base64.replace(/^data:[^,]*,/, "").replace(/\s/g, "") : "";
+  if (!TIPOS_DA_IMAGEM_DA_ASSINATURA.includes(tipo)) throw new ProcessosError("A imagem da assinatura precisa ser PNG, JPG ou GIF.", 400);
+  if (!base64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new ProcessosError("Imagem da assinatura inválida.", 400);
+  if (Math.floor((base64.length * 3) / 4) > IMAGEM_DA_ASSINATURA_MAXIMA) throw new ProcessosError("A imagem da assinatura passa de 300 KB: use uma menor.", 400);
+  const nome = (typeof item.nome === "string" && item.nome.trim() ? item.nome.trim() : "assinatura").slice(0, 120);
+  return { nome, tipo, base64 };
+}
+
 const EMAIL = /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i;
 
 /** "a@x.com; b@y.com, c@z.com" → lista (aceita também uma lista pronta). */
@@ -244,9 +293,30 @@ function quebrarBase64(texto: string): string {
  * Rascunho em .eml: o Outlook abre como mensagem não enviada (X-Unsent), com destinatários, título e texto, para a
  * pessoa conferir e enviar da própria caixa.
  */
-export function gerarEml(params: { para: string[]; cc?: string[]; assunto: string; texto: string; de?: string | null }): string {
-  const html = textoParaHtml(params.texto);
+export function gerarEml(params: { para: string[]; cc?: string[]; assunto: string; texto: string; de?: string | null; imagem?: ImagemDaAssinatura | null }): string {
+  const html = htmlDoEmail(params.texto, params.imagem);
   const fronteira = "=_orqestrai_acordo";
+  const relacionada = "=_orqestrai_acordo_html";
+  // Com a imagem da assinatura, o HTML vai junto com ela (multipart/related), referida por cid:.
+  const parteHtml = params.imagem
+    ? [
+        `Content-Type: multipart/related; boundary="${relacionada}"`,
+        "",
+        `--${relacionada}`,
+        "Content-Type: text/html; charset=UTF-8",
+        "Content-Transfer-Encoding: base64",
+        "",
+        quebrarBase64(base64Utf8(html)),
+        `--${relacionada}`,
+        `Content-Type: ${params.imagem.tipo}; name="${params.imagem.nome.replace(/"/g, "")}"`,
+        "Content-Transfer-Encoding: base64",
+        `Content-ID: <${CID_DA_ASSINATURA}>`,
+        `Content-Disposition: inline; filename="${params.imagem.nome.replace(/"/g, "")}"`,
+        "",
+        quebrarBase64(params.imagem.base64),
+        `--${relacionada}--`,
+      ]
+    : ["Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", quebrarBase64(base64Utf8(html))];
   const linhas = [
     ...(params.de ? [`From: ${params.de}`] : []),
     `To: ${params.para.join(", ")}`,
@@ -262,14 +332,24 @@ export function gerarEml(params: { para: string[]; cc?: string[]; assunto: strin
     "",
     quebrarBase64(base64Utf8(params.texto)),
     `--${fronteira}`,
-    "Content-Type: text/html; charset=UTF-8",
-    "Content-Transfer-Encoding: base64",
-    "",
-    quebrarBase64(base64Utf8(html)),
+    ...parteHtml,
     `--${fronteira}--`,
     "",
   ];
   return linhas.join("\r\n");
+}
+
+/**
+ * As mensagens da conversa juntando as cópias do mesmo e-mail (mesmo Message-ID): quem manda para a própria caixa
+ * tem uma cópia nos Itens Enviados e outra na Caixa de Entrada, com ids diferentes.
+ */
+export function copiasDaMesmaMensagem<T extends { id: string; internetId: string | null }>(mensagens: T[]): T[][] {
+  const grupos = new Map<string, T[]>();
+  for (const mensagem of mensagens) {
+    const chave = mensagem.internetId ?? `id:${mensagem.id}`;
+    grupos.set(chave, [...(grupos.get(chave) ?? []), mensagem]);
+  }
+  return [...grupos.values()];
 }
 
 /* ------------------------------------------------- agrupamento por advogado */

@@ -99,6 +99,26 @@ export async function resolverCaixa(endereco: string, token: string): Promise<st
   return achados[0].userPrincipalName;
 }
 
+/** Imagem que vai dentro do corpo do e-mail (o HTML a mostra com `<img src="cid:contentId">`). */
+export interface AnexoEmbutido {
+  nome: string;
+  tipo: string;
+  /** Conteúdo em base64, sem o prefixo `data:`. */
+  base64: string;
+  contentId: string;
+}
+
+function anexoDoGraph(anexo: AnexoEmbutido) {
+  return {
+    "@odata.type": "#microsoft.graph.fileAttachment",
+    name: anexo.nome,
+    contentType: anexo.tipo,
+    contentBytes: anexo.base64,
+    contentId: anexo.contentId,
+    isInline: true,
+  };
+}
+
 export async function enviarEmailMicrosoft(params: {
   /** Um ou vários destinatários (todos em "Para"). */
   para: string | string[];
@@ -112,6 +132,8 @@ export async function enviarEmailMicrosoft(params: {
   remetente?: string | null;
   /** Guarda a cópia nos Itens Enviados do remetente (campanhas: sim, para ele ver o que saiu). */
   salvarEmEnviados?: boolean;
+  /** Imagens no corpo (ex.: a assinatura), referidas no HTML por `cid:<contentId>`. */
+  embutidos?: AnexoEmbutido[];
 }): Promise<void> {
   const token = await tokenGraphReaproveitado();
   // O remetente da campanha pode vir pelo apelido @bismarchipires; o padrão (Controladoria) já funciona direto.
@@ -129,6 +151,7 @@ export async function enviarEmailMicrosoft(params: {
         toRecipients: (Array.isArray(params.para) ? params.para : [params.para]).map((address) => ({ emailAddress: { address } })),
         ...(params.cc?.length ? { ccRecipients: params.cc.map((address) => ({ emailAddress: { address } })) } : {}),
         ...(responderPara ? { replyTo: [{ emailAddress: { address: responderPara } }] } : {}),
+        ...(params.embutidos?.length ? { attachments: params.embutidos.map(anexoDoGraph) } : {}),
       },
       saveToSentItems: params.salvarEmEnviados ?? false,
     }),
@@ -148,6 +171,11 @@ export async function enviarEmailMicrosoft(params: {
 /** Uma mensagem da caixa, em texto simples (o que a conversa de uma negociação mostra). */
 export interface MensagemDaCaixa {
   id: string;
+  /**
+   * Identificador do e-mail na internet (Message-ID): o mesmo em todas as cópias. Quem manda para a própria caixa
+   * tem duas cópias (Itens Enviados e Caixa de Entrada), com ids diferentes e o mesmo Message-ID.
+   */
+  internetId: string | null;
   conversaId: string;
   assunto: string;
   de: string | null;
@@ -155,11 +183,14 @@ export interface MensagemDaCaixa {
   cc: string[];
   /** Quando saiu (enviada) ou chegou (recebida). */
   em: string;
+  /** Só o que esta mensagem trouxe de novo (sem o histórico citado abaixo); sem isso, o corpo inteiro. */
   texto: string;
 }
 
 interface MensagemGraph {
   id: string;
+  internetMessageId?: string;
+  uniqueBody?: { content?: string };
   conversationId?: string;
   subject?: string;
   from?: { emailAddress?: { address?: string } };
@@ -177,17 +208,19 @@ const enderecos = (lista: MensagemGraph["toRecipients"]) =>
 function paraMensagem(item: MensagemGraph): MensagemDaCaixa {
   return {
     id: item.id,
+    internetId: item.internetMessageId?.trim() || null,
     conversaId: item.conversationId ?? "",
     assunto: item.subject ?? "",
     de: item.from?.emailAddress?.address?.trim().toLowerCase() ?? null,
     para: enderecos(item.toRecipients),
     cc: enderecos(item.ccRecipients),
     em: item.receivedDateTime ?? item.sentDateTime ?? new Date().toISOString(),
-    texto: (item.body?.content ?? "").replace(/\r\n/g, "\n").trim(),
+    texto: (item.uniqueBody?.content?.trim() ? item.uniqueBody.content : item.body?.content ?? "").replace(/\r\n/g, "\n").trim(),
   };
 }
 
-const CAMPOS_DA_MENSAGEM = "id,conversationId,subject,from,toRecipients,ccRecipients,sentDateTime,receivedDateTime,isDraft,body";
+const CAMPOS_DA_MENSAGEM =
+  "id,internetMessageId,conversationId,subject,from,toRecipients,ccRecipients,sentDateTime,receivedDateTime,isDraft,body,uniqueBody";
 
 async function lerDaCaixa(caminho: string): Promise<MensagemGraph[]> {
   const token = await tokenGraphReaproveitado();
@@ -238,9 +271,10 @@ export async function mensagensDaConversa(caixa: string, conversaId: string): Pr
  * Responde uma mensagem da conversa pela caixa (fica na mesma conversa do Outlook, com o histórico citado abaixo do
  * texto). Os destinatários informados substituem os da mensagem original.
  */
-export async function responderMensagem(params: { caixa: string; mensagemId: string; para: string[]; cc?: string[]; html: string }): Promise<void> {
+export async function responderMensagem(params: { caixa: string; mensagemId: string; para: string[]; cc?: string[]; html: string; embutidos?: AnexoEmbutido[] }): Promise<void> {
   const token = await tokenGraphReaproveitado();
   const upn = await resolverCaixa(params.caixa, token);
+  if (params.embutidos?.length) return responderComImagens({ ...params, upn, token, embutidos: params.embutidos });
   const resposta = await fetch(`${GRAPH}/users/${encodeURIComponent(upn)}/messages/${encodeURIComponent(params.mensagemId)}/reply`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -262,4 +296,91 @@ export async function responderMensagem(params: { caixa: string; mensagemId: str
       corpo?.error?.code
     );
   }
+}
+
+async function graphJson<T>(token: string, caminho: string, init: RequestInit, acao: string): Promise<T> {
+  const resposta = await fetch(`${GRAPH}${caminho}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+    cache: "no-store",
+  });
+  if (!resposta.ok) {
+    const corpo = (await resposta.json().catch(() => null)) as { error?: { code?: string; message?: string } } | null;
+    if (resposta.status === 401) tokenCache = null;
+    throw new MicrosoftMailError(`O Microsoft 365 recusou ${acao} (${corpo?.error ? `${corpo.error.code}: ${corpo.error.message}` : resposta.status}).`, resposta.status, corpo?.error?.code);
+  }
+  return resposta.status === 202 || resposta.status === 204 ? (undefined as T) : ((await resposta.json()) as T);
+}
+
+/**
+ * Resposta com imagem no corpo (a assinatura): o /reply não leva anexo, então cria o rascunho da resposta (que já
+ * traz o histórico citado), põe o texto acima do histórico, anexa a imagem e envia.
+ */
+async function responderComImagens(params: {
+  upn: string;
+  token: string;
+  mensagemId: string;
+  para: string[];
+  cc?: string[];
+  html: string;
+  embutidos: AnexoEmbutido[];
+}): Promise<void> {
+  const base = `/users/${encodeURIComponent(params.upn)}/messages`;
+  const rascunho = await graphJson<{ id: string; body?: { content?: string } }>(
+    params.token,
+    `${base}/${encodeURIComponent(params.mensagemId)}/createReply`,
+    { method: "POST", body: "{}" },
+    "a resposta"
+  );
+  try {
+    const historico = rascunho.body?.content ?? "";
+    // O texto entra logo depois do <body> do rascunho, acima do histórico citado.
+    const corpo = /<body[^>]*>/i.test(historico) ? historico.replace(/<body[^>]*>/i, (tag) => `${tag}${params.html}`) : `${params.html}${historico}`;
+    await graphJson(
+      params.token,
+      `${base}/${encodeURIComponent(rascunho.id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify({
+          body: { contentType: "HTML", content: corpo },
+          toRecipients: params.para.map((address) => ({ emailAddress: { address } })),
+          ccRecipients: (params.cc ?? []).map((address) => ({ emailAddress: { address } })),
+        }),
+      },
+      "a resposta"
+    );
+    for (const anexo of params.embutidos) {
+      await graphJson(params.token, `${base}/${encodeURIComponent(rascunho.id)}/attachments`, { method: "POST", body: JSON.stringify(anexoDoGraph(anexo)) }, "a imagem da resposta");
+    }
+    await graphJson(params.token, `${base}/${encodeURIComponent(rascunho.id)}/send`, { method: "POST" }, "a resposta");
+  } catch (erro) {
+    // Não deixa o rascunho pela metade na caixa.
+    await fetch(`${GRAPH}${base}/${encodeURIComponent(rascunho.id)}`, { method: "DELETE", headers: { Authorization: `Bearer ${params.token}` }, cache: "no-store" }).catch(() => null);
+    throw erro;
+  }
+}
+
+/** O e-mail como no Outlook: o HTML do corpo, com as imagens embutidas (assinaturas) trocadas por `data:`. */
+export async function mensagemCompleta(caixa: string, mensagemId: string): Promise<{ html: string; assunto: string; de: string | null; em: string }> {
+  const token = await tokenGraphReaproveitado();
+  const upn = await resolverCaixa(caixa, token);
+  const caminho = `/users/${encodeURIComponent(upn)}/messages/${encodeURIComponent(mensagemId)}`;
+  const mensagem = await graphJson<MensagemGraph & { body?: { content?: string; contentType?: string } }>(
+    token,
+    `${caminho}?$select=subject,from,sentDateTime,receivedDateTime,body`,
+    { method: "GET", headers: { Prefer: 'outlook.body-content-type="html"' } },
+    "a leitura do e-mail"
+  );
+  let html = mensagem.body?.content ?? "";
+  if (/cid:/i.test(html)) {
+    // A lista não traz o conteúdo: busca cada imagem embutida (poucas, as da assinatura).
+    const ids = await graphJson<{ value: { id: string; contentId?: string; isInline?: boolean }[] }>(token, `${caminho}/attachments?$select=id,contentId,isInline`, { method: "GET" }, "a leitura das imagens do e-mail").catch(() => ({ value: [] }));
+    for (const item of ids.value.filter((anexo) => anexo.contentId).slice(0, 10)) {
+      const anexo = await graphJson<{ contentId?: string; contentType?: string; contentBytes?: string }>(token, `${caminho}/attachments/${encodeURIComponent(item.id)}`, { method: "GET" }, "a leitura da imagem do e-mail").catch(() => null);
+      if (!anexo?.contentBytes || !anexo.contentId) continue;
+      const cid = anexo.contentId.replace(/^<|>$/g, "");
+      html = html.split(`cid:${cid}`).join(`data:${anexo.contentType ?? "image/png"};base64,${anexo.contentBytes}`);
+    }
+  }
+  return { html, assunto: mensagem.subject ?? "", de: mensagem.from?.emailAddress?.address?.toLowerCase() ?? null, em: mensagem.receivedDateTime ?? mensagem.sentDateTime ?? "" };
 }

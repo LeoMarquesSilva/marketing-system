@@ -2,20 +2,23 @@ import "server-only";
 
 import type { CellObject, CellStyle, WorkSheet } from "xlsx-js-style";
 import * as XLSX from "xlsx-js-style";
-import { enviarEmailMicrosoft, microsoftMailConfigurado, MicrosoftMailError } from "@/lib/microsoft-mail";
+import { enviarEmailMicrosoft, microsoftMailConfigurado, MicrosoftMailError, type AnexoEmbutido } from "@/lib/microsoft-mail";
 import { ProcessosError } from "./errors";
 import { cabecalho, dado, estiloLegenda, estiloTitulo } from "./export-excel";
 import {
+  CID_DA_ASSINATURA,
   conferirDestinatarios,
+  conferirImagemDaAssinatura,
   digitosDoCnj,
   ehStatusNegociacao,
   juntarAdvogados,
   lerPlanilhaDeValores,
   negociacaoNova,
   rotuloDoStatus,
+  htmlDoEmail,
   statusAposEnvio,
-  textoParaHtml,
   type EventoNegociacao,
+  type ImagemDaAssinatura,
   type LinhaNegociacao,
   type Negociacao,
   type StatusNegociacao,
@@ -121,6 +124,17 @@ async function linhasDoPainel(ids: string[]): Promise<LinhaNegociacao[]> {
       riscoReflexos: numero(valores.risco_reflexos),
       riscoTotal: numero(valores.risco_total),
       negociacao: negociacoes.get(id) ?? negociacaoNova(),
+      capa: {
+        acao: texto(valores.acao),
+        situacao: texto(valores.situacao),
+        orgaoJulgador: texto(valores.orgao_julgador),
+        comarca: texto(valores.comarca_tribunal),
+        cidade: texto(valores.cidade),
+        uf: texto(valores.uf),
+        dataDistribuicao: texto(valores.data_distribuicao),
+        dataCitacao: texto(valores.data_citacao),
+        valorAcao: numero(valores.valor_acao),
+      },
     };
   });
 }
@@ -136,6 +150,8 @@ export interface ConfiguracaoDosAcordos {
   cc: string[];
   /** Assinatura no fim do e-mail (texto). O Graph não traz a assinatura do Outlook, então ela é cadastrada aqui. */
   assinatura: string | null;
+  /** Imagem da assinatura (a do Outlook costuma ser uma imagem): vai abaixo do texto, embutida no e-mail. */
+  assinaturaImagem: ImagemDaAssinatura | null;
   /** A tabela de configurações existe (sem a migration, a tela avisa e usa o padrão). */
   disponivel: boolean;
   atualizadoPorNome: string | null;
@@ -151,7 +167,7 @@ export function faltaMigration(erro: { code?: string; message?: string } | null)
 export async function configuracaoDosAcordos(): Promise<ConfiguracaoDosAcordos> {
   const { data, error } = await db().from("proc_configuracoes").select("valor, atualizado_por_nome, updated_at").eq("chave", CHAVE_CONFIGURACAO).maybeSingle();
   if (error) {
-    if (faltaMigration(error)) return { remetente: null, cc: [], assinatura: null, disponivel: false, atualizadoPorNome: null, atualizadoEm: null };
+    if (faltaMigration(error)) return { remetente: null, cc: [], assinatura: null, assinaturaImagem: null, disponivel: false, atualizadoPorNome: null, atualizadoEm: null };
     falhou("carregar a configuração do envio", error);
   }
   const valor = ((data?.valor ?? {}) as Record<string, unknown>) ?? {};
@@ -159,10 +175,24 @@ export async function configuracaoDosAcordos(): Promise<ConfiguracaoDosAcordos> 
     remetente: texto(valor.remetente)?.trim().toLowerCase() ?? null,
     cc: Array.isArray(valor.cc) ? (valor.cc as unknown[]).filter((item): item is string => typeof item === "string") : [],
     assinatura: texto(valor.assinatura)?.trim() || null,
+    assinaturaImagem: imagemGuardada(valor.assinaturaImagem),
     disponivel: true,
     atualizadoPorNome: texto(data?.atualizado_por_nome),
     atualizadoEm: texto(data?.updated_at),
   };
+}
+
+function imagemGuardada(valor: unknown): ImagemDaAssinatura | null {
+  try {
+    return conferirImagemDaAssinatura(valor);
+  } catch {
+    return null;
+  }
+}
+
+/** A imagem da assinatura como anexo embutido do e-mail (referida no HTML por cid:). */
+export function embutidosDaAssinatura(imagem: ImagemDaAssinatura | null): AnexoEmbutido[] {
+  return imagem ? [{ nome: imagem.nome, tipo: imagem.tipo, base64: imagem.base64, contentId: CID_DA_ASSINATURA }] : [];
 }
 
 /** Tamanho máximo da assinatura (texto). */
@@ -175,9 +205,11 @@ export async function salvarConfiguracaoDosAcordos(entrada: Record<string, unkno
   const cc = conferirDestinatarios(entrada.cc ?? [], { opcional: true, rotulo: "Cópia" });
   const assinatura = typeof entrada.assinatura === "string" ? entrada.assinatura.replace(/\r\n/g, "\n").trim() : "";
   if (assinatura.length > ASSINATURA_MAXIMA) throw new ProcessosError(`A assinatura passa de ${ASSINATURA_MAXIMA} caracteres.`, 400);
+  // Sem o campo, a imagem que já está fica; null tira.
+  const assinaturaImagem = entrada.assinaturaImagem === undefined ? (await configuracaoDosAcordos()).assinaturaImagem : conferirImagemDaAssinatura(entrada.assinaturaImagem);
   const { error } = await db()
     .from("proc_configuracoes")
-    .upsert({ chave: CHAVE_CONFIGURACAO, valor: { remetente: remetente[0] ?? null, cc, assinatura: assinatura || null }, atualizado_por_nome: ator.nome, updated_at: new Date().toISOString() }, { onConflict: "chave" });
+    .upsert({ chave: CHAVE_CONFIGURACAO, valor: { remetente: remetente[0] ?? null, cc, assinatura: assinatura || null, assinaturaImagem }, atualizado_por_nome: ator.nome, updated_at: new Date().toISOString() }, { onConflict: "chave" });
   if (error) {
     if (faltaMigration(error)) throw new ProcessosError("Falta aplicar a migration das conversas dos acordos (20261127210000) para guardar a configuração.", 409);
     falhou("salvar a configuração do envio", error);
@@ -437,10 +469,19 @@ export async function enviarEmailDeAcordo(entrada: Record<string, unknown>, ator
   const envio = lerEnvio(entrada);
   await exigirTrabalhistas(envio.processoIds);
   if (!microsoftMailConfigurado()) throw new ProcessosError("O envio pelo Outlook não está configurado. Baixe o rascunho (.eml) e marque como enviado.", 503);
-  const remetente = caixaQueEnvia(await configuracaoDosAcordos(), ator);
+  const configuracao = await configuracaoDosAcordos();
+  const remetente = caixaQueEnvia(configuracao, ator);
   if (!remetente) throw new ProcessosError("Sem caixa para enviar: configure a caixa que envia ou baixe o rascunho (.eml).", 400);
   try {
-    await enviarEmailMicrosoft({ para: envio.para, cc: envio.cc, assunto: envio.assunto, html: textoParaHtml(envio.texto), remetente, salvarEmEnviados: true });
+    await enviarEmailMicrosoft({
+      para: envio.para,
+      cc: envio.cc,
+      assunto: envio.assunto,
+      html: htmlDoEmail(envio.texto, configuracao.assinaturaImagem),
+      embutidos: embutidosDaAssinatura(configuracao.assinaturaImagem),
+      remetente,
+      salvarEmEnviados: true,
+    });
   } catch (erro) {
     if (erro instanceof MicrosoftMailError) {
       console.error("[processos] envio do e-mail de acordo:", erro.message);

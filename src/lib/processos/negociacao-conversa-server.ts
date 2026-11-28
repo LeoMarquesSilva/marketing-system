@@ -2,6 +2,7 @@ import "server-only";
 
 import {
   enviadosDaCaixa,
+  mensagemCompleta,
   mensagensDaConversa,
   microsoftMailConfigurado,
   MicrosoftMailError,
@@ -11,8 +12,16 @@ import {
   type MensagemDaCaixa,
 } from "@/lib/microsoft-mail";
 import { ProcessosError } from "./errors";
-import { assuntoDeResposta, conferirDestinatarios, textoParaHtml } from "./negociacao";
-import { exigirTrabalhistas, faltaMigration, gravarNegociacao, negociacaoDoProcesso, registrarEventos } from "./negociacao-server";
+import { assuntoDeResposta, conferirDestinatarios, copiasDaMesmaMensagem, htmlDoEmail } from "./negociacao";
+import {
+  configuracaoDosAcordos,
+  embutidosDaAssinatura,
+  exigirTrabalhistas,
+  faltaMigration,
+  gravarNegociacao,
+  negociacaoDoProcesso,
+  registrarEventos,
+} from "./negociacao-server";
 import { registrarNoHistorico } from "./processos-server";
 import { textoOpcional } from "./rec-credito";
 import { db, falhou, type Ator } from "./server";
@@ -114,6 +123,16 @@ async function localizarConversas(envios: EventoDeEnvio[], avisos: Set<string>):
   }
 }
 
+/** Fica a linha do envio (ou a mais antiga); as outras, cópias do mesmo e-mail, saem do histórico. */
+async function apagarRepetidas(linhas: Linha[]): Promise<void> {
+  const ordem = [...linhas].sort((a, b) => Number(Boolean(b.envio_id)) - Number(Boolean(a.envio_id)) || String(a.criado_em).localeCompare(String(b.criado_em)));
+  const sobra = ordem.slice(1).map((linha) => linha.id as string);
+  if (!sobra.length) return;
+  const { error } = await db().from("proc_negociacao_eventos").delete().in("id", sobra);
+  if (error) falhou("tirar as cópias repetidas da conversa", error);
+  for (const linha of ordem.slice(1)) linhas.splice(linhas.indexOf(linha), 1);
+}
+
 /**
  * Traz para o histórico o que entrou nas conversas dos e-mails de acordo. Sem `processoIds`, de todos os processos
  * trabalhistas; com eles, só desses (a tela de um processo).
@@ -161,11 +180,17 @@ export async function conferirRespostas(ator: Ator, processoIds: string[] | null
   // O que cada processo já tem de cada conversa (mensagens trazidas e respostas mandadas pela tela, ainda sem id).
   const { data: existentes, error: erroExistentes } = await db()
     .from("proc_negociacao_eventos")
-    .select("id, processo_id, conversa_id, mensagem_id, tipo, criado_em")
+    .select("id, processo_id, conversa_id, mensagem_id, envio_id, tipo, criado_em")
     .in("conversa_id", [...conversas.keys()])
     .limit(5000);
   if (erroExistentes) falhou("carregar a conversa", erroExistentes);
   const jaTem = new Set(((existentes ?? []) as Linha[]).filter((linha) => linha.mensagem_id).map((linha) => `${linha.processo_id}|${linha.mensagem_id}`));
+  const linhasPorMensagem = new Map<string, Linha[]>();
+  for (const linha of (existentes ?? []) as Linha[]) {
+    if (!linha.mensagem_id) continue;
+    const chave = `${linha.processo_id}|${linha.mensagem_id}`;
+    linhasPorMensagem.set(chave, [...(linhasPorMensagem.get(chave) ?? []), linha]);
+  }
   const pendentesDaTela = ((existentes ?? []) as Linha[]).filter((linha) => linha.tipo === "email_enviado" && !linha.mensagem_id);
 
   const token = await tokenGraphReaproveitado().catch(() => null);
@@ -179,12 +204,16 @@ export async function conferirRespostas(ator: Ator, processoIds: string[] | null
       avisos.add(motivoDoMicrosoft(erro, conversa.caixa));
       continue;
     }
-    for (const mensagem of mensagens) {
+    for (const copias of copiasDaMesmaMensagem(mensagens)) {
+      const mensagem = copias[0];
       const nossa = mensagem.de === propria || mensagem.de === conversa.caixa;
       let contada = false;
       for (const [processoId, negociacaoId] of conversa.processos) {
-        if (jaTem.has(`${processoId}|${mensagem.id}`)) continue;
-        jaTem.add(`${processoId}|${mensagem.id}`);
+        // Já está no histórico por alguma das cópias: as linhas a mais (de antes de juntar as cópias) saem.
+        const registradas = copias.flatMap((copia) => linhasPorMensagem.get(`${processoId}|${copia.id}`) ?? []);
+        if (registradas.length > 1) await apagarRepetidas(registradas);
+        if (copias.some((copia) => jaTem.has(`${processoId}|${copia.id}`))) continue;
+        for (const copia of copias) jaTem.add(`${processoId}|${copia.id}`);
 
         if (nossa) {
           // Resposta mandada pela tela: a linha já está no histórico, só ganha o id da mensagem.
@@ -274,7 +303,8 @@ export async function responderNaConversa(entrada: Record<string, unknown>, ator
   const conversaId = original.conversa_id as string;
 
   try {
-    await responderMensagem({ caixa, mensagemId, para, cc, html: textoParaHtml(corpo) });
+    const { assinaturaImagem } = await configuracaoDosAcordos();
+    await responderMensagem({ caixa, mensagemId, para, cc, html: htmlDoEmail(corpo, assinaturaImagem), embutidos: embutidosDaAssinatura(assinaturaImagem) });
   } catch (erro) {
     if (erro instanceof MicrosoftMailError) {
       console.error("[processos] resposta na conversa do acordo:", erro.message);
@@ -311,4 +341,25 @@ export async function responderNaConversa(entrada: Record<string, unknown>, ator
     await registrarNoHistorico(idDoProcesso, "negociacao", null, `Resposta na conversa do acordo enviada (${para.join(", ")})`, ator);
   }
   return { respondidos: processos.size, remetente: caixa };
+}
+
+/** O e-mail da conversa como no Outlook (HTML com as imagens da assinatura), para abrir na tela. */
+export async function emailCompletoDaConversa(processoId: string, mensagemId: string): Promise<{ html: string; assunto: string; de: string | null; em: string }> {
+  if (!mensagemId) throw new ProcessosError("Escolha o e-mail.", 400);
+  const { data, error } = await db()
+    .from("proc_negociacao_eventos")
+    .select("caixa")
+    .eq("processo_id", processoId)
+    .eq("mensagem_id", mensagemId)
+    .not("caixa", "is", null)
+    .limit(1)
+    .maybeSingle();
+  if (error) falhou("carregar o e-mail da conversa", error);
+  if (!data?.caixa) throw new ProcessosError("Esse e-mail não está numa conversa acompanhada.", 404);
+  if (!microsoftMailConfigurado()) throw new ProcessosError("O Microsoft 365 não está configurado neste ambiente.", 503);
+  try {
+    return await mensagemCompleta(data.caixa as string, mensagemId);
+  } catch (erro) {
+    throw new ProcessosError(`Não foi possível abrir o e-mail: ${motivoDoMicrosoft(erro, data.caixa as string)}`, erro instanceof MicrosoftMailError && erro.status === 404 ? 404 : 502);
+  }
 }
