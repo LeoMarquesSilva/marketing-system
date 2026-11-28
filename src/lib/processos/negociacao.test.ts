@@ -355,3 +355,22 @@ describe("equipe sempre em cópia", () => {
     expect(comCopiaObrigatoria(["advogado@exemplo.adv.br"], [], [])).toEqual([]);
   });
 });
+
+describe("assinatura do Outlook em outros formatos", () => {
+  it("Outlook do Mac: a imagem com \"signature\" no alt, só do que foi escrito (não da citação)", () => {
+    const html = `<div>Oi, teste</div><div><img src="cid:A1B2@exemplo" alt="signature_1234567890"></div><div id="mail-editor-reference-message-container"><img src="cid:antiga@exemplo" alt="signature_000"></div>`;
+    expect(extrairAssinaturaDoHtml(html)?.cids).toEqual(["A1B2@exemplo"]);
+  });
+
+  it("Outlook clássico: do marcador _MailAutoSig até a citação", () => {
+    const html = `<p>Att,</p><p class="x"><a name="_MailAutoSig"><b>Fulana de Tal</b></a></p><p><img src="cid:image001.png@01DA"></p><div style="border:none;border-top:solid #E1E1E1 1.0pt">De: alguém</div>`;
+    const achada = extrairAssinaturaDoHtml(html);
+    expect(achada?.html).toContain("Fulana de Tal");
+    expect(achada?.cids).toEqual(["image001.png@01DA"]);
+  });
+
+  it("sem marcação: as imagens depois do fecho; imagem antes do fecho não é assinatura", () => {
+    expect(extrairAssinaturaDoHtml(`<p>Segue.</p><p>Atenciosamente,</p><p><img src="cid:image002.png@x"></p>`)?.cids).toEqual(["image002.png@x"]);
+    expect(extrairAssinaturaDoHtml(`<p><img src="cid:print@x"></p><p>Obrigado</p>`)).toBeNull();
+  });
+});

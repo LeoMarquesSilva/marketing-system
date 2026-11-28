@@ -344,12 +344,12 @@ export function DialogoConfiguracaoDoEnvio({
     setAvisoBusca("");
     try {
       const caixa = (remetente.trim() || caixaAtual || "").toLowerCase();
-      const resposta = await processosApi.post<{ caixa: string; assinatura: AssinaturaDoEmail | null }>(`${BASE}/configuracao`, { acao: "buscar_assinatura", caixa });
+      const resposta = await processosApi.post<{ caixa: string; assinatura: AssinaturaDoEmail | null; diagnostico: string | null }>(`${BASE}/configuracao`, { acao: "buscar_assinatura", caixa });
       setDoOutlook(resposta.assinatura);
       setAvisoBusca(
         resposta.assinatura?.origem === "outlook"
           ? `Assinatura achada no Outlook de ${resposta.caixa}.`
-          : `Não achei assinatura nos últimos e-mails enviados por ${resposta.caixa}. Mande um e-mail pelo Outlook com a assinatura e busque de novo, ou use a imagem abaixo.`
+          : `Não achei assinatura nos e-mails enviados por ${resposta.caixa}. ${resposta.diagnostico ?? ""} Mande um e-mail pelo Outlook com a assinatura e busque de novo, ou use a imagem abaixo.`
       );
     } catch (falha) {
       setAvisoBusca(mensagemDeErro(falha));

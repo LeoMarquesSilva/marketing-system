@@ -290,11 +290,26 @@ export function limparHtml(html: string): string {
     .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, "$1=$2#$2");
 }
 
-/** O bloco `<div id="Signature">…</div>` (como o Outlook marca a assinatura), com as divs de dentro. */
-function blocoDaAssinatura(html: string): string | null {
-  const inicio = html.search(/<div\b[^>]*\bid\s*=\s*["']?(x_)?Signature["'\s>]/i);
-  if (inicio < 0) return null;
-  const tag = /<\/?div\b[^>]*>/gi;
+/** Onde começa o e-mail citado (resposta ou encaminhamento): a assinatura de quem escreveu fica antes disso. */
+const INICIO_DA_CITACAO = [
+  /<div\b[^>]*\bid\s*=\s*["']?(x_)?divRplyFwdMsg/i,
+  /<div\b[^>]*\bid\s*=\s*["']?(x_)?appendonsend/i,
+  /<div\b[^>]*\bid\s*=\s*["']?(x_)?mail-editor-reference-message-container/i,
+  /<hr\b[^>]*\b(id\s*=\s*["']?stopSpelling|tabindex)/i,
+  /<blockquote\b/i,
+  /<div\b[^>]*class\s*=\s*["'][^"']*(gmail_quote|OutlookMessageHeader)/i,
+  /<div\b[^>]*style\s*=\s*["'][^"']*border-top\s*:\s*solid\s*#?E1E1E1/i,
+];
+
+/** O que a pessoa escreveu, sem o e-mail citado embaixo. */
+function semCitacao(html: string): string {
+  const posicoes = INICIO_DA_CITACAO.map((padrao) => html.search(padrao)).filter((posicao) => posicao > 0);
+  return posicoes.length ? html.slice(0, Math.min(...posicoes)) : html;
+}
+
+/** O elemento inteiro (com o que tem dentro) que começa em `inicio`, contando as tags do mesmo nome. */
+function elementoInteiro(html: string, inicio: number, nome: string): string | null {
+  const tag = new RegExp(`<\\/?${nome}\\b[^>]*>`, "gi");
   tag.lastIndex = inicio;
   let nivel = 0;
   for (let achado = tag.exec(html); achado; achado = tag.exec(html)) {
@@ -304,22 +319,60 @@ function blocoDaAssinatura(html: string): string | null {
   return null;
 }
 
+/** Imagem que é da assinatura pelo nome: "signature"/"assinatura" no cid, no alt, no title, no id ou no nome do arquivo. */
+const IMAGEM_DE_ASSINATURA = /<img\b[^>]*(signature|assinatura)[^>]*>/gi;
+const FECHO = /\b(atenciosamente|att\.?|abra[cç]os|cordialmente|obrigad[oa]|sauda[cç][oõ]es|regards|best)\s*[,.!]?\s*(<|$)/gi;
+
 /**
- * A assinatura num e-mail enviado pelo Outlook: o bloco marcado como assinatura (`id="Signature"`, do Outlook novo e
- * da web) ou, sem ele, as imagens de assinatura (`cid:signature_…`) no fim do corpo. Devolve o HTML limpo e os cids
- * das imagens que ele usa.
+ * A assinatura num e-mail enviado pelo Outlook, só no que a pessoa escreveu (sem o e-mail citado):
+ * 1. o bloco que o Outlook marca como assinatura (`id="Signature"` do Outlook novo e da web; `_MailAutoSig` do clássico);
+ * 2. as imagens de assinatura pelo nome ("signature"/"assinatura");
+ * 3. as imagens depois do fecho ("Atenciosamente", "Att"…).
+ * Devolve o HTML limpo e os cids das imagens embutidas que ele usa.
  */
 export function extrairAssinaturaDoHtml(html: string): { html: string; cids: string[] } | null {
-  let bloco = blocoDaAssinatura(html);
+  const escrito = semCitacao(html);
+  let bloco: string | null = null;
+
+  const marcado = escrito.search(/<div\b[^>]*\bid\s*=\s*["']?(x_)?Signature["'\s>]/i);
+  if (marcado >= 0) bloco = elementoInteiro(escrito, marcado, "div");
+
   if (!bloco) {
-    const imagens = [...html.matchAll(/<img\b[^>]*src\s*=\s*["']cid:(signature[^"'@]*)(@[^"']*)?["'][^>]*>/gi)];
-    if (!imagens.length) return null;
-    bloco = `<p>${imagens.map((item) => item[0]).join("<br>")}</p>`;
+    const classico = escrito.search(/<a\b[^>]*\bname\s*=\s*["']?_MailAutoSig/i);
+    if (classico >= 0) {
+      const paragrafo = escrito.lastIndexOf("<p", classico);
+      bloco = escrito.slice(paragrafo >= 0 ? paragrafo : classico).replace(/<\/(body|html)>[\s\S]*$/i, "");
+    }
   }
+
+  if (!bloco) {
+    const pelasImagens = [...escrito.matchAll(IMAGEM_DE_ASSINATURA)].map((item) => item[0]);
+    if (pelasImagens.length) bloco = `<p>${pelasImagens.join("<br>")}</p>`;
+  }
+
+  if (!bloco) {
+    const fechos = [...escrito.matchAll(FECHO)];
+    const depois = fechos.length ? escrito.slice((fechos[fechos.length - 1].index ?? 0) + fechos[fechos.length - 1][0].length) : "";
+    const imagens = [...depois.matchAll(/<img\b[^>]*>/gi)].map((item) => item[0]).slice(-4);
+    if (imagens.length) bloco = `<p>${imagens.join("<br>")}</p>`;
+  }
+
+  if (!bloco) return null;
   const limpo = limparHtml(bloco);
   const cids = [...new Set([...limpo.matchAll(/cid:([^"'\s>)]+)/gi)].map((item) => item[1]))];
-  if (!limpo.replace(/<[^>]+>/g, "").trim() && !cids.length) return null;
+  const temImagem = /<img\b/i.test(limpo);
+  if (!limpo.replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").trim() && !temImagem) return null;
   return { html: limpo, cids };
+}
+
+/** O que a busca da assinatura viu num e-mail (para explicar quando não acha). */
+export function resumoDoHtmlParaAssinatura(html: string): { imagens: number; embutidas: number; marcada: boolean } {
+  const escrito = semCitacao(html);
+  return {
+    imagens: (escrito.match(/<img\b/gi) ?? []).length,
+    embutidas: (escrito.match(/src\s*=\s*["']cid:/gi) ?? []).length,
+    marcada: /\bid\s*=\s*["']?(x_)?Signature\b|_MailAutoSig/i.test(escrito),
+  };
 }
 
 /** Confere a imagem da assinatura enviada pela tela ({ nome, tipo, base64 }); null tira a imagem. */
