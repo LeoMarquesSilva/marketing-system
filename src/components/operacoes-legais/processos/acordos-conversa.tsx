@@ -9,9 +9,12 @@ import {
   assuntoDeResposta,
   conversaDosEventos,
   destinatariosDaResposta,
+  htmlComImagens,
   IMAGEM_DA_ASSINATURA_MAXIMA,
   separarEmails,
+  textoSemImagens,
   TIPOS_DA_IMAGEM_DA_ASSINATURA,
+  type AssinaturaDoEmail,
   type EventoNegociacao,
   type ImagemDaAssinatura,
 } from "@/lib/processos/negociacao";
@@ -41,14 +44,17 @@ const campoSemBorda = "h-8 border-0 bg-transparent px-0 shadow-none focus-visibl
 
 const urlDaImagem = (imagem: ImagemDaAssinatura) => `data:${imagem.tipo};base64,${imagem.base64}`;
 
-/** A imagem da assinatura como vai no fim do e-mail. */
-export function ImagemDaAssinaturaNoEmail({ imagem }: { imagem: ImagemDaAssinatura | null | undefined }) {
-  if (!imagem) return null;
+/** A assinatura como vai no fim do e-mail (a do Outlook, com texto e imagens, ou a imagem de Envio). */
+export function AssinaturaNoEmail({ assinatura, vazia }: { assinatura: AssinaturaDoEmail | null | undefined; vazia?: ReactNode }) {
+  if (!assinatura) return vazia ? <p className="text-xs text-amber-800">{vazia}</p> : null;
   return (
     <div className="rounded-md border border-dashed border-[#dce9eb] bg-white px-3 py-2">
-      <p className="mb-1 text-[11px] text-muted-foreground">Imagem da assinatura, no fim do e-mail</p>
-      {/* eslint-disable-next-line @next/next/no-img-element -- imagem em data: guardada na configuração */}
-      <img src={urlDaImagem(imagem)} alt="Assinatura" className="max-h-40 max-w-full object-contain" />
+      <p className="mb-1 text-[11px] text-muted-foreground">
+        {assinatura.origem === "outlook"
+          ? `Assinatura do Outlook, no fim do e-mail${assinatura.mensagemEm ? ` (do e-mail enviado em ${formatarDataHora(assinatura.mensagemEm)})` : ""}`
+          : "Imagem da assinatura (de Envio), no fim do e-mail"}
+      </p>
+      <iframe title="Assinatura" sandbox="" srcDoc={`<body style="margin:0;font-family:Calibri,Arial,sans-serif;font-size:11pt">${htmlComImagens(assinatura)}</body>`} className="h-44 w-full resize-y border-0 bg-white" />
     </div>
   );
 }
@@ -69,7 +75,7 @@ export function CompositorDeEmail({
   onTexto,
   dicaDoTexto,
   antesDoTexto,
-  imagemDaAssinatura,
+  assinatura,
 }: {
   de: string | null;
   para: string;
@@ -82,7 +88,7 @@ export function CompositorDeEmail({
   onTexto: (valor: string) => void;
   dicaDoTexto?: ReactNode;
   antesDoTexto?: ReactNode;
-  imagemDaAssinatura?: ImagemDaAssinatura | null;
+  assinatura?: AssinaturaDoEmail | null;
 }) {
   return (
     <div className="space-y-3">
@@ -109,7 +115,7 @@ export function CompositorDeEmail({
         <Textarea value={texto} rows={14} onChange={(evento) => onTexto(evento.target.value)} className="min-h-64 bg-white font-sans text-sm leading-relaxed" aria-label="Texto do e-mail" />
         {dicaDoTexto ? <p className="text-xs text-muted-foreground">{dicaDoTexto}</p> : null}
       </div>
-      <ImagemDaAssinaturaNoEmail imagem={imagemDaAssinatura} />
+      <AssinaturaNoEmail assinatura={assinatura} />
     </div>
   );
 }
@@ -122,7 +128,7 @@ export function ResumoDoEnvio({
   assunto,
   texto,
   extra,
-  imagemDaAssinatura,
+  assinatura,
 }: {
   de: string | null;
   para: string[];
@@ -130,7 +136,7 @@ export function ResumoDoEnvio({
   assunto: string;
   texto: string;
   extra?: ReactNode;
-  imagemDaAssinatura?: ImagemDaAssinatura | null;
+  assinatura?: AssinaturaDoEmail | null;
 }) {
   const linha = (rotulo: string, valor: ReactNode) => (
     <div className="flex gap-3">
@@ -148,7 +154,7 @@ export function ResumoDoEnvio({
         {extra}
       </dl>
       <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-md border border-[#dce9eb] bg-[#f7fbfc] p-3 font-sans text-sm">{texto}</pre>
-      <ImagemDaAssinaturaNoEmail imagem={imagemDaAssinatura} />
+      <AssinaturaNoEmail assinatura={assinatura} />
     </>
   );
 }
@@ -156,7 +162,43 @@ export function ResumoDoEnvio({
 /* ------------------------------------------------------------ configuração */
 
 /** A caixa que envia os e-mails de acordo e a cópia padrão (ex.: a caixa da equipe trabalhista). */
-export function DialogoConfiguracaoDoEnvio({ configuracao, onFechar, onSalvo }: { configuracao: ConfiguracaoDosAcordos; onFechar: () => void; onSalvo: (configuracao: ConfiguracaoDosAcordos) => void }) {
+export function DialogoConfiguracaoDoEnvio({
+  configuracao,
+  assinaturaAtual,
+  caixaAtual,
+  onFechar,
+  onSalvo,
+}: {
+  configuracao: ConfiguracaoDosAcordos;
+  /** A assinatura que sai hoje com o e-mail da caixa que envia. */
+  assinaturaAtual: AssinaturaDoEmail | null;
+  caixaAtual: string | null;
+  onFechar: () => void;
+  onSalvo: (configuracao: ConfiguracaoDosAcordos) => void;
+}) {
+  const [doOutlook, setDoOutlook] = useState<AssinaturaDoEmail | null>(assinaturaAtual);
+  const [buscando, setBuscando] = useState(false);
+  const [avisoBusca, setAvisoBusca] = useState("");
+
+  async function buscarNoOutlook() {
+    setBuscando(true);
+    setAvisoBusca("");
+    try {
+      const caixa = (remetente.trim() || caixaAtual || "").toLowerCase();
+      const resposta = await processosApi.post<{ caixa: string; assinatura: AssinaturaDoEmail | null }>(`${BASE}/configuracao`, { acao: "buscar_assinatura", caixa });
+      setDoOutlook(resposta.assinatura);
+      setAvisoBusca(
+        resposta.assinatura?.origem === "outlook"
+          ? `Assinatura achada no Outlook de ${resposta.caixa}.`
+          : `Não achei assinatura nos últimos e-mails enviados por ${resposta.caixa}. Mande um e-mail pelo Outlook com a assinatura e busque de novo, ou use a imagem abaixo.`
+      );
+    } catch (falha) {
+      setAvisoBusca(mensagemDeErro(falha));
+    } finally {
+      setBuscando(false);
+    }
+  }
+
   const [remetente, setRemetente] = useState(configuracao.remetente ?? "");
   const [cc, setCc] = useState(juntar(configuracao.cc));
   const [assinatura, setAssinatura] = useState(configuracao.assinatura ?? "");
@@ -220,14 +262,26 @@ export function DialogoConfiguracaoDoEnvio({ configuracao, onFechar, onSalvo }: 
         <Input value={cc} onChange={(evento) => setCc(evento.target.value)} placeholder="equipe@escritorio.com.br" inputMode="email" />
       </Campo>
       <Campo
-        rotulo="Assinatura"
-        dica="Vai no fim de todo e-mail de acordo, como no Outlook (o Microsoft 365 não entrega a assinatura do Outlook para o sistema). Vazia: o nome de quem está logado."
+        rotulo="Assinatura do Outlook"
+        dica="Vem sozinha: o sistema pega a assinatura (texto e imagens) do último e-mail enviado pela caixa que envia e põe no fim de cada e-mail, como o Outlook faz. Trocou a assinatura no Outlook? Mande um e-mail por lá e busque de novo."
+      >
+        <div className="space-y-2">
+          <AssinaturaNoEmail assinatura={doOutlook?.origem === "outlook" ? doOutlook : null} vazia="Nenhuma assinatura do Outlook guardada para esta caixa ainda." />
+          <Button type="button" size="sm" variant="outline" onClick={() => void buscarNoOutlook()} disabled={buscando}>
+            {buscando ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Buscar no Outlook de novo
+          </Button>
+          {avisoBusca ? <p className="text-xs text-muted-foreground">{avisoBusca}</p> : null}
+        </div>
+      </Campo>
+      <Campo
+        rotulo="Assinatura em texto"
+        dica="Só quando o Outlook não tem assinatura: vai no fim do texto do e-mail. Vazia: o nome de quem está logado."
       >
         <Textarea value={assinatura} onChange={(evento) => setAssinatura(evento.target.value)} rows={5} placeholder={"Nome\nCargo | OAB\nEscritório\nTelefone"} maxLength={1500} />
       </Campo>
       <Campo
-        rotulo="Imagem da assinatura"
-        dica="A assinatura do Outlook costuma ser uma imagem: salve-a (PNG ou JPG, até 300 KB) e escolha aqui. Ela vai embutida no fim do e-mail, abaixo do texto."
+        rotulo="Imagem da assinatura (reserva)"
+        dica="Só quando o Outlook não tem assinatura: PNG ou JPG, até 300 KB, embutida no fim do e-mail."
       >
         <div className="space-y-2">
           {imagem ? (
@@ -265,7 +319,7 @@ function MensagemDaConversa({ evento, processoId, onResponder }: { evento: Event
   const [aberta, setAberta] = useState(false);
   const [completo, setCompleto] = useState<{ carregando: boolean; html: string; erro: string } | null>(null);
   const recebida = evento.tipo === "email_recebido";
-  const corpo = (evento.corpo ?? "").trim();
+  const corpo = textoSemImagens(evento.corpo ?? "");
   const longo = corpo.split("\n").length > 10 || corpo.length > 900;
 
   async function abrirCompleto() {
@@ -349,7 +403,7 @@ export function ConversaDoAcordo({
   eventos,
   ccPadrao,
   assinatura,
-  imagemDaAssinatura,
+  assinaturaDoEmail,
   envioPeloOutlook,
   onAtualizar,
 }: {
@@ -358,7 +412,8 @@ export function ConversaDoAcordo({
   ccPadrao: string[];
   /** Vai no fim da resposta, como no e-mail de acordo. */
   assinatura?: string | null;
-  imagemDaAssinatura?: ImagemDaAssinatura | null;
+  /** Prévia da assinatura que sai no fim da resposta (o servidor usa a da caixa da conversa). */
+  assinaturaDoEmail?: AssinaturaDoEmail | null;
   envioPeloOutlook: boolean;
   onAtualizar: () => void;
 }) {
@@ -481,7 +536,7 @@ export function ConversaDoAcordo({
         >
           {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
           {resposta.confirmando ? (
-            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={listaDeEmails(resposta.cc)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} imagemDaAssinatura={imagemDaAssinatura} />
+            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={listaDeEmails(resposta.cc)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} assinatura={assinaturaDoEmail} />
           ) : (
             <CompositorDeEmail
               de={resposta.evento.caixa}
@@ -493,7 +548,7 @@ export function ConversaDoAcordo({
               texto={resposta.texto}
               onTexto={(valor) => setResposta({ ...resposta, texto: valor })}
               dicaDoTexto="O e-mail respondido vai citado abaixo do seu texto, como no Outlook."
-              imagemDaAssinatura={imagemDaAssinatura}
+              assinatura={assinaturaDoEmail}
             />
           )}
         </DialogoAcao>

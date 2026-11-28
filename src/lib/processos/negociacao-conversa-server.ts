@@ -14,6 +14,7 @@ import {
 import { ProcessosError } from "./errors";
 import { assuntoDeResposta, conferirDestinatarios, copiasDaMesmaMensagem, htmlDoEmail } from "./negociacao";
 import {
+  assinaturaDoEnvio,
   configuracaoDosAcordos,
   embutidosDaAssinatura,
   exigirTrabalhistas,
@@ -303,8 +304,8 @@ export async function responderNaConversa(entrada: Record<string, unknown>, ator
   const conversaId = original.conversa_id as string;
 
   try {
-    const { assinaturaImagem } = await configuracaoDosAcordos();
-    await responderMensagem({ caixa, mensagemId, para, cc, html: htmlDoEmail(corpo, assinaturaImagem), embutidos: embutidosDaAssinatura(assinaturaImagem) });
+    const assinatura = await assinaturaDoEnvio(caixa, await configuracaoDosAcordos(), { buscar: true });
+    await responderMensagem({ caixa, mensagemId, para, cc, html: htmlDoEmail(corpo, assinatura), embutidos: embutidosDaAssinatura(assinatura) });
   } catch (erro) {
     if (erro instanceof MicrosoftMailError) {
       console.error("[processos] resposta na conversa do acordo:", erro.message);

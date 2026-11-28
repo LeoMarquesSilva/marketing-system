@@ -321,6 +321,8 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
       {dialogo?.tipo === "configuracao" && dados ? (
         <DialogoConfiguracaoDoEnvio
           configuracao={dados.configuracao}
+          assinaturaAtual={dados.assinatura}
+          caixaAtual={dados.remetente}
           onFechar={() => setDialogo(null)}
           onSalvo={(configuracao) => {
             atualizarConfiguracao(configuracao);
@@ -549,6 +551,11 @@ function baixarArquivo(conteudo: string, nome: string, tipo: string) {
  * pelo Outlook de quem está logado, com uma segunda tela de confirmação; ou baixar o rascunho (.eml) e marcar como
  * enviado.
  */
+/** O nome no fim do texto: com a assinatura do Outlook (que já traz o nome), nenhum; sem ela, o texto de Envio ou o nome. */
+function assinaturaEmTexto(painel: PainelDeNegociacao): string | null {
+  return painel.assinatura?.origem === "outlook" ? null : painel.configuracao.assinatura || painel.remetenteNome;
+}
+
 function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvogado; painel: PainelDeNegociacao; onFechar: () => void; onFeito: (mensagem: string) => void }) {
   const inicial = grupo.linhas.filter((linha) => linha.negociacao.status === "a_enviar").map((linha) => linha.processoId);
   const [escolhidos, setEscolhidos] = useState<string[]>(inicial.length ? inicial : grupo.linhas.map((linha) => linha.processoId));
@@ -563,8 +570,8 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
   const [confirmando, setConfirmando] = useState(false);
   const [rascunhoBaixado, setRascunhoBaixado] = useState(false);
 
-  // A assinatura configurada em Envio (a do Outlook não vem pelo Graph); sem ela, o nome de quem está logado.
-  const assinatura = painel.configuracao.assinatura || painel.remetenteNome;
+  // Com a assinatura do Outlook, o texto termina no "Atenciosamente,"; sem ela, leva o texto de Envio ou o nome.
+  const assinatura = assinaturaEmTexto(painel);
   const linhasEscolhidas = grupo.linhas.filter((linha) => escolhidos.includes(linha.processoId));
   const numeros = linhasEscolhidas.map((linha) => linha.cnj ?? linha.ci ?? "").filter(Boolean);
   const chaveDosNumeros = numeros.join("|");
@@ -615,7 +622,7 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
   }
 
   function baixarRascunho() {
-    baixarArquivo(gerarEml({ para: destinatarios, cc: copias, assunto, texto, de: painel.remetente, imagem: painel.configuracao.assinaturaImagem }), `pretensao-acordo-${(numeros[0] ?? "processo").replace(/\D/g, "")}.eml`, "message/rfc822");
+    baixarArquivo(gerarEml({ para: destinatarios, cc: copias, assunto, texto, de: painel.remetente, assinatura: painel.assinatura }), `pretensao-acordo-${(numeros[0] ?? "processo").replace(/\D/g, "")}.eml`, "message/rfc822");
     setRascunhoBaixado(true);
   }
 
@@ -646,7 +653,7 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
           cc={copias}
           assunto={assunto}
           texto={texto}
-          imagemDaAssinatura={painel.configuracao.assinaturaImagem}
+          assinatura={painel.assinatura}
           extra={
             <div className="flex gap-3">
               <dt className="w-16 shrink-0 text-xs text-muted-foreground">Processos</dt>
@@ -709,8 +716,8 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
           setEditado(true);
           setTexto(valor);
         }}
-        imagemDaAssinatura={painel.configuracao.assinaturaImagem}
-        dicaDoTexto={editado ? "Editado à mão: trocar os processos não refaz o texto." : painel.configuracao.assinatura ? "O nome da empresa vem do cliente do processo; a assinatura, de Envio." : "O nome da empresa vem do cliente do processo. A assinatura é o seu nome: cadastre a assinatura completa em Envio."}
+        assinatura={painel.assinatura}
+        dicaDoTexto={editado ? "Editado à mão: trocar os processos não refaz o texto." : painel.assinatura?.origem === "outlook" ? "O nome da empresa vem do cliente do processo; a assinatura do Outlook vai embaixo do texto." : "O nome da empresa vem do cliente do processo. Sem assinatura do Outlook: vai o texto de Envio (ou o seu nome)."}
         antesDoTexto={
           <fieldset className="rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2">
             <legend className="sr-only">Processos no e-mail</legend>
@@ -1026,8 +1033,8 @@ function DialogoNegociacao({ linha, painel, onFechar, onSalvo }: { linha: LinhaN
         processoId={linha.processoId}
         eventos={eventos}
         ccPadrao={painel.configuracao.cc}
-        assinatura={painel.configuracao.assinatura || painel.remetenteNome}
-        imagemDaAssinatura={painel.configuracao.assinaturaImagem}
+        assinatura={assinaturaEmTexto(painel)}
+        assinaturaDoEmail={painel.assinatura}
         envioPeloOutlook={painel.envioPeloOutlook}
         onAtualizar={() => setVersaoEventos((atual) => atual + 1)}
       />

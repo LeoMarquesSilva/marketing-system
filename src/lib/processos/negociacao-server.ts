@@ -2,14 +2,22 @@ import "server-only";
 
 import type { CellObject, CellStyle, WorkSheet } from "xlsx-js-style";
 import * as XLSX from "xlsx-js-style";
-import { enviarEmailMicrosoft, microsoftMailConfigurado, MicrosoftMailError, type AnexoEmbutido } from "@/lib/microsoft-mail";
+import {
+  enviadosRecentesEmHtml,
+  enviarEmailMicrosoft,
+  imagensEmbutidasDaMensagem,
+  microsoftMailConfigurado,
+  MicrosoftMailError,
+  type AnexoEmbutido,
+} from "@/lib/microsoft-mail";
 import { ProcessosError } from "./errors";
 import { cabecalho, dado, estiloLegenda, estiloTitulo } from "./export-excel";
 import {
-  CID_DA_ASSINATURA,
+  assinaturaDaImagem,
   conferirDestinatarios,
   conferirImagemDaAssinatura,
   digitosDoCnj,
+  extrairAssinaturaDoHtml,
   ehStatusNegociacao,
   juntarAdvogados,
   lerPlanilhaDeValores,
@@ -17,8 +25,10 @@ import {
   rotuloDoStatus,
   htmlDoEmail,
   statusAposEnvio,
+  type AssinaturaDoEmail,
   type EventoNegociacao,
   type ImagemDaAssinatura,
+  type ImagemEmbutida,
   type LinhaNegociacao,
   type Negociacao,
   type StatusNegociacao,
@@ -190,9 +200,92 @@ function imagemGuardada(valor: unknown): ImagemDaAssinatura | null {
   }
 }
 
-/** A imagem da assinatura como anexo embutido do e-mail (referida no HTML por cid:). */
-export function embutidosDaAssinatura(imagem: ImagemDaAssinatura | null): AnexoEmbutido[] {
-  return imagem ? [{ nome: imagem.nome, tipo: imagem.tipo, base64: imagem.base64, contentId: CID_DA_ASSINATURA }] : [];
+/** As imagens da assinatura como anexos embutidos do e-mail (referidas no HTML por cid:). */
+export function embutidosDaAssinatura(assinatura: AssinaturaDoEmail | null): AnexoEmbutido[] {
+  return (assinatura?.imagens ?? []).map((imagem) => ({ nome: imagem.nome, tipo: imagem.tipo, base64: imagem.base64, contentId: imagem.contentId }));
+}
+
+/* ------------------------------------------------------------ assinatura do Outlook */
+
+/** A assinatura do Outlook de uma caixa, guardada na configuração (o Graph não entrega a assinatura configurada). */
+interface AssinaturaGuardada {
+  html: string | null;
+  imagens: ImagemEmbutida[];
+  mensagemEm: string | null;
+  buscadaEm: string;
+}
+
+/** Sem assinatura achada, a busca no Outlook se repete depois deste tempo. */
+const REBUSCAR_SEM_ASSINATURA_MS = 24 * 60 * 60_000;
+/** Imagens da assinatura somadas, no máximo (o e-mail não deve pesar por causa dela). */
+const IMAGENS_DA_ASSINATURA_MAXIMAS = 1024 * 1024;
+
+async function valorDaConfiguracao(): Promise<Record<string, unknown> | null> {
+  const { data, error } = await db().from("proc_configuracoes").select("valor").eq("chave", CHAVE_CONFIGURACAO).maybeSingle();
+  if (error) {
+    if (faltaMigration(error)) return null;
+    falhou("carregar a configuração do envio", error);
+  }
+  return ((data?.valor ?? {}) as Record<string, unknown>) ?? {};
+}
+
+function assinaturasGuardadas(valor: Record<string, unknown> | null): Record<string, AssinaturaGuardada> {
+  const bruto = valor?.assinaturasOutlook;
+  return bruto && typeof bruto === "object" && !Array.isArray(bruto) ? (bruto as Record<string, AssinaturaGuardada>) : {};
+}
+
+/** Procura a assinatura nos últimos e-mails enviados pela caixa: o bloco de assinatura do Outlook e as imagens dele. */
+export async function buscarAssinaturaNoOutlook(caixa: string): Promise<AssinaturaGuardada> {
+  const agora = new Date().toISOString();
+  for (const mensagem of await enviadosRecentesEmHtml(caixa, 15)) {
+    const achada = extrairAssinaturaDoHtml(mensagem.html);
+    if (!achada) continue;
+    const imagens = await imagensEmbutidasDaMensagem(caixa, mensagem.id, achada.cids);
+    let total = 0;
+    const cabem = imagens.filter((imagem) => (total += imagem.tamanho || imagem.base64.length * 0.75) <= IMAGENS_DA_ASSINATURA_MAXIMAS);
+    return {
+      html: achada.html,
+      imagens: cabem.map((imagem) => ({ nome: imagem.nome, tipo: imagem.tipo, base64: imagem.base64, contentId: imagem.contentId })),
+      mensagemEm: mensagem.em || null,
+      buscadaEm: agora,
+    };
+  }
+  return { html: null, imagens: [], mensagemEm: null, buscadaEm: agora };
+}
+
+async function guardarAssinatura(caixa: string, assinatura: AssinaturaGuardada): Promise<void> {
+  const valor = await valorDaConfiguracao();
+  if (!valor) return;
+  const { error } = await db()
+    .from("proc_configuracoes")
+    .upsert({ chave: CHAVE_CONFIGURACAO, valor: { ...valor, assinaturasOutlook: { ...assinaturasGuardadas(valor), [caixa]: assinatura } }, updated_at: new Date().toISOString() }, { onConflict: "chave" });
+  if (error) console.error("[processos] guardar a assinatura do Outlook:", error.message);
+}
+
+/**
+ * A assinatura que sai com o e-mail da caixa: a do Outlook (tirada do último e-mail enviado por ela e guardada) ou,
+ * sem ela, a imagem escolhida em Envio. Com `buscar`, procura no Outlook quando ainda não tem (ou, com `forcar`, sempre).
+ */
+export async function assinaturaDoEnvio(
+  caixa: string | null,
+  configuracao: ConfiguracaoDosAcordos,
+  opcoes: { buscar?: boolean; forcar?: boolean } = {}
+): Promise<AssinaturaDoEmail | null> {
+  const chave = caixa?.trim().toLowerCase();
+  if (!chave) return assinaturaDaImagem(configuracao.assinaturaImagem);
+  let guardada: AssinaturaGuardada | undefined = assinaturasGuardadas(await valorDaConfiguracao())[chave];
+  const vencida = !guardada || (!guardada.html && Date.now() - new Date(guardada.buscadaEm).getTime() > REBUSCAR_SEM_ASSINATURA_MS);
+  if ((opcoes.forcar || (opcoes.buscar && vencida)) && microsoftMailConfigurado()) {
+    try {
+      guardada = await buscarAssinaturaNoOutlook(chave);
+      await guardarAssinatura(chave, guardada);
+    } catch (erro) {
+      console.error("[processos] buscar a assinatura no Outlook:", erro instanceof Error ? erro.message : erro);
+      if (opcoes.forcar) throw new ProcessosError(`Não foi possível ler a assinatura no Outlook de ${chave}: ${erro instanceof Error ? erro.message : "falha no Microsoft 365"}`, 502);
+    }
+  }
+  if (guardada?.html) return { origem: "outlook", html: guardada.html, imagens: guardada.imagens ?? [], mensagemEm: guardada.mensagemEm };
+  return assinaturaDaImagem(configuracao.assinaturaImagem);
 }
 
 /** Tamanho máximo da assinatura (texto). */
@@ -207,9 +300,13 @@ export async function salvarConfiguracaoDosAcordos(entrada: Record<string, unkno
   if (assinatura.length > ASSINATURA_MAXIMA) throw new ProcessosError(`A assinatura passa de ${ASSINATURA_MAXIMA} caracteres.`, 400);
   // Sem o campo, a imagem que já está fica; null tira.
   const assinaturaImagem = entrada.assinaturaImagem === undefined ? (await configuracaoDosAcordos()).assinaturaImagem : conferirImagemDaAssinatura(entrada.assinaturaImagem);
+  const anterior = (await valorDaConfiguracao()) ?? {};
   const { error } = await db()
     .from("proc_configuracoes")
-    .upsert({ chave: CHAVE_CONFIGURACAO, valor: { remetente: remetente[0] ?? null, cc, assinatura: assinatura || null, assinaturaImagem }, atualizado_por_nome: ator.nome, updated_at: new Date().toISOString() }, { onConflict: "chave" });
+    .upsert(
+      { chave: CHAVE_CONFIGURACAO, valor: { ...anterior, remetente: remetente[0] ?? null, cc, assinatura: assinatura || null, assinaturaImagem }, atualizado_por_nome: ator.nome, updated_at: new Date().toISOString() },
+      { onConflict: "chave" }
+    );
   if (error) {
     if (faltaMigration(error)) throw new ProcessosError("Falta aplicar a migration das conversas dos acordos (20261127210000) para guardar a configuração.", 409);
     falhou("salvar a configuração do envio", error);
@@ -231,13 +328,16 @@ export interface PainelDeNegociacao {
   configuracao: ConfiguracaoDosAcordos;
   /** Nome de quem está logado, para a assinatura do e-mail. */
   remetenteNome: string | null;
+  /** A assinatura que sai com o e-mail da caixa que envia (a do Outlook ou a imagem de Envio). */
+  assinatura: AssinaturaDoEmail | null;
 }
 
 /** Todos os processos trabalhistas com a negociação de cada um. */
 export async function carregarPainelDeNegociacao(ator: Ator): Promise<PainelDeNegociacao> {
   const [linhas, configuracao] = await Promise.all([idsTrabalhistas().then(linhasDoPainel), configuracaoDosAcordos()]);
   const remetente = caixaQueEnvia(configuracao, ator);
-  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome };
+  const assinatura = await assinaturaDoEnvio(remetente, configuracao, { buscar: true }).catch(() => assinaturaDaImagem(configuracao.assinaturaImagem));
+  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome, assinatura };
 }
 
 const COLUNAS_EVENTO = "id, tipo, descricao, valor, para, remetente, assunto, corpo, autor_nome, criado_em";
@@ -472,13 +572,14 @@ export async function enviarEmailDeAcordo(entrada: Record<string, unknown>, ator
   const configuracao = await configuracaoDosAcordos();
   const remetente = caixaQueEnvia(configuracao, ator);
   if (!remetente) throw new ProcessosError("Sem caixa para enviar: configure a caixa que envia ou baixe o rascunho (.eml).", 400);
+  const assinatura = await assinaturaDoEnvio(remetente, configuracao, { buscar: true });
   try {
     await enviarEmailMicrosoft({
       para: envio.para,
       cc: envio.cc,
       assunto: envio.assunto,
-      html: htmlDoEmail(envio.texto, configuracao.assinaturaImagem),
-      embutidos: embutidosDaAssinatura(configuracao.assinaturaImagem),
+      html: htmlDoEmail(envio.texto, assinatura),
+      embutidos: embutidosDaAssinatura(assinatura),
       remetente,
       salvarEmEnviados: true,
     });
