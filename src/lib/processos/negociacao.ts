@@ -120,6 +120,12 @@ export function destinatariosDaResposta(evento: Pick<EventoNegociacao, "tipo" | 
   return { para, cc };
 }
 
+/** O Cc do e-mail com a cópia obrigatória (a equipe, de Envio) junto, sem repetir e sem quem já está em Para. */
+export function comCopiaObrigatoria(para: string[], cc: string[], sempre: string[]): string[] {
+  const destino = new Set(para.map((item) => item.toLowerCase()));
+  return [...new Set([...sempre, ...cc].map((item) => item.trim().toLowerCase()).filter(Boolean))].filter((item) => !destino.has(item));
+}
+
 /** Uma linha do painel: o processo, o reclamante, os advogados dele, o risco e a negociação. */
 export interface LinhaNegociacao {
   processoId: string;

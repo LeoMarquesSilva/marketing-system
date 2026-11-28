@@ -1,12 +1,13 @@
 "use client";
 
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, ExternalLink, ImagePlus, LoaderCircle, Mail, RefreshCw, Reply, Send, Settings2, Trash2, X } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronUp, ExternalLink, ImagePlus, LoaderCircle, Lock, Mail, RefreshCw, Reply, Send, Settings2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   assuntoDeResposta,
+  comCopiaObrigatoria,
   conversaDosEventos,
   destinatariosDaResposta,
   htmlComImagens,
@@ -52,12 +53,15 @@ export function CampoDeDestinatarios({
   valor,
   onChange,
   sugestoes = [],
+  fixos = [],
   rotulo,
   placeholder,
 }: {
   valor: string;
   onChange: (valor: string) => void;
   sugestoes?: Contato[];
+  /** Endereços que vão sempre (a equipe em cópia): aparecem travados, sem o ×. */
+  fixos?: string[];
   rotulo: string;
   placeholder?: string;
 }) {
@@ -65,11 +69,11 @@ export function CampoDeDestinatarios({
   const [destaque, setDestaque] = useState(0);
   const [aberto, setAberto] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
-  const enderecos = separarEmails(valor);
+  const enderecos = separarEmails(valor).filter((item) => !fixos.includes(item));
   const nomes = new Map(sugestoes.map((item) => [item.email, item.nome]));
   const termo = digitando.trim().toLowerCase();
   const opcoes = termo
-    ? sugestoes.filter((item) => !enderecos.includes(item.email) && (item.email.includes(termo) || (item.nome ?? "").toLowerCase().includes(termo))).slice(0, 8)
+    ? sugestoes.filter((item) => !enderecos.includes(item.email) && !fixos.includes(item.email) && (item.email.includes(termo) || (item.nome ?? "").toLowerCase().includes(termo))).slice(0, 8)
     : [];
 
   function confirmar(texto: string) {
@@ -115,6 +119,16 @@ export function CampoDeDestinatarios({
   return (
     <div className="relative">
       <div className="flex min-h-8 flex-wrap items-center gap-1 py-0.5" onClick={() => campo.current?.focus()}>
+        {fixos.map((endereco) => (
+          <span
+            key={`fixo-${endereco}`}
+            title="Vai sempre em cópia (Envio): não dá para tirar no e-mail"
+            className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#183f50] py-0.5 pl-2 pr-2.5 text-xs text-white"
+          >
+            <Lock className="size-3 shrink-0" aria-hidden />
+            <span className="truncate">{nomes.get(endereco) ? `${nomes.get(endereco)} <${endereco}>` : endereco}</span>
+          </span>
+        ))}
         {enderecos.map((endereco) => {
           const valido = EMAIL_VALIDO.test(endereco);
           const nome = nomes.get(endereco);
@@ -149,7 +163,7 @@ export function CampoDeDestinatarios({
             setAberto(false);
             if (digitando.trim()) confirmar(digitando);
           }}
-          placeholder={enderecos.length ? "" : placeholder}
+          placeholder={enderecos.length || fixos.length ? "" : placeholder}
           aria-label={rotulo}
           autoComplete="off"
           className="h-7 min-w-40 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
@@ -216,6 +230,7 @@ export function CompositorDeEmail({
   antesDoTexto,
   assinatura,
   contatos,
+  ccFixos,
 }: {
   de: string | null;
   para: string;
@@ -231,6 +246,8 @@ export function CompositorDeEmail({
   assinatura?: AssinaturaDoEmail | null;
   /** Endereços já usados, sugeridos ao digitar em Para e Cc. */
   contatos?: Contato[];
+  /** Sempre em cópia (a equipe, de Envio): travados no Cc. */
+  ccFixos?: string[];
 }) {
   return (
     <div className="space-y-3">
@@ -242,7 +259,7 @@ export function CompositorDeEmail({
           <CampoDeDestinatarios valor={para} onChange={onPara} sugestoes={contatos} rotulo="Para" placeholder="Digite o nome ou o e-mail" />
         </LinhaDoCabecalho>
         <LinhaDoCabecalho rotulo="Cc">
-          <CampoDeDestinatarios valor={cc} onChange={onCc} sugestoes={contatos} rotulo="Cc" placeholder="Em cópia (ex.: a caixa da equipe)" />
+          <CampoDeDestinatarios valor={cc} onChange={onCc} sugestoes={contatos} fixos={ccFixos} rotulo="Cc" placeholder="Em cópia" />
         </LinhaDoCabecalho>
         <LinhaDoCabecalho rotulo="Assunto">
           {onAssunto ? (
@@ -400,7 +417,10 @@ export function DialogoConfiguracaoDoEnvio({
       <Campo rotulo="Caixa que envia" dica="A caixa do Microsoft 365 de onde os e-mails saem e onde as respostas chegam. Vazia: sai da caixa de quem está logado.">
         <Input value={remetente} onChange={(evento) => setRemetente(evento.target.value)} placeholder="nome@escritorio.com.br" inputMode="email" />
       </Campo>
-      <Campo rotulo="Cópia (Cc) padrão" dica="Entra em cópia em todo e-mail de acordo; dá para tirar no e-mail. Separe com ponto e vírgula.">
+      <Campo
+        rotulo="Sempre em cópia (equipe trabalhista)"
+        dica="O e-mail do grupo da equipe: vai em cópia em todo e-mail de acordo e em toda resposta, e não dá para tirar no e-mail. Mais de um? Separe com ponto e vírgula."
+      >
         <Input value={cc} onChange={(evento) => setCc(evento.target.value)} placeholder="equipe@escritorio.com.br" inputMode="email" />
       </Campo>
       <Campo
@@ -583,7 +603,8 @@ export function ConversaDoAcordo({
   }
 
   function responder(evento: EventoNegociacao) {
-    const destino = destinatariosDaResposta(evento, evento.caixa, ccPadrao);
+    const destino = destinatariosDaResposta(evento, evento.caixa);
+    destino.cc = destino.cc.filter((item) => !ccPadrao.includes(item));
     setErro("");
     setResposta({ evento, para: juntar(destino.para), cc: juntar(destino.cc), texto: assinatura?.trim() ? `\n\n${assinatura.trim()}` : "", confirmando: false });
   }
@@ -599,7 +620,7 @@ export function ConversaDoAcordo({
         processoId,
         mensagemId: resposta.evento.mensagemId,
         para: listaDeEmails(resposta.para),
-        cc: listaDeEmails(resposta.cc),
+        cc: comCopiaObrigatoria(listaDeEmails(resposta.para), listaDeEmails(resposta.cc), ccPadrao),
         texto: resposta.texto,
       });
       setResposta(null);
@@ -680,7 +701,7 @@ export function ConversaDoAcordo({
         >
           {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
           {resposta.confirmando ? (
-            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={listaDeEmails(resposta.cc)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} assinatura={assinaturaDoEmail} />
+            <ResumoDoEnvio de={resposta.evento.caixa} para={listaDeEmails(resposta.para)} cc={comCopiaObrigatoria(listaDeEmails(resposta.para), listaDeEmails(resposta.cc), ccPadrao)} assunto={assuntoDeResposta(resposta.evento.assunto)} texto={resposta.texto} assinatura={assinaturaDoEmail} />
           ) : (
             <CompositorDeEmail
               de={resposta.evento.caixa}
@@ -688,6 +709,7 @@ export function ConversaDoAcordo({
               onPara={(valor) => setResposta({ ...resposta, para: valor })}
               cc={resposta.cc}
               onCc={(valor) => setResposta({ ...resposta, cc: valor })}
+              ccFixos={ccPadrao.filter((item) => !listaDeEmails(resposta.para).includes(item))}
               assunto={assuntoDeResposta(resposta.evento.assunto)}
               texto={resposta.texto}
               onTexto={(valor) => setResposta({ ...resposta, texto: valor })}

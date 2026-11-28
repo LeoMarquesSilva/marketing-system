@@ -14,6 +14,7 @@ import { ProcessosError } from "./errors";
 import { cabecalho, dado, estiloLegenda, estiloTitulo } from "./export-excel";
 import {
   assinaturaDaImagem,
+  comCopiaObrigatoria,
   conferirDestinatarios,
   contatosUsados,
   conferirImagemDaAssinatura,
@@ -158,7 +159,7 @@ const CHAVE_CONFIGURACAO = "acordos_trabalhistas";
 export interface ConfiguracaoDosAcordos {
   /** Caixa do Microsoft 365 de onde saem os e-mails de acordo; vazia: a de quem está logado. */
   remetente: string | null;
-  /** Em cópia em todo e-mail de acordo (ex.: a caixa da equipe trabalhista). */
+  /** Sempre em cópia em todo e-mail de acordo e resposta (a caixa da equipe trabalhista); o servidor garante. */
   cc: string[];
   /** Assinatura no fim do e-mail (texto). O Graph não traz a assinatura do Outlook, então ela é cadastrada aqui. */
   assinatura: string | null;
@@ -600,6 +601,8 @@ export async function enviarEmailDeAcordo(entrada: Record<string, unknown>, ator
   await exigirTrabalhistas(envio.processoIds);
   if (!microsoftMailConfigurado()) throw new ProcessosError("O envio pelo Outlook não está configurado. Baixe o rascunho (.eml) e marque como enviado.", 503);
   const configuracao = await configuracaoDosAcordos();
+  // A equipe (Cópia sempre, de Envio) vai em cópia mesmo que tenham tirado na tela.
+  envio.cc = comCopiaObrigatoria(envio.para, envio.cc, configuracao.cc);
   const remetente = caixaQueEnvia(configuracao, ator);
   if (!remetente) throw new ProcessosError("Sem caixa para enviar: configure a caixa que envia ou baixe o rascunho (.eml).", 400);
   const assinatura = await assinaturaDoEnvio(remetente, configuracao, { buscar: true });
@@ -629,6 +632,7 @@ export async function enviarEmailDeAcordo(entrada: Record<string, unknown>, ator
 export async function marcarRascunhoEnviado(entrada: Record<string, unknown>, ator: Ator): Promise<{ marcados: number }> {
   const envio = lerEnvio(entrada);
   await exigirTrabalhistas(envio.processoIds);
+  envio.cc = comCopiaObrigatoria(envio.para, envio.cc, (await configuracaoDosAcordos()).cc);
   await registrarEnvio(envio, ator, "rascunho", ator.email ?? null);
   return { marcados: envio.processoIds.length };
 }

@@ -5,6 +5,7 @@ import {
   chaveDoAdvogado,
   assinaturaDaImagem,
   CID_DA_ASSINATURA,
+  comCopiaObrigatoria,
   conferirDestinatarios,
   conferirImagemDaAssinatura,
   contatosUsados,
@@ -341,5 +342,16 @@ describe("endereços sugeridos em Para e Cc", () => {
       { email: "equipe@exemplo.com.br", nome: null },
       { email: "bia@exemplo.adv.br", nome: "Bia Exemplo" },
     ]);
+  });
+});
+
+describe("equipe sempre em cópia", () => {
+  it("junta a equipe ao Cc, sem repetir e sem quem já está em Para", () => {
+    expect(comCopiaObrigatoria(["advogado@exemplo.adv.br"], ["Outro@exemplo.adv.br", "equipe@exemplo.com.br"], ["equipe@exemplo.com.br"])).toEqual([
+      "equipe@exemplo.com.br",
+      "outro@exemplo.adv.br",
+    ]);
+    expect(comCopiaObrigatoria(["equipe@exemplo.com.br"], [], ["equipe@exemplo.com.br"])).toEqual([]);
+    expect(comCopiaObrigatoria(["advogado@exemplo.adv.br"], [], [])).toEqual([]);
   });
 });

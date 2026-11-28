@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   STATUS_NEGOCIACAO,
   agruparPorAdvogado,
+  comCopiaObrigatoria,
   gerarEml,
   nomeLegivel,
   montarEmailDeAcordo,
@@ -247,6 +248,11 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
       {dados && !dados.envioPeloOutlook ? (
         <Aviso tom="alerta" titulo="Envio pelo Outlook indisponível">
           {dados.remetente ? "O envio pelo Microsoft 365 não está configurado neste ambiente." : "Sem caixa para enviar: configure a caixa que envia em Envio."} Baixe o rascunho (.eml), envie pelo seu Outlook e marque como enviado.
+        </Aviso>
+      ) : null}
+      {dados && dados.configuracao.disponivel && !dados.configuracao.cc.length ? (
+        <Aviso tom="alerta" titulo="A equipe trabalhista não está em cópia">
+          Preencha &quot;Sempre em cópia&quot; em Envio com o e-mail do grupo da equipe: ele vai em todo e-mail de acordo e em toda resposta.
         </Aviso>
       ) : null}
       {avisoConversa ? <Aviso tom={/permiss|migration|não está configurado|não foi encontrada/i.test(avisoConversa) ? "alerta" : "sucesso"}>{avisoConversa}</Aviso> : null}
@@ -549,7 +555,8 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
   const inicial = grupo.linhas.filter((linha) => linha.negociacao.status === "a_enviar").map((linha) => linha.processoId);
   const [escolhidos, setEscolhidos] = useState<string[]>(inicial.length ? inicial : grupo.linhas.map((linha) => linha.processoId));
   const [para, setPara] = useState(grupo.emails.join("; "));
-  const [cc, setCc] = useState(painel.configuracao.cc.filter((item) => !grupo.emails.includes(item)).join("; "));
+  // A equipe (Sempre em cópia, de Envio) fica travada no Cc; aqui só os outros em cópia.
+  const [cc, setCc] = useState("");
   const [verProcessos, setVerProcessos] = useState(grupo.linhas.length <= 6);
   const [editado, setEditado] = useState(false);
   const [assunto, setAssunto] = useState("");
@@ -579,7 +586,8 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
   }, [chaveDosNumeros, editado, grupo.empresa, assinatura]);
 
   const destinatarios = listaDeEmails(para);
-  const copias = listaDeEmails(cc).filter((item) => !destinatarios.includes(item));
+  const copias = comCopiaObrigatoria(destinatarios, listaDeEmails(cc), painel.configuracao.cc);
+  const equipeEmCopia = painel.configuracao.cc.filter((item) => !destinatarios.includes(item));
   const pronto = escolhidos.length > 0 && destinatarios.length > 0 && assunto.trim() && texto.trim();
   const corpo = { processoIds: escolhidos, para: destinatarios, cc: copias, assunto, texto };
 
@@ -707,6 +715,7 @@ function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvo
         }}
         assinatura={painel.assinatura}
         contatos={painel.contatos}
+        ccFixos={equipeEmCopia}
         dicaDoTexto={editado ? "Editado à mão: trocar os processos não refaz o texto." : painel.assinatura?.origem === "outlook" ? "O nome da empresa vem do cliente do processo; a assinatura do Outlook vai embaixo do texto." : "O nome da empresa vem do cliente do processo. Sem assinatura do Outlook: vai o texto de Envio (ou o seu nome)."}
         antesDoTexto={
           <fieldset className="rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2">

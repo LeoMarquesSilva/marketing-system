@@ -12,7 +12,7 @@ import {
   type MensagemDaCaixa,
 } from "@/lib/microsoft-mail";
 import { ProcessosError } from "./errors";
-import { assuntoDeResposta, conferirDestinatarios, copiasDaMesmaMensagem, htmlDoEmail } from "./negociacao";
+import { assuntoDeResposta, comCopiaObrigatoria, conferirDestinatarios, copiasDaMesmaMensagem, htmlDoEmail } from "./negociacao";
 import {
   assinaturaDoEnvio,
   configuracaoDosAcordos,
@@ -285,7 +285,9 @@ export async function responderNaConversa(entrada: Record<string, unknown>, ator
   const corpo = textoOpcional(entrada.texto, 20000);
   if (!corpo) throw new ProcessosError("Escreva o texto da resposta.", 400);
   const para = conferirDestinatarios(entrada.para, { rotulo: "Para" });
-  const cc = conferirDestinatarios(entrada.cc ?? [], { opcional: true, rotulo: "Cc" }).filter((item) => !para.includes(item));
+  const configuracao = await configuracaoDosAcordos();
+  // A equipe (Cópia sempre, de Envio) vai em cópia mesmo que tenham tirado na tela.
+  const cc = comCopiaObrigatoria(para, conferirDestinatarios(entrada.cc ?? [], { opcional: true, rotulo: "Cc" }), configuracao.cc);
 
   const { data: original, error } = await db()
     .from("proc_negociacao_eventos")
@@ -304,7 +306,7 @@ export async function responderNaConversa(entrada: Record<string, unknown>, ator
   const conversaId = original.conversa_id as string;
 
   try {
-    const assinatura = await assinaturaDoEnvio(caixa, await configuracaoDosAcordos(), { buscar: true });
+    const assinatura = await assinaturaDoEnvio(caixa, configuracao, { buscar: true });
     await responderMensagem({ caixa, mensagemId, para, cc, html: htmlDoEmail(corpo, assinatura), embutidos: embutidosDaAssinatura(assinatura) });
   } catch (erro) {
     if (erro instanceof MicrosoftMailError) {
