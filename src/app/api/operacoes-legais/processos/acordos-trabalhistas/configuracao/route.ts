@@ -1,6 +1,6 @@
 import { comAcesso, lerJson } from "@/lib/processos/http";
 import { ProcessosError } from "@/lib/processos/errors";
-import { assinaturaDoEnvio, caixaQueEnvia, configuracaoDosAcordos, salvarConfiguracaoDosAcordos } from "@/lib/processos/negociacao-server";
+import { buscarAssinaturaDaCaixa, caixaQueEnvia, configuracaoDosAcordos, salvarConfiguracaoDosAcordos } from "@/lib/processos/negociacao-server";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +22,6 @@ export async function POST(request: Request) {
     const configuracao = await configuracaoDosAcordos();
     const caixa = typeof corpo.caixa === "string" && corpo.caixa.trim() ? corpo.caixa.trim().toLowerCase() : caixaQueEnvia(configuracao, ator);
     if (!caixa) throw new ProcessosError("Informe a caixa que envia.", 400);
-    return { caixa, assinatura: await assinaturaDoEnvio(caixa, configuracao, { forcar: true }) };
+    return { caixa, ...(await buscarAssinaturaDaCaixa(caixa, configuracao)) };
   }, "carteira");
 }

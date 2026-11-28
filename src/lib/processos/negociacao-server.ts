@@ -20,6 +20,7 @@ import {
   conferirImagemDaAssinatura,
   digitosDoCnj,
   extrairAssinaturaDoHtml,
+  resumoDoHtmlParaAssinatura,
   ehStatusNegociacao,
   juntarAdvogados,
   lerPlanilhaDeValores,
@@ -216,6 +217,8 @@ interface AssinaturaGuardada {
   imagens: ImagemEmbutida[];
   mensagemEm: string | null;
   buscadaEm: string;
+  /** Sem assinatura achada: o que a busca olhou (quantos e-mails, quantos com imagem). */
+  diagnostico?: string;
 }
 
 /** Sem assinatura achada, a busca no Outlook se repete depois deste tempo. */
@@ -240,7 +243,8 @@ function assinaturasGuardadas(valor: Record<string, unknown> | null): Record<str
 /** Procura a assinatura nos últimos e-mails enviados pela caixa: o bloco de assinatura do Outlook e as imagens dele. */
 export async function buscarAssinaturaNoOutlook(caixa: string): Promise<AssinaturaGuardada> {
   const agora = new Date().toISOString();
-  for (const mensagem of await enviadosRecentesEmHtml(caixa, 15)) {
+  const mensagens = await enviadosRecentesEmHtml(caixa, 30);
+  for (const mensagem of mensagens) {
     const achada = extrairAssinaturaDoHtml(mensagem.html);
     if (!achada) continue;
     const imagens = await imagensEmbutidasDaMensagem(caixa, mensagem.id, achada.cids);
@@ -253,7 +257,12 @@ export async function buscarAssinaturaNoOutlook(caixa: string): Promise<Assinatu
       buscadaEm: agora,
     };
   }
-  return { html: null, imagens: [], mensagemEm: null, buscadaEm: agora };
+  const resumos = mensagens.map((mensagem) => resumoDoHtmlParaAssinatura(mensagem.html));
+  const comImagem = resumos.filter((resumo) => resumo.imagens > 0).length;
+  const diagnostico = mensagens.length
+    ? `Olhei os ${mensagens.length} últimos e-mails enviados: ${comImagem} com imagem no texto escrito${comImagem ? ` (${resumos.reduce((total, resumo) => total + resumo.embutidas, 0)} embutidas)` : ""}, nenhum com a assinatura marcada pelo Outlook.`
+    : "A caixa não tem e-mails nos Itens Enviados.";
+  return { html: null, imagens: [], mensagemEm: null, buscadaEm: agora, diagnostico };
 }
 
 async function guardarAssinatura(caixa: string, assinatura: AssinaturaGuardada): Promise<void> {
@@ -289,6 +298,13 @@ export async function assinaturaDoEnvio(
   }
   if (guardada?.html) return { origem: "outlook", html: guardada.html, imagens: guardada.imagens ?? [], mensagemEm: guardada.mensagemEm };
   return assinaturaDaImagem(configuracao.assinaturaImagem);
+}
+
+/** "Buscar no Outlook de novo" (Envio): busca agora e diz o que a busca olhou quando não acha. */
+export async function buscarAssinaturaDaCaixa(caixa: string, configuracao: ConfiguracaoDosAcordos): Promise<{ assinatura: AssinaturaDoEmail | null; diagnostico: string | null }> {
+  const assinatura = await assinaturaDoEnvio(caixa, configuracao, { forcar: true });
+  if (assinatura?.origem === "outlook") return { assinatura, diagnostico: null };
+  return { assinatura, diagnostico: assinaturasGuardadas(await valorDaConfiguracao())[caixa.toLowerCase()]?.diagnostico ?? null };
 }
 
 /** Tamanho máximo da assinatura (texto). */
