@@ -373,14 +373,11 @@ export async function mensagemCompleta(caixa: string, mensagemId: string): Promi
   );
   let html = mensagem.body?.content ?? "";
   if (/cid:/i.test(html)) {
-    // A lista não traz o conteúdo: busca cada imagem embutida (poucas, as da assinatura).
-    const ids = await graphJson<{ value: { id: string; contentId?: string; isInline?: boolean }[] }>(token, `${caminho}/attachments?$select=id,contentId,isInline`, { method: "GET" }, "a leitura das imagens do e-mail").catch(() => ({ value: [] }));
-    for (const item of ids.value.filter((anexo) => anexo.contentId).slice(0, 10)) {
-      const anexo = await graphJson<{ contentId?: string; contentType?: string; contentBytes?: string }>(token, `${caminho}/attachments/${encodeURIComponent(item.id)}`, { method: "GET" }, "a leitura da imagem do e-mail").catch(() => null);
-      if (!anexo?.contentBytes || !anexo.contentId) continue;
-      const cid = anexo.contentId.replace(/^<|>$/g, "");
-      html = html.split(`cid:${cid}`).join(`data:${anexo.contentType ?? "image/png"};base64,${anexo.contentBytes}`);
-    }
+    const imagens = await anexosEmbutidos(token, caminho, null).catch((erro: unknown) => {
+      console.error("[microsoft-mail] imagens do e-mail:", erro instanceof Error ? erro.message : erro);
+      return [];
+    });
+    for (const imagem of imagens) html = trocarCid(html, imagem.contentId, `data:${imagem.tipo};base64,${imagem.base64}`);
   }
   return { html, assunto: mensagem.subject ?? "", de: mensagem.from?.emailAddress?.address?.toLowerCase() ?? null, em: mensagem.receivedDateTime ?? mensagem.sentDateTime ?? "" };
 }
@@ -407,21 +404,48 @@ export async function imagensEmbutidasDaMensagem(
   if (!cids.length) return [];
   const token = await tokenGraphReaproveitado();
   const upn = await resolverCaixa(caixa, token);
-  const caminho = `/users/${encodeURIComponent(upn)}/messages/${encodeURIComponent(mensagemId)}/attachments`;
-  const lista = await graphJson<{ value: { id: string; contentId?: string; name?: string }[] }>(token, `${caminho}?$select=id,contentId,name`, { method: "GET" }, "a leitura das imagens do e-mail");
-  const procurados = new Set(cids.map((cid) => cid.toLowerCase()));
+  return anexosEmbutidos(token, `/users/${encodeURIComponent(upn)}/messages/${encodeURIComponent(mensagemId)}`, cids);
+}
+
+/** Troca `cid:<id>` no HTML (com ou sem os sinais < >, sem diferença de caixa) pelo endereço da imagem. */
+function trocarCid(html: string, contentId: string, endereco: string): string {
+  const escapado = contentId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return html.replace(new RegExp(`cid:<?${escapado}>?`, "gi"), endereco);
+}
+
+/**
+ * As imagens embutidas (anexos inline) de uma mensagem, com o Content-ID. A lista de anexos só aceita as
+ * propriedades comuns a todo anexo (contentId é só do anexo de arquivo, e o Graph recusa pedi-lo na lista):
+ * lista id, tipo e tamanho, e busca cada imagem. Com `cids`, só as que o HTML usa.
+ */
+async function anexosEmbutidos(
+  token: string,
+  caminhoDaMensagem: string,
+  cids: string[] | null
+): Promise<{ contentId: string; nome: string; tipo: string; base64: string; tamanho: number }[]> {
+  const lista = await graphJson<{ value: { id: string; name?: string; contentType?: string; size?: number; isInline?: boolean }[] }>(
+    token,
+    `${caminhoDaMensagem}/attachments?$select=id,name,contentType,size,isInline`,
+    { method: "GET" },
+    "a leitura das imagens do e-mail"
+  );
+  const procurados = cids ? new Set(cids.map((cid) => cid.replace(/^<|>$/g, "").toLowerCase())) : null;
+  const candidatos = lista.value
+    .filter((item) => item.isInline || (item.contentType ?? "").toLowerCase().startsWith("image/"))
+    .filter((item) => !item.size || item.size <= 2 * 1024 * 1024)
+    .slice(0, 15);
   const imagens: { contentId: string; nome: string; tipo: string; base64: string; tamanho: number }[] = [];
-  for (const item of lista.value) {
-    const cid = (item.contentId ?? "").replace(/^<|>$/g, "");
-    if (!cid || !procurados.has(cid.toLowerCase())) continue;
-    const anexo = await graphJson<{ contentType?: string; contentBytes?: string; size?: number; name?: string }>(
+  for (const item of candidatos) {
+    const anexo = await graphJson<{ contentId?: string; contentType?: string; contentBytes?: string; size?: number; name?: string }>(
       token,
-      `${caminho}/${encodeURIComponent(item.id)}`,
+      `${caminhoDaMensagem}/attachments/${encodeURIComponent(item.id)}`,
       { method: "GET" },
       "a leitura da imagem do e-mail"
     );
-    if (!anexo.contentBytes) continue;
-    imagens.push({ contentId: cid, nome: anexo.name ?? item.name ?? cid, tipo: anexo.contentType ?? "image/png", base64: anexo.contentBytes, tamanho: anexo.size ?? 0 });
+    const cid = (anexo.contentId ?? "").replace(/^<|>$/g, "");
+    if (!anexo.contentBytes || !cid) continue;
+    if (procurados && !procurados.has(cid.toLowerCase())) continue;
+    imagens.push({ contentId: cid, nome: anexo.name ?? item.name ?? cid, tipo: anexo.contentType ?? item.contentType ?? "image/png", base64: anexo.contentBytes, tamanho: anexo.size ?? item.size ?? 0 });
   }
   return imagens;
 }
