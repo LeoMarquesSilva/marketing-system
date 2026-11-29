@@ -348,7 +348,7 @@ export function DialogoConfiguracaoDoEnvio({
       setDoOutlook(resposta.assinatura);
       setAvisoBusca(
         resposta.assinatura?.origem === "outlook"
-          ? `Assinatura achada no Outlook de ${resposta.caixa}.`
+          ? `Assinatura achada no Outlook de ${resposta.caixa}.${resposta.diagnostico ? ` ${resposta.diagnostico}` : ""}`
           : `Não achei assinatura nos e-mails enviados por ${resposta.caixa}. ${resposta.diagnostico ?? ""} Mande um e-mail pelo Outlook com a assinatura e busque de novo, ou use a imagem abaixo.`
       );
     } catch (falha) {

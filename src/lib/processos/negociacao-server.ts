@@ -247,7 +247,13 @@ export async function buscarAssinaturaNoOutlook(caixa: string): Promise<Assinatu
   for (const mensagem of mensagens) {
     const achada = extrairAssinaturaDoHtml(mensagem.html);
     if (!achada) continue;
-    const imagens = await imagensEmbutidasDaMensagem(caixa, mensagem.id, achada.cids);
+    let falhaNasImagens: string | null = null;
+    const imagens = await imagensEmbutidasDaMensagem(caixa, mensagem.id, achada.cids).catch((erro: unknown) => {
+      // A assinatura foi achada: guarda o texto e diz por que as imagens não vieram, em vez de perder tudo.
+      falhaNasImagens = erro instanceof Error ? erro.message : "falha ao baixar as imagens";
+      console.error("[processos] imagens da assinatura:", falhaNasImagens);
+      return [];
+    });
     let total = 0;
     const cabem = imagens.filter((imagem) => (total += imagem.tamanho || imagem.base64.length * 0.75) <= IMAGENS_DA_ASSINATURA_MAXIMAS);
     return {
@@ -255,6 +261,7 @@ export async function buscarAssinaturaNoOutlook(caixa: string): Promise<Assinatu
       imagens: cabem.map((imagem) => ({ nome: imagem.nome, tipo: imagem.tipo, base64: imagem.base64, contentId: imagem.contentId })),
       mensagemEm: mensagem.em || null,
       buscadaEm: agora,
+      ...(falhaNasImagens ? { diagnostico: `Achei a assinatura, mas as imagens não vieram: ${falhaNasImagens}` } : {}),
     };
   }
   const resumos = mensagens.map((mensagem) => resumoDoHtmlParaAssinatura(mensagem.html));
@@ -303,7 +310,6 @@ export async function assinaturaDoEnvio(
 /** "Buscar no Outlook de novo" (Envio): busca agora e diz o que a busca olhou quando não acha. */
 export async function buscarAssinaturaDaCaixa(caixa: string, configuracao: ConfiguracaoDosAcordos): Promise<{ assinatura: AssinaturaDoEmail | null; diagnostico: string | null }> {
   const assinatura = await assinaturaDoEnvio(caixa, configuracao, { forcar: true });
-  if (assinatura?.origem === "outlook") return { assinatura, diagnostico: null };
   return { assinatura, diagnostico: assinaturasGuardadas(await valorDaConfiguracao())[caixa.toLowerCase()]?.diagnostico ?? null };
 }
 
