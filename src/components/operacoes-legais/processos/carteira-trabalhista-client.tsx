@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, ArrowUpDown, ClipboardCheck, FileSpreadsheet, FolderSearch, Handshake, LoaderCircle, RefreshCw, Scale, SearchX, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ArrowRight, ClipboardCheck, FileSpreadsheet, FolderSearch, Handshake, LoaderCircle, RefreshCw, Scale, SearchX, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { rotuloDoStatus, type StatusNegociacao } from "@/lib/processos/negociacao";
+import { etapaDoAcordo, rotuloDaEtapa, rotuloDoStatus, type StatusNegociacao } from "@/lib/processos/negociacao";
 import { SITUACOES_DA_ATUALIZACAO, diaEmBrasilia, situacaoDaAtualizacao } from "@/lib/processos/rec-credito";
 import type { LinhaCarteiraTrabalhista } from "@/lib/processos/trabalhista-carteira";
 import { formatarReais } from "@/lib/processos/trabalhista";
@@ -27,15 +27,15 @@ const ABAS: { valor: Aba; rotulo: string }[] = [
 ];
 
 /** Carteira Trabalhista, como a de Rec. Crédito: a lista dos processos da área e, numa aba, a tentativa de acordo. */
-export function CarteiraTrabalhistaClient({ aba }: { aba: Aba }) {
+export function CarteiraTrabalhistaClient({ aba, processo = null }: { aba: Aba; processo?: string | null }) {
   return (
     <AcessoProcessos>
-      <CarteiraTrabalhista abaInicial={aba} />
+      <CarteiraTrabalhista abaInicial={aba} processo={processo} />
     </AcessoProcessos>
   );
 }
 
-function CarteiraTrabalhista({ abaInicial }: { abaInicial: Aba }) {
+function CarteiraTrabalhista({ abaInicial, processo }: { abaInicial: Aba; processo: string | null }) {
   const [aba, setAba] = useState<Aba>(abaInicial);
   const router = useRouter();
   const caminho = usePathname();
@@ -64,7 +64,7 @@ function CarteiraTrabalhista({ abaInicial }: { abaInicial: Aba }) {
           </button>
         ))}
       </div>
-      {aba === "carteira" ? <Carteira /> : <PainelDeAcordos />}
+      {aba === "carteira" ? <Carteira onIrParaAcordos={() => ir("acordos")} /> : <PainelDeAcordos processoInicial={processo} onIrParaCarteira={() => ir("carteira")} />}
     </div>
   );
 }
@@ -100,7 +100,7 @@ const COLUNAS: { titulo: string; valor: (linha: LinhaCarteiraTrabalhista) => Val
   { titulo: "Decisão", valor: (linha) => linha.decisao },
   { titulo: "Pedidos", valor: (linha) => linha.pedidos || null },
   { titulo: "Risco total", valor: (linha) => linha.riscoTotal },
-  { titulo: "Acordo", valor: (linha) => rotuloDoStatus(linha.negociacao) },
+  { titulo: "Acordo", valor: (linha) => (linha.emAcordos ? `0 ${rotuloDoStatus(linha.negociacao)}` : "1") },
   { titulo: "Saneamento", valor: (linha) => linha.saneamento.percentual },
 ];
 
@@ -114,8 +114,12 @@ function compararValores(a: Valor, b: Valor, sentido: 1 | -1): number {
 const br = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : null);
 const real = (valor: number | null) => (valor === null ? "—" : formatarReais(valor));
 
-function Carteira() {
+function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
   const [linhas, setLinhas] = useState<LinhaCarteiraTrabalhista[] | null>(null);
+  // Processos marcados para ir para acordos (passo 1 da esteira).
+  const [marcados, setMarcados] = useState<string[]>([]);
+  const [incluindo, setIncluindo] = useState(false);
+  const [incluidos, setIncluidos] = useState(0);
   const [erro, setErro] = useState("");
   const [feito, setFeito] = useState("");
   const [tentativa, setTentativa] = useState(0);
@@ -224,6 +228,27 @@ function Carteira() {
     }
   }
 
+  const marcaveis = ordenadas.filter((linha) => !linha.emAcordos);
+  const todosMarcados = marcaveis.length > 0 && marcaveis.every((linha) => marcados.includes(linha.id));
+  const marcar = (id: string, sim: boolean) => setMarcados((atual) => (sim ? [...new Set([...atual, id])] : atual.filter((item) => item !== id)));
+
+  async function enviarParaAcordos() {
+    setIncluindo(true);
+    setErro("");
+    setFeito("");
+    setIncluidos(0);
+    try {
+      const resultado = await processosApi.post<{ incluidos: number }>("/acordos-trabalhistas", { acao: "incluir", processoIds: marcados });
+      setIncluidos(resultado.incluidos);
+      setMarcados([]);
+      setTentativa((atual) => atual + 1);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    } finally {
+      setIncluindo(false);
+    }
+  }
+
   async function baixar() {
     setBaixando(true);
     try {
@@ -253,6 +278,38 @@ function Carteira() {
       </Indicadores>
 
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
+      {incluidos ? (
+        <Aviso
+          tom="sucesso"
+          acao={
+            <Button size="sm" className="-my-1 shrink-0" onClick={onIrParaAcordos}>
+              Ir para Acordos <ArrowRight />
+            </Button>
+          }
+        >
+          {incluidos} processo{incluidos === 1 ? "" : "s"} em acordos. O próximo passo é na aba Acordos: conferir o advogado do reclamante e enviar o e-mail.
+        </Aviso>
+      ) : null}
+      {marcados.length ? (
+        <div className="fixed bottom-4 left-1/2 z-40 flex w-[min(44rem,calc(100vw-2rem))] -translate-x-1/2 flex-wrap items-center gap-3 rounded-xl border border-[#183f50] bg-[#183f50] px-4 py-2.5 text-sm text-white shadow-2xl">
+          <Handshake className="size-4 shrink-0" aria-hidden />
+          <span>
+            <strong className="tabular-nums">{marcados.length}</strong> processo{marcados.length === 1 ? "" : "s"} marcado{marcados.length === 1 ? "" : "s"} para acordos
+          </span>
+          <div className="ml-auto flex gap-2">
+            <Button size="sm" variant="ghost" className="text-white hover:bg-white/10 hover:text-white" onClick={() => setMarcados([])} disabled={incluindo}>
+              <X /> Desmarcar
+            </Button>
+            <Button size="sm" className="bg-white text-[#183f50] hover:bg-white/90" onClick={() => void enviarParaAcordos()} disabled={incluindo}>
+              {incluindo ? <LoaderCircle className="animate-spin" /> : <Handshake />} Enviar para acordos
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          <strong className="font-medium text-[#285f7a]">Acordos, passo 1:</strong> marque na primeira coluna os processos que vão para acordo e clique em &quot;Enviar para acordos&quot;. Depois, na aba Acordos, confira o advogado e envie o e-mail.
+        </p>
+      )}
       {erro ? (
         <Aviso
           tom="erro"
@@ -297,6 +354,17 @@ function Carteira() {
             <table className="w-full min-w-[96rem] text-left text-sm">
               <thead className="border-b border-[#e6eef0] bg-[#f7fbfc] text-xs font-medium text-muted-foreground">
                 <tr>
+                  <th scope="col" className="w-10 px-3 py-2">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-[#183f50]"
+                      aria-label="Marcar todos os processos da lista para acordos"
+                      title="Marcar os processos da lista (os que ainda não estão em acordos)"
+                      checked={todosMarcados}
+                      disabled={!marcaveis.length}
+                      onChange={(evento) => setMarcados(evento.target.checked ? marcaveis.map((linha) => linha.id) : [])}
+                    />
+                  </th>
                   {COLUNAS.map(({ titulo }) => {
                     const ativa = ordem?.coluna === titulo ? ordem : null;
                     const Seta = !ativa ? ArrowUpDown : ativa.sentido === 1 ? ArrowUp : ArrowDown;
@@ -313,7 +381,18 @@ function Carteira() {
               </thead>
               <tbody className="divide-y divide-[#e6eef0] align-top">
                 {ordenadas.map((linha) => (
-                  <tr key={linha.id} className="hover:bg-[#f6fafb]">
+                  <tr key={linha.id} className={cn("hover:bg-[#f6fafb]", marcados.includes(linha.id) && "bg-[#eef6f8]")}>
+                    <td className="px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-[#183f50] disabled:opacity-30"
+                        aria-label={`Marcar ${linha.cnj ?? linha.ci ?? "processo"} para acordos`}
+                        title={linha.emAcordos ? "Já está em acordos" : "Marcar para enviar para acordos"}
+                        checked={marcados.includes(linha.id)}
+                        disabled={linha.emAcordos}
+                        onChange={(evento) => marcar(linha.id, evento.target.checked)}
+                      />
+                    </td>
                     <td className="min-w-[16rem] px-3 py-2.5">
                       <Link href={`/operacoes-legais/processos/${linha.id}?de=trabalhista`} className="flex min-w-0 max-w-[24rem] items-start gap-2.5 hover:underline">
                         <LogoGrupo grupo={linha.grupoCliente} tamanho="md" />
@@ -383,7 +462,16 @@ function Carteira() {
                       ) : null}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5">
-                      <Selo tom={TOM_STATUS[linha.negociacao]}>{rotuloDoStatus(linha.negociacao)}</Selo>
+                      {linha.emAcordos ? (
+                        <>
+                          <Selo tom={TOM_STATUS[linha.negociacao]} icone={Handshake} titulo={rotuloDoStatus(linha.negociacao)}>
+                            {rotuloDaEtapa(etapaDoAcordo(linha.negociacao))}
+                          </Selo>
+                          <p className="mt-1 text-[11px] text-muted-foreground">em acordos</p>
+                        </>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">fora de acordos</span>
+                      )}
                       {linha.valorMaximoCliente !== null ? <p className="mt-1 text-xs tabular-nums text-muted-foreground">máx. {real(linha.valorMaximoCliente)}</p> : null}
                     </td>
                     <td className="min-w-[11rem] px-3 py-2.5">

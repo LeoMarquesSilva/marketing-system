@@ -54,6 +54,10 @@ export interface Negociacao {
   observacoes: string | null;
   atualizadoPorNome: string | null;
   atualizadoEm: string | null;
+  /** O processo está na esteira de acordos (a advogada o escolheu na Carteira ou na ficha). */
+  emAcordos: boolean;
+  incluidoEm: string | null;
+  incluidoPorNome: string | null;
 }
 
 export function negociacaoNova(): Negociacao {
@@ -73,7 +77,34 @@ export function negociacaoNova(): Negociacao {
     observacoes: null,
     atualizadoPorNome: null,
     atualizadoEm: null,
+    emAcordos: false,
+    incluidoEm: null,
+    incluidoPorNome: null,
   };
+}
+
+/**
+ * As etapas da esteira de acordos, na ordem: preparar e enviar o e-mail; esperar a resposta; negociar (resposta,
+ * proposta, contraproposta); encerrado (acordo fechado ou sem interesse).
+ */
+export type EtapaDoAcordo = "preparar" | "aguardando" | "negociando" | "encerrado";
+
+export const ETAPAS_DO_ACORDO: { valor: EtapaDoAcordo; rotulo: string; descricao: string }[] = [
+  { valor: "preparar", rotulo: "Preparar e enviar", descricao: "Confira o advogado do reclamante, escolha os processos dele e envie o e-mail." },
+  { valor: "aguardando", rotulo: "Aguardando resposta", descricao: "E-mail enviado: as respostas entram sozinhas (ou em Conferir respostas)." },
+  { valor: "negociando", rotulo: "Em negociação", descricao: "O advogado respondeu: registre a proposta, a contraproposta e o valor máximo do cliente." },
+  { valor: "encerrado", rotulo: "Encerrados", descricao: "Acordo fechado ou sem interesse." },
+];
+
+export function etapaDoAcordo(status: StatusNegociacao): EtapaDoAcordo {
+  if (status === "a_enviar") return "preparar";
+  if (status === "enviado") return "aguardando";
+  if (status === "acordo_fechado" || status === "sem_interesse") return "encerrado";
+  return "negociando";
+}
+
+export function rotuloDaEtapa(etapa: EtapaDoAcordo): string {
+  return ETAPAS_DO_ACORDO.find((item) => item.valor === etapa)?.rotulo ?? etapa;
 }
 
 export interface EventoNegociacao {

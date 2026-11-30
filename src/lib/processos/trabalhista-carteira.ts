@@ -41,6 +41,8 @@ export interface LinhaCarteiraTrabalhista {
   saneamento: { feitos: number; total: number; percentual: number; faltando: string[] };
   autos: AtualizacaoDosAutos;
   negociacao: StatusNegociacao;
+  /** O processo está na esteira de acordos. */
+  emAcordos: boolean;
   valorMaximoCliente: number | null;
 }
 
@@ -70,7 +72,7 @@ export function linhaDaCarteiraTrabalhista(
   itens: ItensTrabalhistas,
   preenchimento: Preenchimento,
   autos: AtualizacaoDosAutos,
-  negociacao: { status: StatusNegociacao; valorMaximoCliente: number | null }
+  negociacao: { status: StatusNegociacao; valorMaximoCliente: number | null; emAcordos?: boolean }
 ): LinhaCarteiraTrabalhista {
   const polo = poloDoReclamante(valores.polo_cliente);
   const reclamante = partes.filter((parte) => parte.papel === "parte" && parte.polo === polo).map((parte) => parte.nome).join("; ") || null;
@@ -110,6 +112,7 @@ export function linhaDaCarteiraTrabalhista(
     },
     autos,
     negociacao: negociacao.status,
+    emAcordos: negociacao.emAcordos ?? false,
     valorMaximoCliente: negociacao.valorMaximoCliente,
   };
 }

@@ -9,7 +9,8 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function ProcessosTrabalhistaPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[] }> }) {
-  const { aba } = await searchParams;
-  return <CarteiraTrabalhistaClient aba={aba === "acordos" ? "acordos" : "carteira"} />;
+export default async function ProcessosTrabalhistaPage({ searchParams }: { searchParams: Promise<{ aba?: string | string[]; processo?: string | string[] }> }) {
+  const { aba, processo } = await searchParams;
+  // ?aba=acordos&processo=<id> (vindo da ficha) abre a negociação daquele processo.
+  return <CarteiraTrabalhistaClient aba={aba === "acordos" ? "acordos" : "carteira"} processo={typeof processo === "string" ? processo : null} />;
 }

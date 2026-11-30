@@ -2,19 +2,49 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CheckCheck, ChevronDown, ChevronUp, Download, FileSpreadsheet, FileText, FileUp, Handshake, History, LoaderCircle, Mail, MailCheck, MailSearch, PencilLine, RefreshCw, Scale, Send, Settings2, Sparkles, TriangleAlert, UserCheck, Users } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCheck,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
+  Handshake,
+  History,
+  LoaderCircle,
+  Mail,
+  MailCheck,
+  MailSearch,
+  PencilLine,
+  RefreshCw,
+  Scale,
+  Send,
+  Settings2,
+  Sparkles,
+  UserCheck,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
+  ETAPAS_DO_ACORDO,
   STATUS_NEGOCIACAO,
   agruparPorAdvogado,
   comCopiaObrigatoria,
+  etapaDoAcordo,
   gerarEml,
   nomeLegivel,
   montarEmailDeAcordo,
+  rotuloDaEtapa,
   rotuloDoStatus,
   saudacaoPelaHora,
+  type EtapaDoAcordo,
   type EventoNegociacao,
   type GrupoDeAdvogado,
   type LinhaNegociacao,
@@ -31,7 +61,7 @@ import { cn } from "@/lib/utils";
 import { CampoData } from "../vistagem/campo-data";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { Seletor, type OpcaoSeletor } from "../vistagem/seletor";
-import { Aviso, Busca, Campo, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, type TomSelo } from "../vistagem/ui";
+import { Aviso, Busca, Campo, Carregando, Painel, PainelTopo, Selo, Vazio, type TomSelo } from "../vistagem/ui";
 import { CompositorDeEmail, ConversaDoAcordo, DialogoConfiguracaoDoEnvio, ResumoDoEnvio, listaDeEmails } from "./acordos-conversa";
 import { abrirAutos, formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
 import { VisualizadorAutos } from "./visualizador-autos";
@@ -51,19 +81,36 @@ const TOM_STATUS: Record<StatusNegociacao, TomSelo> = {
 const real = (valor: number | null) => (valor === null ? "—" : formatarReais(valor));
 const dia = (iso: string | null) => (iso ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(iso)) : "");
 
-type Dialogo = { tipo: "email"; grupo: GrupoDeAdvogado } | { tipo: "negociacao"; linha: LinhaNegociacao } | { tipo: "configuracao" } | null;
+type Dialogo =
+  | { tipo: "email"; grupo: GrupoDeAdvogado; processoIds: string[] }
+  | { tipo: "negociacao"; linha: LinhaNegociacao }
+  | { tipo: "configuracao" }
+  | { tipo: "retirar"; linhas: LinhaNegociacao[] }
+  | null;
+
+const ICONE_DA_ETAPA: Record<EtapaDoAcordo, LucideIcon> = { preparar: Send, aguardando: MailCheck, negociando: Handshake, encerrado: CheckCheck };
 
 /**
- * Aba Acordos da Carteira Trabalhista: a tentativa de acordo de cada processo, agrupada pelo advogado do reclamante.
- * `atualizacao` muda quando a carteira recarrega (o painel acompanha).
+ * Aba Acordos da Carteira Trabalhista, em esteira: os processos que a advogada mandou para acordos (pela Carteira ou
+ * pela ficha) passam por Preparar e enviar → Aguardando resposta → Em negociação → Encerrados. Em cada etapa, os
+ * processos ficam agrupados pelo advogado do reclamante (um e-mail por advogado, com os processos dele).
  */
-export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
+export function PainelDeAcordos({
+  atualizacao = 0,
+  processoInicial = null,
+  onIrParaCarteira,
+}: {
+  atualizacao?: number;
+  /** Processo a abrir (vindo da ficha): abre a negociação dele na etapa em que está. */
+  processoInicial?: string | null;
+  onIrParaCarteira?: () => void;
+}) {
   const [dados, setDados] = useState<PainelDeNegociacao | null>(null);
   const [erro, setErro] = useState("");
   const [feito, setFeito] = useState("");
   const [tentativa, setTentativa] = useState(0);
   const [busca, setBusca] = useState("");
-  const [status, setStatus] = useState("");
+  const [etapa, setEtapa] = useState<EtapaDoAcordo>("preparar");
   const [grupoCliente, setGrupoCliente] = useState("");
   const [dialogo, setDialogo] = useState<Dialogo>(null);
   const [baixando, setBaixando] = useState(false);
@@ -71,8 +118,12 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
   const [conferindo, setConferindo] = useState(false);
   const [avisoConversa, setAvisoConversa] = useState("");
   const [confirmando, setConfirmando] = useState("");
+  const [retirando, setRetirando] = useState(false);
+  // Em "Preparar e enviar", todo processo do advogado vem marcado; a advogada desmarca o que não vai no e-mail.
+  const [desmarcados, setDesmarcados] = useState<string[]>([]);
   const arquivo = useRef<HTMLInputElement>(null);
   const conferiuAoAbrir = useRef(false);
+  const abriuInicial = useRef(false);
 
   useEffect(() => {
     let ativo = true;
@@ -98,31 +149,39 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
     void conferirRespostas(true);
   }, [dados]);
 
+  // Vindo da ficha: a etapa do processo e a negociação dele abertas.
+  useEffect(() => {
+    if (!dados || !processoInicial || abriuInicial.current) return;
+    abriuInicial.current = true;
+    const linha = dados.linhas.find((item) => item.processoId === processoInicial);
+    if (!linha) return;
+    setEtapa(etapaDoAcordo(linha.negociacao.status));
+    setDialogo({ tipo: "negociacao", linha });
+  }, [dados, processoInicial]);
+
   const todas = useMemo(() => dados?.linhas ?? [], [dados]);
   const filtradas = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     const digitos = busca.replace(/\D/g, "");
     return todas.filter((linha) => {
-      if (status && linha.negociacao.status !== status) return false;
       if (grupoCliente && linha.grupoCliente !== grupoCliente) return false;
       if (!termo) return true;
       if (digitos.length >= 4 && ((linha.cnj ?? "").replace(/\D/g, "").includes(digitos) || (linha.ci ?? "").includes(digitos))) return true;
       return [linha.reclamante, linha.cliente, ...linha.advogados.map((item) => item.nome), ...linha.advogados.flatMap((item) => item.emails)].some((campo) => campo?.toLowerCase().includes(termo));
     });
-  }, [todas, busca, status, grupoCliente]);
-  const grupos = useMemo(() => agruparPorAdvogado(filtradas), [filtradas]);
+  }, [todas, busca, grupoCliente]);
+  const daEtapa = useMemo(() => filtradas.filter((linha) => etapaDoAcordo(linha.negociacao.status) === etapa), [filtradas, etapa]);
+  const grupos = useMemo(() => agruparPorAdvogado(daEtapa), [daEtapa]);
 
   if (!dados && !erro) return <Carregando rotulo="Carregando os acordos trabalhistas" />;
 
-  const contar = (valor: StatusNegociacao) => todas.filter((linha) => linha.negociacao.status === valor).length;
-  const somaRisco = filtradas.reduce((total, linha) => total + (linha.riscoTotal ?? 0), 0);
-  const somaMaximo = filtradas.reduce((total, linha) => total + (linha.negociacao.valorMaximoCliente ?? 0), 0);
-  const semEmail = filtradas.filter((linha) => !linha.advogados.some((item) => item.emails.length)).length;
-  const sugeridos = new Set(filtradas.flatMap((linha) => linha.advogados.flatMap((item) => item.sugestaoIds ?? []))).size;
-  const opcoesStatus: OpcaoSeletor[] = STATUS_NEGOCIACAO.map((item) => ({ valor: item.valor, rotulo: item.rotulo, contagem: contar(item.valor) }));
+  const contarEtapa = (valor: EtapaDoAcordo) => filtradas.filter((linha) => etapaDoAcordo(linha.negociacao.status) === valor).length;
+  const somaRisco = daEtapa.reduce((total, linha) => total + (linha.riscoTotal ?? 0), 0);
+  const somaMaximo = daEtapa.reduce((total, linha) => total + (linha.negociacao.valorMaximoCliente ?? 0), 0);
   const opcoesGrupo: OpcaoSeletor[] = [...new Set(todas.map((linha) => linha.grupoCliente).filter((valor): valor is string => Boolean(valor)))]
     .sort((a, b) => a.localeCompare(b, "pt-BR"))
     .map((valor) => ({ valor, rotulo: valor, contagem: todas.filter((linha) => linha.grupoCliente === valor).length }));
+  const marcadosDoGrupo = (grupo: GrupoDeAdvogado) => grupo.linhas.filter((linha) => !desmarcados.includes(linha.processoId)).map((linha) => linha.processoId);
 
   async function conferirRespostas(silencioso = false) {
     setConferindo(true);
@@ -131,7 +190,7 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
       const resultado = await processosApi.post<ResultadoDaConferencia>(`${BASE}/respostas`, {});
       if (resultado.novas) setTentativa((atual) => atual + 1);
       const resumo = resultado.novas
-        ? `${resultado.novas} e-mail${resultado.novas === 1 ? "" : "s"} novo${resultado.novas === 1 ? "" : "s"} nas conversas${resultado.respondidos ? `; ${resultado.respondidos} processo${resultado.respondidos === 1 ? "" : "s"} passou${resultado.respondidos === 1 ? "" : "aram"} a respondido` : ""}.`
+        ? `${resultado.novas} e-mail${resultado.novas === 1 ? "" : "s"} novo${resultado.novas === 1 ? "" : "s"} nas conversas${resultado.respondidos ? `; ${resultado.respondidos} processo${resultado.respondidos === 1 ? "" : "s"} passou${resultado.respondidos === 1 ? "" : "aram"} para Em negociação` : ""}.`
         : silencioso
           ? ""
           : resultado.conversas
@@ -167,6 +226,23 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
     }
   }
 
+  async function retirar(linhas: LinhaNegociacao[]) {
+    setRetirando(true);
+    setErro("");
+    setFeito("");
+    try {
+      const resultado = await processosApi.post<{ retirados: number }>(BASE, { acao: "retirar", processoIds: linhas.map((linha) => linha.processoId) });
+      setDialogo(null);
+      setFeito(`${resultado.retirados} processo${resultado.retirados === 1 ? "" : "s"} saiu de acordos. A negociação e o histórico ficam guardados; dá para incluir de novo pela Carteira ou pela ficha.`);
+      setTentativa((atual) => atual + 1);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+      setDialogo(null);
+    } finally {
+      setRetirando(false);
+    }
+  }
+
   function atualizarConfiguracao(configuracao: ConfiguracaoDosAcordos) {
     setDados((atual) => (atual ? { ...atual, configuracao, remetente: configuracao.remetente ?? atual.remetente } : atual));
   }
@@ -179,8 +255,7 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
     setBaixando(true);
     setErro("");
     try {
-      const filtrado = Boolean(busca || status || grupoCliente);
-      await processosApi.baixarAcordosTrabalhistas(filtrado ? filtradas.map((linha) => linha.processoId) : null);
+      await processosApi.baixarAcordosTrabalhistas(filtradas.map((linha) => linha.processoId));
     } catch (falha) {
       setErro(mensagemDeErro(falha));
     } finally {
@@ -213,25 +288,61 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
     }
   }
 
+  const descricaoDaEtapa = ETAPAS_DO_ACORDO.find((item) => item.valor === etapa)?.descricao ?? "";
+
   return (
     <div className="space-y-4">
-      <Indicadores>
-        <Indicador icone={Mail} rotulo="A enviar" valor={contar("a_enviar")} ativo={status === "a_enviar"} onClick={() => setStatus((atual) => (atual === "a_enviar" ? "" : "a_enviar"))}>
-          de {todas.length} processo{todas.length === 1 ? "" : "s"} trabalhista{todas.length === 1 ? "" : "s"}
-        </Indicador>
-        <Indicador icone={MailCheck} rotulo="Enviados, sem resposta" valor={contar("enviado")} ativo={status === "enviado"} onClick={() => setStatus((atual) => (atual === "enviado" ? "" : "enviado"))}>
-          {contar("respondido") + contar("proposta_recebida") + contar("contraproposta")} em conversa
-        </Indicador>
-        <Indicador icone={Handshake} rotulo="Acordos fechados" valor={contar("acordo_fechado")} tom={contar("acordo_fechado") ? "sucesso" : "neutro"} ativo={status === "acordo_fechado"} onClick={() => setStatus((atual) => (atual === "acordo_fechado" ? "" : "acordo_fechado"))}>
-          {contar("sem_interesse")} sem interesse
-        </Indicador>
-        <Indicador icone={Scale} rotulo="Risco total (filtro)" valor={formatarReais(somaRisco)}>
-          valor máximo do cliente: {formatarReais(somaMaximo)}
-        </Indicador>
-      </Indicadores>
+      {/* A esteira: cada etapa com quantos processos estão nela; clicar mostra os processos da etapa. */}
+      <nav aria-label="Etapas dos acordos" className="rounded-xl border border-[#cfe0e4] bg-white p-2 shadow-sm">
+        <ol className="grid gap-1 sm:grid-cols-2 lg:grid-cols-4">
+          {ETAPAS_DO_ACORDO.map((item, indice) => {
+            const Icone = ICONE_DA_ETAPA[item.valor];
+            const ativa = etapa === item.valor;
+            const quantos = contarEtapa(item.valor);
+            return (
+              <li key={item.valor} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setEtapa(item.valor)}
+                  aria-current={ativa ? "step" : undefined}
+                  className={cn(
+                    "flex w-full items-start gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors",
+                    ativa ? "bg-[#183f50] text-white" : "hover:bg-[#f2f8f9]"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                      ativa ? "bg-white text-[#183f50]" : "bg-[#e8f1f4] text-[#285f7a]"
+                    )}
+                  >
+                    {indice + 1}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-1.5 text-sm font-semibold">
+                      <Icone className="size-3.5 shrink-0" aria-hidden /> {item.rotulo}
+                    </span>
+                    <span className={cn("block text-xs", ativa ? "text-white/80" : "text-muted-foreground")}>
+                      {quantos} processo{quantos === 1 ? "" : "s"}
+                    </span>
+                  </span>
+                </button>
+                {indice < ETAPAS_DO_ACORDO.length - 1 ? (
+                  <ChevronRight className="absolute -right-2.5 top-1/2 z-10 hidden size-4 -translate-y-1/2 text-[#9fbcc6] lg:block" aria-hidden />
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
 
       {/* Os autos abrem aqui, por cima da negociação (o navegador embutido do app não abre aba nova). */}
       <VisualizadorAutos />
+      {dados && !dados.esteira ? (
+        <Aviso tom="alerta" titulo="Falta a migration da esteira de acordos">
+          Enquanto ela não for aplicada (20261129120000), aparecem aqui todos os processos trabalhistas, e não dá para escolher quais vão para acordos.
+        </Aviso>
+      ) : null}
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
       {erro ? (
         <Aviso
@@ -258,21 +369,14 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
       {avisoConversa ? <Aviso tom={/permiss|migration|não está configurado|não foi encontrada/i.test(avisoConversa) ? "alerta" : "sucesso"}>{avisoConversa}</Aviso> : null}
 
       <Painel>
-        <PainelTopo
-          titulo="Acordos trabalhistas"
-          descricao={
-            dados?.remetente
-              ? `Um e-mail por advogado do reclamante, com todos os processos dele. Sai da caixa ${dados.remetente}${dados.configuracao.cc.length ? `, com cópia para ${dados.configuracao.cc.join(", ")}` : ""}. Nada sai sem a sua confirmação.`
-              : "Um e-mail por advogado do reclamante, com todos os processos dele. Nada sai sem a sua confirmação."
-          }
-        >
+        <PainelTopo titulo={ETAPAS_DO_ACORDO.find((item) => item.valor === etapa)?.rotulo ?? "Acordos"} descricao={descricaoDaEtapa}>
           <Button size="sm" variant="outline" onClick={() => void conferirRespostas()} disabled={conferindo} title="Busca na caixa do Outlook as respostas dos e-mails enviados">
             {conferindo ? <LoaderCircle className="animate-spin" /> : <MailSearch />} Conferir respostas
           </Button>
-          <Button size="sm" variant="outline" onClick={() => setDialogo({ tipo: "configuracao" })} title="A caixa que envia e a cópia padrão">
+          <Button size="sm" variant="outline" onClick={() => setDialogo({ tipo: "configuracao" })} title="A caixa que envia, a equipe em cópia e a assinatura">
             <Settings2 /> Envio
           </Button>
-          <Button size="sm" variant="outline" onClick={() => void baixar()} disabled={baixando || !filtradas.length} title="Planilha dos processos filtrados; o cliente preenche o valor máximo para acordo e devolve">
+          <Button size="sm" variant="outline" onClick={() => void baixar()} disabled={baixando || !filtradas.length} title="Planilha dos processos em acordos; o cliente preenche o valor máximo para acordo e devolve">
             {baixando ? <LoaderCircle className="animate-spin" /> : <FileSpreadsheet />} Exportar planilha
           </Button>
           <Button size="sm" variant="outline" onClick={() => arquivo.current?.click()} disabled={importando} title="A planilha devolvida pelo cliente: grava o valor máximo de cada processo pelo número">
@@ -280,18 +384,37 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
           </Button>
           <input ref={arquivo} type="file" accept=".xlsx,.xls" className="hidden" onChange={(evento) => void importar(evento.target.files?.[0])} />
         </PainelTopo>
+
+        {etapa === "preparar" ? (
+          <ol className="grid gap-2 border-b border-[#e6eef0] bg-[#f7fbfc] px-4 py-3 text-xs text-[#24323d] md:grid-cols-3">
+            <li className="flex gap-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#285f7a] text-[11px] font-bold text-white">1</span>
+              <span>
+                <strong>Confira o advogado do reclamante.</strong> Os achados pela leitura dos autos vêm &quot;a confirmar&quot;: confira e clique em Confirmar no cadastro.
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#285f7a] text-[11px] font-bold text-white">2</span>
+              <span>
+                <strong>Marque os processos do e-mail.</strong> Cada cartão junta os processos do mesmo advogado; desmarque o que não vai agora.
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#285f7a] text-[11px] font-bold text-white">3</span>
+              <span>
+                <strong>Escreva e envie.</strong> Confira Para, Cc, assunto e texto; o e-mail só sai depois da confirmação, e o processo vai para Aguardando resposta.
+              </span>
+            </li>
+          </ol>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2 border-b border-[#e6eef0] px-4 py-3">
           <Busca value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="Processo, reclamante, advogado, e-mail" aria-label="Buscar" className="sm:w-80" />
-          <Seletor valor={status} onChange={setStatus} opcoes={opcoesStatus} todos={{ rotulo: "Todos os status" }} rotulo="Status" className="sm:w-52" />
           {opcoesGrupo.length > 1 ? <Seletor valor={grupoCliente} onChange={setGrupoCliente} opcoes={opcoesGrupo} todos={{ rotulo: "Todos os clientes" }} rotulo="Grupo do cliente" className="sm:w-56" /> : null}
-          {semEmail ? (
-            <span className="flex items-center gap-1 text-xs text-amber-800">
-              <TriangleAlert className="size-3.5" aria-hidden /> {semEmail} processo{semEmail === 1 ? "" : "s"} sem e-mail do advogado: complete nas partes da ficha ou digite no e-mail.
-            </span>
-          ) : null}
-          {sugeridos ? (
-            <span className="flex items-center gap-1 text-xs text-violet-800">
-              <Sparkles className="size-3.5" aria-hidden /> {sugeridos} advogado{sugeridos === 1 ? "" : "s"} sugerido{sugeridos === 1 ? "" : "s"} pela leitura dos autos, a confirmar.
+          {daEtapa.length ? (
+            <span className="ml-auto text-xs text-muted-foreground">
+              Risco da etapa: <strong className="font-semibold text-foreground">{formatarReais(somaRisco)}</strong>
+              {somaMaximo ? <> · máximo do cliente: {formatarReais(somaMaximo)}</> : null}
             </span>
           ) : null}
         </div>
@@ -301,26 +424,40 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
               <GrupoNaLista
                 key={`${grupo.empresa}|${grupo.chave}`}
                 grupo={grupo}
+                etapa={etapa}
+                marcados={marcadosDoGrupo(grupo)}
+                onMarcar={(processoId, sim) => setDesmarcados((atual) => (sim ? atual.filter((id) => id !== processoId) : [...new Set([...atual, processoId])]))}
                 confirmando={confirmando === grupo.chave}
                 onConfirmar={() => void confirmarAdvogados(grupo)}
-                onEmail={() => setDialogo({ tipo: "email", grupo })}
+                onEmail={() => setDialogo({ tipo: "email", grupo, processoIds: marcadosDoGrupo(grupo) })}
                 onAbrir={(linha) => setDialogo({ tipo: "negociacao", linha })}
+                onRetirar={(linhas) => setDialogo({ tipo: "retirar", linhas })}
               />
             ))}
           </ul>
+        ) : !todas.length && dados?.esteira ? (
+          <Vazio icone={Handshake} titulo="Nenhum processo em acordos ainda">
+            <p className="text-sm text-muted-foreground">Na aba Carteira, marque os processos que vão para acordo e clique em &quot;Enviar para acordos&quot;. Também dá para incluir pela ficha do processo.</p>
+            {onIrParaCarteira ? (
+              <Button size="sm" className="mt-3" onClick={onIrParaCarteira}>
+                <ArrowLeft /> Ir para a Carteira
+              </Button>
+            ) : null}
+          </Vazio>
         ) : (
-          <Vazio icone={Users} titulo={todas.length ? "Nenhum processo com esses filtros" : "Nenhum processo da área Trabalhista no cadastro"} />
+          <Vazio icone={Users} titulo={filtradas.length ? `Nenhum processo em ${rotuloDaEtapa(etapa)}` : "Nenhum processo com esses filtros"} />
         )}
       </Painel>
 
       {dialogo?.tipo === "email" && dados ? (
         <DialogoEmail
           grupo={dialogo.grupo}
+          processoIds={dialogo.processoIds}
           painel={dados}
           onFechar={() => setDialogo(null)}
           onFeito={(mensagem) => {
             setDialogo(null);
-            setFeito(mensagem);
+            setFeito(`${mensagem} Os processos passaram para Aguardando resposta.`);
             setTentativa((atual) => atual + 1);
           }}
         />
@@ -347,9 +484,38 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
           onSalvo={(negociacao) => {
             atualizarLinha(dialogo.linha.processoId, negociacao);
             setDialogo(null);
-            setFeito("Negociação salva.");
+            const nova = etapaDoAcordo(negociacao.status);
+            setFeito(nova === etapaDoAcordo(dialogo.linha.negociacao.status) ? "Negociação salva." : `Negociação salva: o processo passou para ${rotuloDaEtapa(nova)}.`);
           }}
         />
+      ) : null}
+      {dialogo?.tipo === "retirar" ? (
+        <DialogoAcao
+          aberto
+          onFechar={() => setDialogo(null)}
+          ocupado={retirando}
+          icone={X}
+          titulo={dialogo.linhas.length === 1 ? "Retirar o processo de acordos?" : `Retirar ${dialogo.linhas.length} processos de acordos?`}
+          descricao="Ele sai da esteira; a negociação, os e-mails e o histórico ficam guardados. Dá para incluir de novo pela Carteira ou pela ficha."
+          rodape={
+            <>
+              <Button variant="outline" onClick={() => setDialogo(null)} disabled={retirando}>
+                Cancelar
+              </Button>
+              <Button variant="destructive" onClick={() => void retirar(dialogo.linhas)} disabled={retirando}>
+                {retirando ? <LoaderCircle className="animate-spin" /> : <X />} Retirar de acordos
+              </Button>
+            </>
+          }
+        >
+          <ul className="space-y-1 text-sm">
+            {dialogo.linhas.map((linha) => (
+              <li key={linha.processoId} className="tabular-nums">
+                {linha.cnj ?? linha.ci} <span className="text-muted-foreground">· {linha.reclamante ?? "reclamante não cadastrado"}</span>
+              </li>
+            ))}
+          </ul>
+        </DialogoAcao>
       ) : null}
     </div>
   );
@@ -358,20 +524,38 @@ export function PainelDeAcordos({ atualizacao = 0 }: { atualizacao?: number }) {
 /** Quantos advogados aparecem no grupo antes de "ver os outros". */
 const ADVOGADOS_VISIVEIS = 6;
 
+/** Um passo do cartão em "Preparar e enviar": feito (verde), a fazer (âmbar). */
+function PassoDoGrupo({ numero, feito, children }: { numero: number; feito: boolean; children: ReactNode }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset", feito ? "bg-emerald-50 text-emerald-800 ring-emerald-200" : "bg-amber-50 text-amber-900 ring-amber-200")}>
+      {feito ? <CheckCheck className="size-3.5" aria-hidden /> : <span className="flex size-4 items-center justify-center rounded-full bg-amber-200 text-[10px] font-bold">{numero}</span>}
+      {children}
+    </span>
+  );
+}
+
 function GrupoNaLista({
   grupo,
+  etapa,
+  marcados,
+  onMarcar,
   confirmando,
   onConfirmar,
   onEmail,
   onAbrir,
+  onRetirar,
 }: {
   grupo: GrupoDeAdvogado;
+  etapa: EtapaDoAcordo;
+  marcados: string[];
+  onMarcar: (processoId: string, sim: boolean) => void;
   confirmando: boolean;
   onConfirmar: () => void;
   onEmail: () => void;
   onAbrir: (linha: LinhaNegociacao) => void;
+  onRetirar: (linhas: LinhaNegociacao[]) => void;
 }) {
-  const aEnviar = grupo.linhas.filter((linha) => linha.negociacao.status === "a_enviar").length;
+  const preparar = etapa === "preparar";
   const aConfirmar = grupo.advogados.filter((item) => item.sugestaoIds?.length).length;
   const todosAConfirmar = aConfirmar > 0 && aConfirmar === grupo.advogados.length;
   // Primeiro quem tem e-mail (é para quem o e-mail vai); os demais ficam atrás de "ver todos".
@@ -380,6 +564,7 @@ function GrupoNaLista({
   const visiveis = aberto ? advogados : advogados.slice(0, ADVOGADOS_VISIVEIS);
   const escondidos = advogados.length - visiveis.length;
   const comEmail = grupo.advogados.filter((item) => item.emails.length).length;
+  const marcadosAqui = grupo.linhas.filter((linha) => marcados.includes(linha.processoId)).length;
   return (
     <li className="overflow-hidden rounded-xl border border-[#cfe0e4] bg-white shadow-sm">
       <header className="space-y-2.5 border-b border-[#dce9eb] bg-[#f7fbfc] px-4 py-3">
@@ -398,17 +583,33 @@ function GrupoNaLista({
                 : ""}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {aConfirmar ? (
-              <Button size="sm" variant="outline" onClick={onConfirmar} disabled={confirmando} title="Aprova as sugestões da leitura: os advogados entram nas partes de cada processo do grupo">
-                {confirmando ? <LoaderCircle className="animate-spin" /> : <UserCheck />} Confirmar no cadastro
+          {preparar ? (
+            <div className="flex flex-wrap gap-2">
+              {aConfirmar ? (
+                <Button size="sm" variant="outline" onClick={onConfirmar} disabled={confirmando} title="Aprova as sugestões da leitura: os advogados entram nas partes de cada processo do grupo">
+                  {confirmando ? <LoaderCircle className="animate-spin" /> : <UserCheck />} Confirmar no cadastro
+                </Button>
+              ) : null}
+              <Button size="sm" onClick={onEmail} disabled={!marcadosAqui} title={marcadosAqui ? "Escreve o e-mail com os processos marcados" : "Marque ao menos um processo"}>
+                <Send /> Escrever e-mail ({marcadosAqui})
               </Button>
-            ) : null}
-            <Button size="sm" variant={aEnviar ? "default" : "outline"} onClick={onEmail}>
-              <Send /> {aEnviar ? `Escrever e-mail (${aEnviar} a enviar)` : "Escrever e-mail"}
-            </Button>
-          </div>
+            </div>
+          ) : null}
         </div>
+
+        {preparar ? (
+          <div className="flex flex-wrap gap-1.5" aria-label="Passos deste advogado">
+            <PassoDoGrupo numero={1} feito={grupo.advogados.length > 0 && !aConfirmar}>
+              {!grupo.advogados.length ? "Advogado não identificado" : aConfirmar ? "Advogado a confirmar" : "Advogado confirmado"}
+            </PassoDoGrupo>
+            <PassoDoGrupo numero={1} feito={comEmail > 0}>
+              {comEmail ? "Com e-mail" : "Sem e-mail: digite no e-mail"}
+            </PassoDoGrupo>
+            <PassoDoGrupo numero={2} feito={marcadosAqui > 0}>
+              {marcadosAqui} de {grupo.linhas.length} processo{grupo.linhas.length === 1 ? "" : "s"} marcado{grupo.linhas.length === 1 ? "" : "s"}
+            </PassoDoGrupo>
+          </div>
+        ) : null}
 
         {grupo.advogados.length ? (
           <div className="rounded-lg border border-[#dce9eb] bg-white">
@@ -427,9 +628,7 @@ function GrupoNaLista({
                 <li key={`${item.nome}|${item.oab ?? ""}`} className="min-w-0 text-sm">
                   <p className="flex items-center gap-1 truncate font-medium text-[#10293a]" title={item.nome}>
                     <span className="truncate">{nomeLegivel(item.nome)}</span>
-                    {item.sugestaoIds?.length && !todosAConfirmar ? (
-                      <Sparkles className="size-3 shrink-0 text-[#48466e]" aria-label="a confirmar" />
-                    ) : null}
+                    {item.sugestaoIds?.length && !todosAConfirmar ? <Sparkles className="size-3 shrink-0 text-[#48466e]" aria-label="a confirmar" /> : null}
                   </p>
                   <p className="truncate text-xs text-muted-foreground" title={item.emails.join(", ") || undefined}>
                     {item.oab ? `OAB ${item.oab}` : "OAB não informada"}
@@ -466,20 +665,20 @@ function GrupoNaLista({
         ) : (
           <Aviso tom="alerta">Nenhum advogado do reclamante no cadastro nem na leitura dos autos. Dá para escrever o e-mail e digitar o destinatário.</Aviso>
         )}
-        {grupo.advogados.length && !comEmail ? (
-          <p className="flex items-center gap-1.5 text-xs text-amber-800">
-            <TriangleAlert className="size-3.5" aria-hidden /> Nenhum advogado com e-mail: digite o destinatário ao escrever o e-mail.
-          </p>
-        ) : null}
       </header>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[52rem] text-sm">
           <thead className="text-left text-xs text-muted-foreground">
             <tr className="border-b border-[#eef3f5]">
-              <th className="px-4 py-2 font-medium">Processo</th>
-              <th className="px-3 py-2 font-medium">Status</th>
+              {preparar ? (
+                <th className="w-10 px-4 py-2">
+                  <span className="sr-only">No e-mail</span>
+                </th>
+              ) : null}
+              <th className={cn("py-2 font-medium", preparar ? "px-2" : "px-4")}>Processo</th>
+              <th className="px-3 py-2 font-medium">{preparar ? "Incluído em acordos" : "Situação"}</th>
               <th className="px-3 py-2 text-right font-medium">Risco (valor + reflexos)</th>
-              <th className="px-3 py-2 text-right font-medium">Proposta</th>
+              {!preparar ? <th className="px-3 py-2 text-right font-medium">Proposta</th> : null}
               <th className="px-3 py-2 text-right font-medium">Máximo do cliente</th>
               <th className="px-3 py-2">
                 <span className="sr-only">Ações</span>
@@ -490,17 +689,39 @@ function GrupoNaLista({
             {grupo.linhas.map((linha) => {
               const n = linha.negociacao;
               const acima = n.propostaValor !== null && n.valorMaximoCliente !== null && n.propostaValor > n.valorMaximoCliente;
+              const marcado = marcados.includes(linha.processoId);
               return (
-                <tr key={linha.processoId} className="align-top">
-                  <td className="px-4 py-2">
+                <tr key={linha.processoId} className={cn("align-top", preparar && !marcado && "bg-[#fafafa] text-muted-foreground")}>
+                  {preparar ? (
+                    <td className="px-4 py-2">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-4 accent-[#183f50]"
+                        checked={marcado}
+                        onChange={(evento) => onMarcar(linha.processoId, evento.target.checked)}
+                        aria-label={`Incluir ${linha.cnj ?? linha.ci ?? "processo"} no e-mail`}
+                      />
+                    </td>
+                  ) : null}
+                  <td className={cn("py-2", preparar ? "px-2" : "px-4")}>
                     <Link href={`/operacoes-legais/processos/${linha.processoId}?de=trabalhista`} className="font-medium tabular-nums text-[#285f7a] underline-offset-4 hover:underline">
                       {linha.cnj ?? linha.ci ?? "sem número"}
                     </Link>
                     <p className="text-xs text-muted-foreground">{linha.reclamante ?? "Reclamante não cadastrado"}</p>
                   </td>
                   <td className="px-3 py-2">
-                    <Selo tom={TOM_STATUS[n.status]}>{rotuloDoStatus(n.status)}</Selo>
-                    {n.enviadoEm ? <p className="mt-0.5 text-[11px] text-muted-foreground">enviado {dia(n.enviadoEm)}</p> : null}
+                    {preparar ? (
+                      <p className="text-xs text-muted-foreground">
+                        {n.incluidoEm ? dia(n.incluidoEm) : "—"}
+                        {n.incluidoPorNome ? ` · ${n.incluidoPorNome}` : ""}
+                      </p>
+                    ) : (
+                      <>
+                        <Selo tom={TOM_STATUS[n.status]}>{rotuloDoStatus(n.status)}</Selo>
+                        {n.enviadoEm ? <p className="mt-0.5 text-[11px] text-muted-foreground">enviado {dia(n.enviadoEm)}</p> : null}
+                        {n.respondidoEm ? <p className="text-[11px] text-muted-foreground">respondido {dia(n.respondidoEm)}</p> : null}
+                      </>
+                    )}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     <p className="font-medium">{real(linha.riscoTotal)}</p>
@@ -510,15 +731,23 @@ function GrupoNaLista({
                       </p>
                     ) : null}
                   </td>
-                  <td className={cn("px-3 py-2 text-right tabular-nums", acima && "text-red-700")}>
-                    {real(n.propostaValor)}
-                    {n.contrapropostaValor !== null ? <p className="text-[11px] text-muted-foreground">contraproposta {real(n.contrapropostaValor)}</p> : null}
-                  </td>
+                  {!preparar ? (
+                    <td className={cn("px-3 py-2 text-right tabular-nums", acima && "text-red-700")}>
+                      {real(n.propostaValor)}
+                      {n.contrapropostaValor !== null ? <p className="text-[11px] text-muted-foreground">contraproposta {real(n.contrapropostaValor)}</p> : null}
+                    </td>
+                  ) : null}
                   <td className="px-3 py-2 text-right tabular-nums">{real(n.valorMaximoCliente)}</td>
                   <td className="px-3 py-2 text-right">
-                    <Button size="xs" variant="outline" onClick={() => onAbrir(linha)}>
-                      <PencilLine /> Negociação
-                    </Button>
+                    <div className="flex justify-end gap-1">
+                      <Button size="xs" variant="outline" onClick={() => onAbrir(linha)} title="Dados do processo, autos, conversa e valores">
+                        <PencilLine /> {preparar ? "Abrir" : "Negociação"}
+                      </Button>
+                      <Button size="xs" variant="ghost" onClick={() => onRetirar([linha])} title="Tira o processo de acordos (a negociação fica guardada)">
+                        <X />
+                        <span className="sr-only">Retirar de acordos</span>
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               );
@@ -551,9 +780,21 @@ function assinaturaEmTexto(painel: PainelDeNegociacao): string | null {
   return painel.assinatura?.origem === "outlook" ? null : painel.configuracao.assinatura || painel.remetenteNome;
 }
 
-function DialogoEmail({ grupo, painel, onFechar, onFeito }: { grupo: GrupoDeAdvogado; painel: PainelDeNegociacao; onFechar: () => void; onFeito: (mensagem: string) => void }) {
-  const inicial = grupo.linhas.filter((linha) => linha.negociacao.status === "a_enviar").map((linha) => linha.processoId);
-  const [escolhidos, setEscolhidos] = useState<string[]>(inicial.length ? inicial : grupo.linhas.map((linha) => linha.processoId));
+function DialogoEmail({
+  grupo,
+  processoIds,
+  painel,
+  onFechar,
+  onFeito,
+}: {
+  grupo: GrupoDeAdvogado;
+  /** Os processos marcados no cartão do advogado. */
+  processoIds: string[];
+  painel: PainelDeNegociacao;
+  onFechar: () => void;
+  onFeito: (mensagem: string) => void;
+}) {
+  const [escolhidos, setEscolhidos] = useState<string[]>(processoIds.length ? processoIds : grupo.linhas.map((linha) => linha.processoId));
   const [para, setPara] = useState(grupo.emails.join("; "));
   // A equipe (Sempre em cópia, de Envio) fica travada no Cc; aqui só os outros em cópia.
   const [cc, setCc] = useState("");

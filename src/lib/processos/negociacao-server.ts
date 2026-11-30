@@ -47,6 +47,26 @@ type Linha = Record<string, unknown>;
 
 const COLUNAS_NEGOCIACAO =
   "id, processo_id, status, enviado_em, respondido_em, proposta_valor, proposta_condicoes, contraproposta_valor, contraproposta_condicoes, acordo_valor, acordo_condicoes, valor_maximo_cliente, valor_maximo_em, observacoes, atualizado_por_nome, updated_at";
+/** Colunas da esteira (migration 20261129120000). */
+const COLUNAS_DA_ESTEIRA = "em_acordos, incluido_em, incluido_por_nome";
+
+let esteiraConferida: { existe: boolean; em: number } | null = null;
+
+/**
+ * A esteira de acordos existe no banco (a migration 20261129120000 foi aplicada)? Sem ela, o painel mostra todos os
+ * processos trabalhistas, como antes. A resposta "sim" fica guardada; o "não" é conferido de novo a cada minuto.
+ */
+export async function esteiraDisponivel(): Promise<boolean> {
+  if (esteiraConferida && (esteiraConferida.existe || Date.now() - esteiraConferida.em < 60_000)) return esteiraConferida.existe;
+  const { error } = await db().from("proc_negociacoes").select("em_acordos").limit(1);
+  if (error && !faltaMigration(error)) falhou("conferir a esteira de acordos", error);
+  esteiraConferida = { existe: !error, em: Date.now() };
+  return esteiraConferida.existe;
+}
+
+async function colunasDaNegociacao(): Promise<string> {
+  return (await esteiraDisponivel()) ? `${COLUNAS_NEGOCIACAO}, ${COLUNAS_DA_ESTEIRA}` : COLUNAS_NEGOCIACAO;
+}
 
 const texto = (valor: unknown) => (typeof valor === "string" && valor ? valor : null);
 const numero = (valor: unknown) => (valor === null || valor === undefined || valor === "" ? null : Number(valor));
@@ -68,6 +88,10 @@ function paraNegociacao(linha: Linha): Negociacao {
     observacoes: texto(linha.observacoes),
     atualizadoPorNome: texto(linha.atualizado_por_nome),
     atualizadoEm: texto(linha.updated_at),
+    // Sem a coluna (migration da esteira não aplicada), toda negociação conta como em acordos, como antes.
+    emAcordos: linha.em_acordos === undefined ? true : Boolean(linha.em_acordos),
+    incluidoEm: texto(linha.incluido_em),
+    incluidoPorNome: texto(linha.incluido_por_nome),
   };
 }
 
@@ -86,9 +110,9 @@ export async function idsTrabalhistas(): Promise<string[]> {
 export async function negociacoesPorProcesso(ids: string[]): Promise<Map<string, Negociacao>> {
   const mapa = new Map<string, Negociacao>();
   for (const lote of emLotes(ids, 200)) {
-    const { data, error } = await db().from("proc_negociacoes").select(COLUNAS_NEGOCIACAO).in("processo_id", lote);
+    const { data, error } = await db().from("proc_negociacoes").select(await colunasDaNegociacao()).in("processo_id", lote);
     if (error) falhou("carregar as negociações", error);
-    for (const linha of (data ?? []) as Linha[]) mapa.set(linha.processo_id as string, paraNegociacao(linha));
+    for (const linha of (data ?? []) as unknown as Linha[]) mapa.set(linha.processo_id as string, paraNegociacao(linha));
   }
   return mapa;
 }
@@ -357,6 +381,8 @@ export interface PainelDeNegociacao {
   assinatura: AssinaturaDoEmail | null;
   /** Endereços já usados nos e-mails e os dos advogados, para sugerir em Para e Cc. */
   contatos: Contato[];
+  /** A esteira existe (migration aplicada): o painel tem só os processos escolhidos para acordos. */
+  esteira: boolean;
 }
 
 /** Os endereços dos e-mails já trocados nos acordos (os mais recentes), para as sugestões de Para e Cc. */
@@ -380,9 +406,28 @@ async function enderecosUsados(): Promise<{ para: string[]; cc: string[]; remete
   }));
 }
 
-/** Todos os processos trabalhistas com a negociação de cada um. */
+/** Os processos que estão na esteira de acordos (escolhidos pela advogada). */
+async function idsEmAcordos(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  for (let inicio = 0; ; inicio += 1000) {
+    const { data, error } = await db().from("proc_negociacoes").select("processo_id").eq("em_acordos", true).range(inicio, inicio + 999);
+    if (error) falhou("carregar os processos em acordos", error);
+    for (const linha of data ?? []) ids.add(linha.processo_id as string);
+    if (!data || data.length < 1000) break;
+  }
+  return ids;
+}
+
+/** Os processos trabalhistas da esteira de acordos (sem a migration da esteira, todos), com a negociação de cada um. */
 export async function carregarPainelDeNegociacao(ator: Ator): Promise<PainelDeNegociacao> {
-  const [linhas, configuracao, usados] = await Promise.all([idsTrabalhistas().then(linhasDoPainel), configuracaoDosAcordos(), enderecosUsados()]);
+  const esteira = await esteiraDisponivel();
+  const ids = async () => {
+    const trabalhistas = await idsTrabalhistas();
+    if (!esteira) return trabalhistas;
+    const emAcordos = await idsEmAcordos();
+    return trabalhistas.filter((id) => emAcordos.has(id));
+  };
+  const [linhas, configuracao, usados] = await Promise.all([ids().then(linhasDoPainel), configuracaoDosAcordos(), enderecosUsados()]);
   const remetente = caixaQueEnvia(configuracao, ator);
   const assinatura = await assinaturaDoEnvio(remetente, configuracao, { buscar: true }).catch(() => assinaturaDaImagem(configuracao.assinaturaImagem));
   const contatos = contatosUsados(
@@ -390,7 +435,66 @@ export async function carregarPainelDeNegociacao(ator: Ator): Promise<PainelDeNe
     linhas.flatMap((linha) => linha.advogados),
     [remetente]
   );
-  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome, assinatura, contatos };
+  return { linhas, envioPeloOutlook: microsoftMailConfigurado() && Boolean(remetente), remetente, configuracao, remetenteNome: ator.nome, assinatura, contatos, esteira };
+}
+
+/* ------------------------------------------------------------ entrar e sair da esteira */
+
+function idsDaEntrada(entrada: Record<string, unknown>): string[] {
+  const ids = Array.isArray(entrada.processoIds) ? [...new Set(entrada.processoIds.filter((id): id is string => typeof id === "string"))] : [];
+  if (!ids.length) throw new ProcessosError("Escolha ao menos um processo.", 400);
+  if (ids.length > 500) throw new ProcessosError("No máximo 500 processos de uma vez.", 400);
+  return ids;
+}
+
+async function exigirEsteira(): Promise<void> {
+  if (!(await esteiraDisponivel())) throw new ProcessosError("Falta aplicar a migration da esteira de acordos (20261129120000).", 409);
+}
+
+/**
+ * POST { acao: "incluir", processoIds } — os processos entram na esteira de acordos (etapa "Preparar e enviar" quando
+ * a negociação ainda não começou). Quem já está fica como está.
+ */
+export async function incluirEmAcordos(entrada: Record<string, unknown>, ator: Ator): Promise<{ incluidos: number }> {
+  const processoIds = idsDaEntrada(entrada);
+  await exigirTrabalhistas(processoIds);
+  await exigirEsteira();
+  const atuais = await negociacoesPorProcesso(processoIds);
+  const novos = processoIds.filter((id) => !atuais.get(id)?.emAcordos);
+  if (!novos.length) return { incluidos: 0 };
+  const agora = new Date().toISOString();
+  const { data, error } = await db()
+    .from("proc_negociacoes")
+    .upsert(
+      novos.map((id) => ({ processo_id: id, em_acordos: true, incluido_em: agora, incluido_por_nome: ator.nome, atualizado_por_nome: ator.nome })),
+      { onConflict: "processo_id" }
+    )
+    .select("id, processo_id");
+  if (error) falhou("incluir os processos em acordos", error);
+  await registrarEventos(
+    ((data ?? []) as Linha[]).map((linha) => ({ negociacao_id: linha.id, processo_id: linha.processo_id, tipo: "inclusao", descricao: "Incluído em acordos" })),
+    ator
+  );
+  for (const id of novos) await registrarNoHistorico(id, "negociacao", null, "Processo incluído em acordos", ator);
+  return { incluidos: novos.length };
+}
+
+/** POST { acao: "retirar", processoIds } — os processos saem da esteira (a negociação e o histórico ficam guardados). */
+export async function retirarDeAcordos(entrada: Record<string, unknown>, ator: Ator): Promise<{ retirados: number }> {
+  const processoIds = idsDaEntrada(entrada);
+  await exigirTrabalhistas(processoIds);
+  await exigirEsteira();
+  const atuais = await negociacoesPorProcesso(processoIds);
+  const saem = processoIds.filter((id) => atuais.get(id)?.emAcordos);
+  if (!saem.length) return { retirados: 0 };
+  const { error } = await db().from("proc_negociacoes").update({ em_acordos: false, atualizado_por_nome: ator.nome }).in("processo_id", saem);
+  if (error) falhou("retirar os processos de acordos", error);
+  await registrarEventos(
+    saem.map((id) => ({ negociacao_id: atuais.get(id)?.id, processo_id: id, tipo: "retirada", descricao: "Retirado de acordos" })),
+    ator
+  );
+  for (const id of saem) await registrarNoHistorico(id, "negociacao", null, "Processo retirado de acordos", ator);
+  return { retirados: saem.length };
 }
 
 const COLUNAS_EVENTO = "id, tipo, descricao, valor, para, remetente, assunto, corpo, autor_nome, criado_em";
@@ -437,9 +541,9 @@ export async function exigirTrabalhistas(processoIds: string[]): Promise<Map<str
 }
 
 export async function negociacaoDoProcesso(processoId: string): Promise<Negociacao> {
-  const { data, error } = await db().from("proc_negociacoes").select(COLUNAS_NEGOCIACAO).eq("processo_id", processoId).maybeSingle();
+  const { data, error } = await db().from("proc_negociacoes").select(await colunasDaNegociacao()).eq("processo_id", processoId).maybeSingle();
   if (error) falhou("carregar a negociação", error);
-  return data ? paraNegociacao(data as Linha) : negociacaoNova();
+  return data ? paraNegociacao(data as unknown as Linha) : negociacaoNova();
 }
 
 export async function gravarNegociacao(processoId: string, patch: Record<string, unknown>, ator: Ator): Promise<string> {
