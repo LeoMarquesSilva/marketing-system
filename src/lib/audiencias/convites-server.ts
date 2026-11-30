@@ -160,12 +160,13 @@ async function sincronizarUm(
   // Convite só para a titular. A backup só recebe quando a audiência é do correspondente (externo, sem convite): aí
   // a pessoa do escritório recebe como participante opcional (pedido da equipe, 26/11/2026).
   const papelRecebe = papel === "titular" || temCorrespondente(aud);
-  const deveExistir = aud.situacao === "designada" && geraAvisos(aud) && papelRecebe && Boolean(pessoa?.email) && Boolean(pessoa?.ativo);
+  // A prévia veio da própria agenda do Outlook da equipe: já está no calendário, não leva convite.
+  const deveExistir = aud.situacao === "designada" && geraAvisos(aud) && aud.origem !== "outlook" && papelRecebe && Boolean(pessoa?.email) && Boolean(pessoa?.ativo);
   const trocouPessoa = atual && atual.pessoa_id !== (pessoa?.id ?? null);
 
   if (atual && atual.status !== "cancelado" && (!deveExistir || trocouPessoa)) {
     if (ctx.real && atual.graph_event_id) {
-      await graph(ctx.token, `${base}/${atual.graph_event_id}/cancel`, { method: "POST", body: JSON.stringify({ comment: aud.situacao === "cancelada" ? "Audiência cancelada no tribunal." : "Você saiu desta audiência na pauta." }) });
+      await graph(ctx.token, `${base}/${atual.graph_event_id}/cancel`, { method: "POST", body: JSON.stringify({ comment: aud.situacao === "cancelada" ? "Audiência cancelada no tribunal." : aud.naoComparecer ? "O escritório não vai comparecer a esta audiência." : "Você saiu desta audiência na pauta." }) });
     }
     await db().from("aud_convites").update({ status: "cancelado", graph_event_id: null, versao: null }).eq("id", atual.id);
     if (!deveExistir) return "cancelados";

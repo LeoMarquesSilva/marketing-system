@@ -189,9 +189,13 @@ const esquemaCampos = z.object({
   correspondente: z.string().trim().max(160).nullable().optional(),
   observacao: z.string().trim().max(500).nullable().optional(),
   linkSala: z.string().trim().url().max(500).nullable().optional(),
+  naoComparecer: z.boolean().optional(),
 });
 
-/** O que a equipe completa: como vai na híbrida, correspondente, observação e link quando o tribunal não deu. */
+/**
+ * O que a equipe completa: como vai na híbrida, correspondente, observação, link quando o tribunal não deu e "Não
+ * compareceremos (BP)" (30/11/2026: fica na pauta com selo, sai da distribuição, do WhatsApp e do Outlook).
+ */
 export async function completarAudiencia(id: string, entrada: unknown, ator: Ator): Promise<Audiencia> {
   const lido = esquemaCampos.safeParse(entrada);
   if (!lido.success) throw new AudienciasError(lido.error.issues[0]?.message ?? "Dados inválidos.", 400);
@@ -201,6 +205,8 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
   if (d.modalidadeEquipe !== undefined) campos.modalidade_equipe = d.modalidadeEquipe;
   if (d.observacao !== undefined) campos.observacao = d.observacao || null;
   if (d.linkSala !== undefined) Object.assign(campos, { link_sala: d.linkSala || null, link_fonte: d.linkSala ? "manual" : null, link_fonte_data: null });
+  const mudouComparecimento = d.naoComparecer !== undefined && d.naoComparecer !== antes.naoComparecer;
+  if (mudouComparecimento) campos.nao_comparecer = d.naoComparecer;
   // Correspondente (contratação externa): ele vira o titular e a titular do escritório passa a backup. Tirando o
   // correspondente, a backup volta a titular e a backup volta a ser a da dupla da pasta (o auxiliar), se houver.
   const correspondenteAntes = antes.correspondente?.trim() || null;
@@ -214,8 +220,13 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
   if (!Object.keys(campos).length) return antes;
   const { error } = await db().from("aud_audiencias").update(campos).eq("id", id);
   if (error) falhou("completar a audiência", error);
-  const outros = Object.keys(campos).filter((c) => !["correspondente", "titular_id", "backup_id"].includes(c));
+  const outros = Object.keys(campos).filter((c) => !["correspondente", "titular_id", "backup_id", "nao_comparecer"].includes(c));
   if (outros.length) await registrarHistorico(id, "completada", { para: outros.join(", "), feitoPor: ator.nome });
+  if (mudouComparecimento)
+    await registrarHistorico(id, d.naoComparecer ? "não compareceremos (BP)" : "voltamos a comparecer", {
+      motivo: d.naoComparecer ? "fora da distribuição, do WhatsApp e do Outlook" : null,
+      feitoPor: ator.nome,
+    });
   if (mudouCorrespondente) await registrarHistorico(id, "correspondente", { de: correspondenteAntes, para: correspondente, feitoPor: ator.nome });
   const atualizada = await umaAudiencia(id);
   if (mudouCorrespondente) await avisarCorrespondente(atualizada, correspondenteAntes);

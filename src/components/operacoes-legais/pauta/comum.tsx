@@ -207,6 +207,8 @@ export function SeloTipo({ aud }: { aud: Audiencia }) {
 
 /** De onde veio, quando não foi da Minha Pauta do PJe. */
 export function textoDaOrigem(aud: Pick<Audiencia, "origem" | "chave" | "viosTarefaCi">): string | null {
+  if (aud.origem === "outlook")
+    return "Prévia marcada na agenda do Outlook da equipe (pelo cliente ou pelo escritório), ligada ao processo da audiência. Não leva convite: já está no calendário.";
   if (aud.origem === "jusbr") return "Veio do Jus.br: o processo não está na Minha Pauta do PJe do certificado. Quando o PJe passar a mostrar a audiência, a do PJe vale.";
   if (aud.origem !== "vios") return null;
   const deOnde = aud.chave.startsWith("vistagem:") ? "de um agendamento da Vistagem que ainda não chegou ao VIOS" : `da tarefa${aud.viosTarefaCi ? ` CI ${aud.viosTarefaCi}` : ""} do VIOS`;
@@ -223,10 +225,21 @@ export function SeloExCliente({ aud }: { aud: Pick<Audiencia, "exCliente"> }) {
   );
 }
 
-/** Audiência que não veio da Minha Pauta do PJe: lida no Jus.br, ou só no VIOS ou na Vistagem ("a confirmar"). Leva junto o selo Ex-Cliente. */
+/** "Não compareceremos (BP)": a audiência fica na pauta, mas fora da distribuição, do WhatsApp e do Outlook. */
+export function SeloNaoComparecer({ aud }: { aud: Pick<Audiencia, "naoComparecer"> }) {
+  if (!aud.naoComparecer) return null;
+  return (
+    <Selo tom="neutro" titulo="Marcada como 'Não compareceremos (BP)': fica na pauta, mas fora da distribuição, do WhatsApp e do Outlook. Dá para desmarcar na audiência.">
+      Não compareceremos (BP)
+    </Selo>
+  );
+}
+
+/** Audiência que não veio da Minha Pauta do PJe: lida no Jus.br, ou só no VIOS ou na Vistagem ("a confirmar"). Leva junto os selos Ex-Cliente e Não compareceremos. */
 export function SeloOrigem({ aud }: { aud: Audiencia }) {
   return (
     <>
+      <SeloNaoComparecer aud={aud} />
       <SeloExCliente aud={aud} />
       <SeloDaOrigem aud={aud} />
     </>
@@ -234,6 +247,12 @@ export function SeloOrigem({ aud }: { aud: Audiencia }) {
 }
 
 function SeloDaOrigem({ aud }: { aud: Audiencia }) {
+  if (aud.origem === "outlook")
+    return (
+      <Selo tom="etiqueta" titulo={textoDaOrigem(aud) ?? undefined}>
+        Da agenda do Outlook
+      </Selo>
+    );
   if (aud.origem === "vios")
     return (
       <Selo tom="alerta" titulo={textoDaOrigem(aud) ?? undefined}>

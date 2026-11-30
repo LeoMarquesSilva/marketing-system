@@ -1,6 +1,6 @@
 /** Pauta de Audiências: tipos e rótulos sem servidor (telas e regras usam direto). */
 
-export type TipoAudiencia = "una" | "inicial" | "instrucao" | "conciliacao" | "julgamento" | "sessao" | "pericia" | "encerramento" | "outro";
+export type TipoAudiencia = "una" | "inicial" | "instrucao" | "conciliacao" | "julgamento" | "sessao" | "pericia" | "encerramento" | "previa" | "outro";
 export type Modalidade = "presencial" | "video" | "hibrida";
 export type ModalidadeEquipe = "presencial" | "video";
 export type Situacao = "designada" | "cancelada" | "realizada";
@@ -17,6 +17,7 @@ export const ROTULO_TIPO: Record<TipoAudiencia, string> = {
   sessao: "Sessão",
   pericia: "Perícia",
   encerramento: "Encerramento",
+  previa: "Prévia",
   outro: "Audiência",
 };
 
@@ -40,6 +41,7 @@ export const DURACAO_PADRAO: Record<TipoAudiencia, number> = {
   sessao: 180,
   pericia: 120,
   encerramento: 60,
+  previa: 30,
   outro: 60,
 };
 
@@ -64,7 +66,8 @@ export interface Audiencia {
   id: string;
   chave: string;
   /** pje: Minha Pauta do PJe; jusbr: processo fora da Minha Pauta, lido no Jus.br (audiência "só no VIOS"). */
-  origem: "pje" | "vios" | "manual" | "jusbr";
+  /** outlook: prévia lida na agenda do Outlook da equipe (30/11/2026). */
+  origem: "pje" | "vios" | "manual" | "jusbr" | "outlook";
   tribunal: string | null;
   cnj: string;
   inicio: string;
@@ -105,6 +108,8 @@ export interface Audiencia {
   observacao: string | null;
   /** A pasta do processo está encerrada como Ex-Cliente no VIOS: fica na pauta com selo, fora da distribuição e dos avisos. */
   exCliente: boolean;
+  /** "Não compareceremos (BP)": fica na pauta com selo, fora da distribuição, do WhatsApp e do Outlook. */
+  naoComparecer: boolean;
   lidaEm: string;
 }
 

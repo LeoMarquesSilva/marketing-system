@@ -51,7 +51,7 @@ export async function conferirNoDjen(limite = 25): Promise<ResumoDjen> {
   const hoje = local(agora.toISOString()).dia;
   const ate = new Date(agora.getTime() + 45 * 24 * 60 * 60 * 1000);
   const auds = (await carregarAudiencias(agora.toISOString(), ate.toISOString())).filter(
-    (a) => a.situacao === "designada" && (!a.djenConferidoEm || local(a.djenConferidoEm).dia !== hoje)
+    (a) => a.situacao === "designada" && a.origem !== "outlook" && (!a.djenConferidoEm || local(a.djenConferidoEm).dia !== hoje)
   );
   const resumo: ResumoDjen = { conferidas: 0, linksNovos: 0, linksMudaram: 0, semIntimacao: 0, erros: 0 };
   const { data: leitura } = await db().from("aud_leituras").insert({ fonte: "djen", origem: "rotina" }).select("id").single();
@@ -115,6 +115,7 @@ export async function importarRelatorioDoVios(texto: string, quem: string | null
     const porCnj = new Map<string, ReturnType<typeof paraAudiencia>[]>();
     for (const l of (data ?? []) as Record<string, unknown>[]) {
       const a = paraAudiencia(l);
+      if (a.origem === "outlook") continue;
       porCnj.set(a.cnj, [...(porCnj.get(a.cnj) ?? []), a]);
     }
     for (const v of lidas.filter((l) => porCnj.has(l.cnj))) {
@@ -305,9 +306,10 @@ export async function conferirComVios(origem = ORIGEM_AUTOMATICA, agora = new Da
     for (const t of juntas) if (t.cnj && t.ciProcesso) cnjPorCiProcesso.set(t.ciProcesso, t.cnj);
     for (const a of auds) if (a.ciProcesso) cnjPorCiProcesso.set(a.ciProcesso, a.cnj);
     const { tarefas, semCnj } = completarCnj(juntas, cnjPorCiProcesso);
-    // Só as do tribunal entram na conferência: as "a confirmar" (origem vios) são a própria tarefa do VIOS.
+    // Só as do tribunal entram na conferência: as "a confirmar" (origem vios) são a própria tarefa do VIOS, e a prévia
+    // (origem outlook) é reunião com o cliente, não audiência.
     const { tarefaDa, soNoVios } = conferirPautaComVios(
-      auds.filter((a) => a.origem !== "vios"),
+      auds.filter((a) => a.origem !== "vios" && a.origem !== "outlook"),
       tarefas,
       agora
     );

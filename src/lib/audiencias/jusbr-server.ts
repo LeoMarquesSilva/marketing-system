@@ -170,7 +170,7 @@ export async function passarParaOPje(cnjs: string[], feitoPor = "leitura do PJe"
   return doJusbr.length + aConfirmar.length;
 }
 
-const NOME_DA_ORIGEM: Record<Audiencia["origem"], string> = { pje: "do PJe", jusbr: "do Jus.br", vios: "do VIOS", manual: "manual" };
+const NOME_DA_ORIGEM: Record<Audiencia["origem"], string> = { pje: "do PJe", jusbr: "do Jus.br", vios: "do VIOS", manual: "manual", outlook: "da agenda do Outlook" };
 
 /**
  * A audiência `nova` (do tribunal) passa a valer no lugar da `velha` (do Jus.br ou "a confirmar" do VIOS): herda o que

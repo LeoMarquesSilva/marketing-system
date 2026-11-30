@@ -441,6 +441,21 @@ function Detalhe({
     }
   }
 
+  /** "Não compareceremos (BP)": sai da distribuição, do WhatsApp e do Outlook; o convite já mandado é cancelado. */
+  async function marcarComparecimento(naoComparecer: boolean) {
+    if (!aud) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      const { audiencia } = await pautaApi.patch<{ audiencia: Audiencia }>(`/${aud.id}`, { naoComparecer });
+      aoAtualizar(audiencia);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
   async function conferir() {
     if (!aud) return;
     setSalvando(true);
@@ -515,6 +530,25 @@ function Detalhe({
                 </Button>
               </div>
             </div>
+          </div>
+          <div className={cn("flex items-center justify-between gap-3 rounded-md border p-3", aud.naoComparecer ? "border-slate-300 bg-slate-50" : "border-[#dce9eb]")}>
+            <div className="min-w-0 text-sm">
+              <p className="font-semibold">{aud.naoComparecer ? "Não compareceremos (BP)" : "O escritório vai a esta audiência"}</p>
+              <p className="text-xs text-muted-foreground">
+                {aud.naoComparecer
+                  ? "Fica na pauta com o selo, fora da distribuição, do WhatsApp e do Outlook. O convite já mandado foi cancelado."
+                  : "Se o escritório não vai, marque: a audiência sai da distribuição, do WhatsApp e do Outlook (o convite já mandado é cancelado)."}
+              </p>
+            </div>
+            <Button
+              size="xs"
+              variant={aud.naoComparecer ? "secondary" : "outline"}
+              className="shrink-0"
+              onClick={() => void marcarComparecimento(!aud.naoComparecer)}
+              disabled={salvando || aud.situacao !== "designada"}
+            >
+              {aud.naoComparecer ? "Voltar a comparecer" : "Não compareceremos (BP)"}
+            </Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             {aud.modalidadeTribunal === "hibrida" ? (

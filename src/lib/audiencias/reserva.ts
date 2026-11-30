@@ -160,7 +160,7 @@ export function juntarReservas(
     if (!i.viosTarefaCi && doViosNoDia.has(`${i.cnj}|${local(i.inicio).dia}|${grupo(i.tipo)}`)) continue;
     porChave.set(i.chave, i);
   }
-  const noTribunal = new Set(tribunal.filter((a) => a.origem !== "vios" && a.situacao === "designada").map((a) => `${a.cnj}|${local(a.inicio).dia}`));
+  const noTribunal = new Set(tribunal.filter((a) => a.origem !== "vios" && a.origem !== "outlook" && a.situacao === "designada").map((a) => `${a.cnj}|${local(a.inicio).dia}`));
   return [...porChave.values()]
     .filter((i) => i.tipo === "pericia" || !noTribunal.has(`${i.cnj}|${local(i.inicio).dia}`))
     .sort((x, y) => x.inicio.localeCompare(y.inicio));
@@ -173,7 +173,7 @@ export function juntarReservas(
  */
 export function reservasComTribunal(audiencias: Audiencia[], tribunalDaTarefa: Map<string, Audiencia>): { reserva: Audiencia; tribunal: Audiencia }[] {
   const doDia = new Map<string, Audiencia>();
-  for (const a of audiencias) if (a.origem !== "vios" && a.situacao === "designada") doDia.set(`${a.cnj}|${local(a.inicio).dia}`, a);
+  for (const a of audiencias) if (a.origem !== "vios" && a.origem !== "outlook" && a.situacao === "designada") doDia.set(`${a.cnj}|${local(a.inicio).dia}`, a);
   const pares: { reserva: Audiencia; tribunal: Audiencia }[] = [];
   for (const a of audiencias) {
     if (a.origem !== "vios" || a.situacao !== "designada") continue;

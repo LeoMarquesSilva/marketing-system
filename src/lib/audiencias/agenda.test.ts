@@ -50,6 +50,7 @@ function aud(p: Partial<Audiencia>): Audiencia {
     correspondente: null,
     observacao: null,
     exCliente: false,
+    naoComparecer: false,
     lidaEm: "2026-11-18T12:00:00.000Z",
     ...p,
   };
@@ -146,5 +147,19 @@ describe("Ex-Cliente", () => {
     const a = aud({ exCliente: false });
     expect(entraNaDistribuicao(a)).toBe(true);
     expect(geraAvisos(a)).toBe(true);
+  });
+});
+
+describe("Não compareceremos (BP)", () => {
+  it("fica fora da distribuição e dos avisos, e não prende a agenda de ninguém", () => {
+    const nao = aud({ naoComparecer: true, titularId: "carla", inicio: "2026-11-19T13:00:00.000Z" });
+    expect(entraNaDistribuicao(nao)).toBe(false);
+    expect(geraAvisos(nao)).toBe(false);
+    const outra = aud({ titularId: "carla", inicio: "2026-11-19T13:00:00.000Z" });
+    expect(conflitoDaPessoa("carla", outra, [outra, nao])).toBeNull();
+  });
+  it("prévia não leva o alerta de antes das 10h", () => {
+    const previa = aud({ tipo: "previa", origem: "outlook", inicio: "2026-11-19T11:00:00.000Z" });
+    expect(alertasDaAudiencia(previa, { pessoas, todas: [previa] }).map((x) => x.tipo)).not.toContain("cedo");
   });
 });

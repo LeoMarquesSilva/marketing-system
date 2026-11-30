@@ -68,24 +68,24 @@ export function cidadeDoOrgao(orgao: string | null | undefined): string | null {
 
 /**
  * Sessão de 2º grau e perícia aparecem na pauta e na distribuição, mas ainda não geram convite do Outlook nem aviso
- * no WhatsApp: a coordenação decide depois (24/11/2026). Processo Ex-Cliente também não (30/11/2026).
+ * no WhatsApp: a coordenação decide depois (24/11/2026). Processo Ex-Cliente e "Não compareceremos" também não (30/11/2026).
  */
-export function geraAvisos(aud: Pick<Audiencia, "tipo" | "exCliente">): boolean {
-  return aud.tipo !== "sessao" && aud.tipo !== "pericia" && !aud.exCliente;
+export function geraAvisos(aud: Pick<Audiencia, "tipo" | "exCliente" | "naoComparecer">): boolean {
+  return aud.tipo !== "sessao" && aud.tipo !== "pericia" && !aud.exCliente && !aud.naoComparecer;
 }
 
 /**
  * Perícia, sessão de julgamento e audiência de julgamento: o advogado não necessariamente vai. Ficam na pauta, mas não
  * entram na distribuição: não prendem a agenda de ninguém (choque, deslocamento) nem pedem decisão (sem titular,
  * cedo, link, modalidade). Pedido da equipe em 26/11/2026. Processo Ex-Cliente (pasta encerrada no VIOS, em geral por
- * substabelecimento) também fica de fora: o escritório não atua mais nele (30/11/2026).
+ * substabelecimento) também fica de fora: o escritório não atua mais nele; e a marcada "Não compareceremos (BP)" (30/11/2026).
  */
-export function entraNaDistribuicao(aud: Pick<Audiencia, "tipo" | "exCliente">): boolean {
-  return aud.tipo !== "sessao" && aud.tipo !== "pericia" && aud.tipo !== "julgamento" && !aud.exCliente;
+export function entraNaDistribuicao(aud: Pick<Audiencia, "tipo" | "exCliente" | "naoComparecer">): boolean {
+  return aud.tipo !== "sessao" && aud.tipo !== "pericia" && aud.tipo !== "julgamento" && !aud.exCliente && !aud.naoComparecer;
 }
 
 /** Prende a agenda da pessoa (entra em choque e deslocamento)? O que não entra na distribuição e compromisso sem horário não. */
-export function ocupaAgenda(aud: Pick<Audiencia, "tipo" | "exCliente" | "inicio">): boolean {
+export function ocupaAgenda(aud: Pick<Audiencia, "tipo" | "exCliente" | "naoComparecer" | "inicio">): boolean {
   return entraNaDistribuicao(aud) && local(aud.inicio).hora !== "00:00";
 }
 
@@ -277,7 +277,8 @@ export function alertasDaAudiencia(aud: Audiencia, ctx: Contexto): AlertaAudienc
   if (doVios) alertas.push(doVios);
   if (!distribui) return alertas;
   const semHorario = local(aud.inicio).hora === "00:00";
-  if (!semHorario && local(aud.inicio).minutos < HORA_CEDO * 60) alertas.push({ tipo: "cedo", grave: false, texto: `Antes das ${HORA_CEDO}h.` });
+  // A prévia é reunião com o cliente: o "antes das 10h" é das audiências.
+  if (!semHorario && aud.tipo !== "previa" && local(aud.inicio).minutos < HORA_CEDO * 60) alertas.push({ tipo: "cedo", grave: false, texto: `Antes das ${HORA_CEDO}h.` });
   if (aud.modalidadeTribunal === "video" && !aud.linkSala) alertas.push({ tipo: "sem_link", grave: false, texto: "Online e ainda sem link da sala." });
   if (aud.modalidadeTribunal === "hibrida" && !aud.modalidadeEquipe) alertas.push({ tipo: "a_completar", grave: false, texto: "Híbrida: dizer se a equipe vai presencial ou online." });
   // Sessão de 2º grau: a modalidade é a da sessão (virtual ou presencial), não da equipe.

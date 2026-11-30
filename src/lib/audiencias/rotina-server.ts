@@ -3,6 +3,7 @@ import "server-only";
 import { avisarAlertasGraves, avisarPautaDoDia, horaDeBrasilia } from "./avisos-server";
 import { conferirComVios, conferirComViosSeDevido, conferirNoDjen, ORIGEM_AUTOMATICA } from "./conferencia-server";
 import { lerRespostas, lerRespostasSeDevido, sincronizarConvites, sincronizarConvitesDe } from "./convites-server";
+import { lerPreviasDoOutlook } from "./previas-server";
 
 /**
  * A rotina da pauta, na régua do Samuel: às 7h (pauta de hoje) e às 17h (pauta do próximo dia útil) dos dias úteis,
@@ -22,6 +23,8 @@ export async function rodarRotina(agora = new Date(), opcoes: { forcarVios?: boo
   }
   await passo("vios", () => (opcoes.forcarVios ? conferirComVios(ORIGEM_AUTOMATICA, agora) : conferirComViosSeDevido(agora)));
   await passo("djen", () => conferirNoDjen(25));
+  // Prévias que o cliente (ou a equipe) marcou nas agendas do Outlook entram antes dos convites e dos avisos.
+  await passo("previas", () => lerPreviasDoOutlook(agora));
   await passo("convites", () => sincronizarConvites());
   await passo("respostas", () => lerRespostas());
   const hora = horaDeBrasilia(agora);
