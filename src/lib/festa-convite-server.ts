@@ -12,6 +12,9 @@ import {
   classifyPhone,
   computeHeadcount,
   dietarySummary,
+  headcountGroupOf,
+  headcountStatusOf,
+  seatsOf,
   isInviteToken,
   parseDietaryChoice,
   type BoardAction,
@@ -22,6 +25,7 @@ import {
   type GuestAnswer,
   type GuestInviteView,
   type Headcount,
+  type HeadcountPerson,
   type SentChannel,
 } from "@/lib/festa-convite";
 
@@ -281,33 +285,68 @@ async function loadAreas(db: SupabaseClient, rows: InviteRow[]): Promise<Map<str
 
 const CONSULTANT_AREA = "Consultores parceiros";
 
-/** Lugares da festa inteira (equipe, clientes, consultores e família) contra o contratado no evento. */
-async function loadHeadcount(db: SupabaseClient): Promise<Headcount | null> {
+/** Área, empresa ou vínculo que aparece embaixo do nome na lista de lugares. */
+function headcountDetail(row: { guest_type: string; company: string | null; notes: string | null }, department: string | null): string | null {
+  const notes = row.notes ?? "";
+  if (row.guest_type === "colaborador") {
+    if (department) return department;
+    const area = notes.match(/Cadastro do escritório · ([^\n]+)/)?.[1];
+    if (area) return area.trim();
+    return /consultor/i.test(notes) ? "Consultor" : null;
+  }
+  if (row.guest_type === "parceiro") return "Consultor parceiro";
+  if (row.guest_type === "cliente") return row.company?.trim() || null;
+  return notes.match(/Família d[oa] [^.(\n]+\([^)]+\)/)?.[0] ?? (/noiva do gustavo/i.test(notes) ? "Família do Gustavo (noiva)" : null);
+}
+
+/** Lugares da festa inteira (equipe, clientes, consultores e família) contra o contratado no evento, com a lista de pessoas. */
+async function loadHeadcount(db: SupabaseClient, directory: Awaited<ReturnType<typeof loadPeopleDirectory>>): Promise<Headcount | null> {
   const [invites, event] = await Promise.all([
-    db.from("event_invites").select("guest_type, confirmation_status, plus_one, plus_one_allowed").eq("event_id", EVENT_ID),
+    db
+      .from("event_invites")
+      .select("id, name, guest_type, company, notes, hr_employee_id, confirmation_status, plus_one, plus_one_name, plus_one_allowed")
+      .eq("event_id", EVENT_ID)
+      .order("name"),
     db.from("events").select("participants_expected").eq("id", EVENT_ID).maybeSingle(),
   ]);
   if (invites.error) {
     console.error(`[${LOG}] lugares:`, invites.error);
     return null;
   }
-  const rows = (invites.data ?? []).map((row) => ({
+  const list = invites.data ?? [];
+  const rows = list.map((row) => ({
     guestType: row.guest_type as string,
     status: row.confirmation_status as string,
     plusOne: row.plus_one as boolean | null,
     plusOneAllowed: row.plus_one_allowed === true,
   }));
-  return computeHeadcount(rows, (event.data?.participants_expected as number | null) ?? null);
+  const logos = await loadLogos(db, list.filter((row) => row.guest_type === "cliente").map((row) => row.company as string | null));
+  const byEmployee = new Map(directory.map((person) => [person.id, person]));
+  const people: HeadcountPerson[] = list.map((row, index) => {
+    const employee = row.hr_employee_id ? byEmployee.get(row.hr_employee_id as string) : undefined;
+    const logo = row.guest_type === "cliente" ? (logos.get((row.company as string | null)?.trim() ?? "") ?? null) : null;
+    const seats = seatsOf(rows[index]);
+    return {
+      id: row.id as string,
+      name: row.name as string,
+      group: headcountGroupOf(row.guest_type as string),
+      status: headcountStatusOf(row.confirmation_status as string),
+      detail: headcountDetail(row as { guest_type: string; company: string | null; notes: string | null }, employee?.department ?? null),
+      imageUrl: employee?.avatar_url ?? logo,
+      imageIsLogo: !employee?.avatar_url && Boolean(logo),
+      plusOne: row.plus_one === true,
+      plusOneName: (row.plus_one_name as string | null) ?? null,
+      seats: seats.expected,
+      confirmedSeats: seats.confirmed,
+    };
+  });
+  return computeHeadcount(rows, (event.data?.participants_expected as number | null) ?? null, people);
 }
 
 async function buildBoard(db: SupabaseClient, viewer: RsvpViewer): Promise<ConvitesBoard> {
   const manager = isManager(viewer);
-  const [rows, closesAt, directory, headcount] = await Promise.all([
-    loadInvites(db),
-    loadDeadline(db),
-    loadPeopleDirectory(db, LOG),
-    manager ? loadHeadcount(db) : Promise.resolve(null),
-  ]);
+  const [rows, closesAt, directory] = await Promise.all([loadInvites(db), loadDeadline(db), loadPeopleDirectory(db, LOG)]);
+  const headcount = manager ? await loadHeadcount(db, directory) : null;
   const visible = manager ? rows : rows.filter((row) => row.sender_user_id === viewer.profileId);
   const [areas, logos] = await Promise.all([loadAreas(db, visible), loadLogos(db, visible.map((row) => row.company))]);
 

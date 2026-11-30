@@ -244,12 +244,41 @@ export interface HeadcountGroup {
   confirmed: number;
 }
 
+export type HeadcountStatus = "confirmado" | "recusado" | "sem_resposta";
+
+/** Uma pessoa da lista da festa, para abrir o quadro de lugares (só para quem gerencia). */
+export interface HeadcountPerson {
+  id: string;
+  name: string;
+  group: HeadcountGroup["key"];
+  status: HeadcountStatus;
+  /** Área (equipe), empresa (cliente) ou vínculo (família). */
+  detail: string | null;
+  /** Foto da pessoa (equipe) ou logo da empresa (cliente). */
+  imageUrl: string | null;
+  imageIsLogo: boolean;
+  plusOne: boolean;
+  plusOneName: string | null;
+  /** Lugares previstos e confirmados desta pessoa (com o acompanhante). */
+  seats: number;
+  confirmedSeats: number;
+}
+
 /** Lugares da festa: previstos (quem não respondeu já reserva o acompanhante) e confirmados. */
 export interface Headcount {
   capacity: number | null;
   expected: number;
   confirmed: number;
   groups: HeadcountGroup[];
+  people: HeadcountPerson[];
+}
+
+export function headcountGroupOf(guestType: string): HeadcountGroup["key"] {
+  return guestType === "colaborador" || guestType === "cliente" || guestType === "parceiro" ? guestType : "outros";
+}
+
+export function headcountStatusOf(status: string): HeadcountStatus {
+  return status === "confirmado" || status === "recusado" ? status : "sem_resposta";
 }
 
 const HEADCOUNT_GROUPS: { key: HeadcountGroup["key"]; label: string }[] = [
@@ -272,11 +301,10 @@ export function seatsOf(row: HeadcountRow): { expected: number; confirmed: numbe
   return { expected: 1 + (reserves ? 1 : companion), confirmed: 0 };
 }
 
-export function computeHeadcount(rows: HeadcountRow[], capacity: number | null): Headcount {
+export function computeHeadcount(rows: HeadcountRow[], capacity: number | null, people: HeadcountPerson[] = []): Headcount {
   const groups: HeadcountGroup[] = HEADCOUNT_GROUPS.map((group) => ({ ...group, expected: 0, confirmed: 0 }));
   for (const row of rows) {
-    const key = row.guestType === "colaborador" || row.guestType === "cliente" || row.guestType === "parceiro" ? row.guestType : "outros";
-    const group = groups.find((item) => item.key === key) as HeadcountGroup;
+    const group = groups.find((item) => item.key === headcountGroupOf(row.guestType)) as HeadcountGroup;
     const seats = seatsOf(row);
     group.expected += seats.expected;
     group.confirmed += seats.confirmed;
@@ -286,6 +314,7 @@ export function computeHeadcount(rows: HeadcountRow[], capacity: number | null):
     expected: groups.reduce((sum, group) => sum + group.expected, 0),
     confirmed: groups.reduce((sum, group) => sum + group.confirmed, 0),
     groups: groups.filter((group) => group.expected > 0 || group.confirmed > 0),
+    people,
   };
 }
 

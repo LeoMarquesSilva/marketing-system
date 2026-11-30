@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DatePickerField } from "@/components/ui/date-picker-field";
 import { Input } from "@/components/ui/input";
 import { PersonFace } from "@/components/pesquisas/shared";
@@ -34,8 +35,12 @@ import {
   type BoardInvite,
   type BoardPerson,
   type ConvitesBoard,
+  type Headcount,
+  type HeadcountGroup,
+  type HeadcountPerson,
 } from "@/lib/festa-convite";
-import { ClientFace, ConsultantBadge, StageBadge, copyText, formatDay, messageFor } from "./convites-festa-client";
+import { getInitials } from "@/lib/ferias/filters";
+import { ClientFace, ConsultantBadge, GROUP_ICON, StageBadge, copyText, formatDay, messageFor } from "./convites-festa-client";
 
 const DIALOG = "flex max-h-[90dvh] flex-col gap-0 p-0";
 const HEADER = "border-b border-[#e6eef0] px-5 py-4 pr-12";
@@ -376,6 +381,186 @@ export function SenderDialog({
           )}
           <Button variant="outline" size="sm" onClick={onClose}>
             Cancelar
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+export type HeadcountFilter = "previstos" | "confirmados" | "aguardando" | "recusados";
+export interface HeadcountView {
+  status: HeadcountFilter;
+  group: HeadcountGroup["key"] | null;
+}
+
+const STATUS_FILTERS: { key: HeadcountFilter; label: string }[] = [
+  { key: "previstos", label: "Previstos" },
+  { key: "confirmados", label: "Confirmados" },
+  { key: "aguardando", label: "Aguardando resposta" },
+  { key: "recusados", label: "Não vão" },
+];
+
+function matchesStatus(person: HeadcountPerson, filter: HeadcountFilter): boolean {
+  if (filter === "previstos") return person.status !== "recusado";
+  if (filter === "confirmados") return person.status === "confirmado";
+  if (filter === "aguardando") return person.status === "sem_resposta";
+  return person.status === "recusado";
+}
+
+/** Lugares de quem está no recorte: confirmados contam o que já confirmou; o resto, o previsto. */
+function seatsIn(people: HeadcountPerson[], filter: HeadcountFilter): number {
+  return people.reduce((sum, person) => sum + (filter === "confirmados" ? person.confirmedSeats : person.seats), 0);
+}
+
+const PERSON_STATUS: Record<HeadcountPerson["status"], { label: string; className: string }> = {
+  confirmado: { label: "Confirmado", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+  sem_resposta: { label: "Aguardando", className: "bg-slate-50 text-slate-700 ring-slate-200" },
+  recusado: { label: "Não vai", className: "bg-rose-50 text-rose-800 ring-rose-200" },
+};
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-[#47cdd0]/40",
+        active ? "border-[#347796] bg-[#347796] text-white" : "border-[#dce9eb] bg-white text-foreground hover:border-[#47cdd0]/70"
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+function HeadcountFace({ person }: { person: HeadcountPerson }) {
+  if (person.imageUrl && person.imageIsLogo) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={person.imageUrl} alt="" className="size-10 shrink-0 rounded-md border border-[#dce9eb] bg-white object-contain" />;
+  }
+  if (person.imageUrl) return <PersonFace person={{ short_name: person.name, avatar_url: person.imageUrl }} />;
+  return (
+    <Avatar className="size-8 shrink-0 ring-1 ring-black/5">
+      <AvatarFallback className="bg-[#f3f6f7] text-xs font-semibold text-[#315f73]">{getInitials(person.name)}</AvatarFallback>
+    </Avatar>
+  );
+}
+
+/** Quem está em cada número do quadro de lugares: filtro por situação, grupo e busca. */
+export function HeadcountDialog({ headcount, initial, onClose }: { headcount: Headcount; initial: HeadcountView; onClose: () => void }) {
+  const [status, setStatus] = useState<HeadcountFilter>(initial.status);
+  const [group, setGroup] = useState<HeadcountGroup["key"] | null>(initial.group);
+  const [search, setSearch] = useState("");
+
+  const byStatus = useMemo(() => headcount.people.filter((person) => matchesStatus(person, status)), [headcount.people, status]);
+  const shown = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return byStatus.filter(
+      (person) =>
+        (!group || person.group === group) &&
+        (!term || person.name.toLowerCase().includes(term) || (person.detail ?? "").toLowerCase().includes(term) || (person.plusOneName ?? "").toLowerCase().includes(term))
+    );
+  }, [byStatus, group, search]);
+  const sections = headcount.groups
+    .map((item) => ({ ...item, people: shown.filter((person) => person.group === item.key) }))
+    .filter((item) => item.people.length > 0);
+  const statusLabel = STATUS_FILTERS.find((item) => item.key === status)?.label ?? "";
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className={cn(DIALOG, "sm:max-w-2xl")}>
+        <div className={HEADER}>
+          <DialogTitle className="text-base">Lugares da festa · {statusLabel}</DialogTitle>
+          <DialogDescription className="text-sm">
+            {shown.length} {shown.length === 1 ? "pessoa" : "pessoas"} · {seatsIn(shown, status)} {seatsIn(shown, status) === 1 ? "lugar" : "lugares"}
+            {status === "previstos" || status === "aguardando" ? " (quem não respondeu entra com o acompanhante reservado)" : ""}
+          </DialogDescription>
+        </div>
+        <div className="space-y-2.5 border-b border-[#e6eef0] px-5 py-3">
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Situação">
+            {STATUS_FILTERS.map((item) => (
+              <Chip key={item.key} active={status === item.key} onClick={() => setStatus(item.key)}>
+                {item.label}
+                <span className={cn("tabular-nums", status === item.key ? "text-white/80" : "text-muted-foreground")}>
+                  {headcount.people.filter((person) => matchesStatus(person, item.key)).length}
+                </span>
+              </Chip>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Grupo">
+            <Chip active={group === null} onClick={() => setGroup(null)}>
+              Todos
+            </Chip>
+            {headcount.groups.map((item) => {
+              const Icon = GROUP_ICON[item.key];
+              return (
+                <Chip key={item.key} active={group === item.key} onClick={() => setGroup(item.key)}>
+                  <Icon className="size-3.5" aria-hidden />
+                  {item.label}
+                  <span className={cn("tabular-nums", group === item.key ? "text-white/80" : "text-muted-foreground")}>
+                    {byStatus.filter((person) => person.group === item.key).length}
+                  </span>
+                </Chip>
+              );
+            })}
+          </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Input aria-label="Buscar pessoa" placeholder="Buscar pelo nome, área, empresa ou acompanhante" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 pl-9" />
+          </div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {sections.length === 0 && <p className="px-5 py-10 text-center text-sm text-muted-foreground">Ninguém neste recorte.</p>}
+          {sections.map((section) => {
+            const Icon = GROUP_ICON[section.key];
+            return (
+              <section key={section.key} aria-label={section.label}>
+                <h3 className="sticky top-0 z-10 flex items-center gap-2 border-b border-[#e6eef0] bg-[#f7fbfc] px-5 py-2 text-xs font-semibold uppercase text-muted-foreground">
+                  <Icon className="size-3.5" aria-hidden />
+                  {section.label}
+                  <span className="ml-auto font-normal normal-case tabular-nums">
+                    {section.people.length} {section.people.length === 1 ? "pessoa" : "pessoas"} · {seatsIn(section.people, status)} lugares
+                  </span>
+                </h3>
+                <ul className="divide-y divide-[#e6eef0]">
+                  {section.people.map((person) => {
+                    const badge = PERSON_STATUS[person.status];
+                    const seats = status === "confirmados" ? person.confirmedSeats : person.seats;
+                    const companion =
+                      person.plusOne && person.plusOneName
+                        ? `com ${person.plusOneName}`
+                        : person.status === "sem_resposta" && person.seats > 1
+                          ? "acompanhante reservado"
+                          : null;
+                    return (
+                      <li key={person.id} className="flex items-center gap-3 px-5 py-2.5">
+                        <HeadcountFace person={person} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="text-sm font-medium text-foreground">{person.name}</span>
+                            <span className={cn("inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", badge.className)}>{badge.label}</span>
+                          </span>
+                          {person.detail && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{person.detail}</span>}
+                        </span>
+                        <span className="shrink-0 text-right">
+                          <span className="block text-sm font-semibold tabular-nums text-foreground">
+                            {seats} {seats === 1 ? "lugar" : "lugares"}
+                          </span>
+                          {companion && <span className="block max-w-44 truncate text-xs text-muted-foreground">{companion}</span>}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+        <div className={FOOTER}>
+          <Button variant="outline" size="sm" onClick={onClose}>
+            Fechar
           </Button>
         </div>
       </DialogContent>

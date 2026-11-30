@@ -51,7 +51,7 @@ import {
   type HeadcountGroup,
   type InviteStage,
 } from "@/lib/festa-convite";
-import { DeadlineDialog, InviteDialog, SenderDialog } from "./convites-dialogs";
+import { DeadlineDialog, HeadcountDialog, InviteDialog, SenderDialog, type HeadcountView } from "./convites-dialogs";
 
 const API = "/api/festa-10-anos/convites";
 
@@ -105,7 +105,7 @@ export function ConsultantBadge() {
   );
 }
 
-const GROUP_ICON: Record<HeadcountGroup["key"], LucideIcon> = {
+export const GROUP_ICON: Record<HeadcountGroup["key"], LucideIcon> = {
   colaborador: Briefcase,
   cliente: Building2,
   parceiro: Handshake,
@@ -115,6 +115,8 @@ const GROUP_ICON: Record<HeadcountGroup["key"], LucideIcon> = {
 /** Lugares da festa inteira (só para quem gerencia): previstos contra o contratado e quantos já confirmaram. */
 function HeadcountCard({ headcount }: { headcount: Headcount }) {
   const { capacity, expected, confirmed, groups } = headcount;
+  const [view, setView] = useState<HeadcountView | null>(null);
+  const tile = "rounded-md text-left outline-none transition-colors hover:bg-[#47cdd0]/8 focus-visible:ring-[3px] focus-visible:ring-[#47cdd0]/40";
   const over = capacity ? expected - capacity : 0;
   const scale = Math.max(expected, capacity ?? 0, 1);
   const width = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
@@ -132,7 +134,7 @@ function HeadcountCard({ headcount }: { headcount: Headcount }) {
         </div>
       </div>
       <div className="grid gap-x-8 gap-y-4 border-t border-[#e6eef0] px-4 py-4 sm:grid-cols-[auto_auto_minmax(0,1fr)] sm:items-center sm:px-5">
-        <div>
+        <button type="button" className={cn(tile, "-m-2 p-2")} onClick={() => setView({ status: "previstos", group: null })} title="Ver quem está previsto">
           <p className="text-xs font-semibold uppercase text-muted-foreground">Previstos</p>
           <p className="mt-1 text-3xl font-semibold leading-none tabular-nums text-foreground">
             {expected}
@@ -143,12 +145,12 @@ function HeadcountCard({ headcount }: { headcount: Headcount }) {
               {over > 0 ? `${over} acima do contratado` : over === 0 ? "Exatamente o contratado" : `${-over} lugares livres`}
             </p>
           ) : null}
-        </div>
-        <div>
+        </button>
+        <button type="button" className={cn(tile, "-m-2 p-2")} onClick={() => setView({ status: "confirmados", group: null })} title="Ver quem confirmou">
           <p className="text-xs font-semibold uppercase text-muted-foreground">Confirmados</p>
           <p className="mt-1 text-3xl font-semibold leading-none tabular-nums text-emerald-700">{confirmed}</p>
           <p className="mt-1.5 text-xs text-muted-foreground">{expected ? `${Math.round((confirmed / expected) * 100)}% dos previstos` : ""}</p>
-        </div>
+        </button>
         <div className="min-w-0">
           <div
             className="relative h-3 rounded-full bg-slate-100"
@@ -181,20 +183,28 @@ function HeadcountCard({ headcount }: { headcount: Headcount }) {
         {groups.map((group) => {
           const Icon = GROUP_ICON[group.key];
           return (
-            <li key={group.key} className="flex items-center gap-3 bg-white px-4 py-3">
-              <span className="grid size-9 shrink-0 place-items-center rounded-md bg-[#f3f6f7] text-[#3e84a8]" aria-hidden>
-                <Icon className="size-4" />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-xs text-muted-foreground">{group.label}</span>
-                <span className="block text-sm font-semibold tabular-nums text-foreground">
-                  {group.confirmed} <span className="font-normal text-muted-foreground">confirmados de {group.expected}</span>
+            <li key={group.key} className="bg-white">
+              <button
+                type="button"
+                onClick={() => setView({ status: "previstos", group: group.key })}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-[#47cdd0]/8 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-[#47cdd0]/40"
+                title={`Ver ${group.label.toLowerCase()}`}
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-md bg-[#f3f6f7] text-[#3e84a8]" aria-hidden>
+                  <Icon className="size-4" />
                 </span>
-              </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-xs text-muted-foreground">{group.label}</span>
+                  <span className="block text-sm font-semibold tabular-nums text-foreground">
+                    {group.confirmed} <span className="font-normal text-muted-foreground">confirmados de {group.expected}</span>
+                  </span>
+                </span>
+              </button>
             </li>
           );
         })}
       </ul>
+      {view && <HeadcountDialog headcount={headcount} initial={view} onClose={() => setView(null)} />}
     </Card>
   );
 }
