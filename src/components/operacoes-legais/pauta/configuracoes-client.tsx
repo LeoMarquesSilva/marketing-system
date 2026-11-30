@@ -101,7 +101,7 @@ function Configuracoes() {
       {aviso ? <Aviso tom={aviso.tom}>{aviso.texto}</Aviso> : null}
 
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Painel>
+        <Painel data-tour="pt-config-equipe">
           <PainelTopo
             titulo={
               <span className="flex items-center gap-2">
@@ -151,7 +151,7 @@ function Configuracoes() {
         </Painel>
 
         <div className="space-y-4">
-          <Painel>
+          <Painel data-tour="pt-config-leituras">
             <PainelTopo titulo="Leituras" descricao="O robô lê a Minha Pauta do PJe; depois de cada leitura a pauta é conferida com o VIOS. A rotina confere o DJEN e manda os avisos." />
             <Secao>
               {leituras.length ? (
@@ -376,7 +376,7 @@ function ConfigAvisos({
   const mudou = JSON.stringify(rascunho) !== JSON.stringify(config);
   const ambiente = (modo: string | undefined) => (modo === "real" ? "envio real" : modo === "off" ? "desligado" : "modo teste (registra sem enviar)");
   return (
-    <Painel>
+    <Painel data-tour="pt-config-avisos">
       <PainelTopo titulo="Avisos e convites" descricao="O envio de verdade precisa desta chave ligada e do modo real no ambiente.">
         {admin ? (
           <Button size="sm" onClick={() => aoSalvar(rascunho)} disabled={!mudou || salvando}>

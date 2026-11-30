@@ -37,6 +37,7 @@ import { Aviso, BarraAba, Busca, Carregando, Painel, Selo, Vazio } from "../vist
 import { AcessoPauta, Avatar, CnjNoTribunal, cidadeParaExibir, Dupla, LinkDoVios, LogoCliente, ResumoDoFiltro, SeloOrigem, SeloTipo, TrocaDialog, cliente, diaPorExtenso, hora, mensagemDeErro, pautaApi, quando, type DadosDaPauta } from "./comum";
 import { CartaoDoDia, type ComAlertas } from "./cartao-do-dia";
 import { DetalheAudiencia, type NavegacaoNaLista } from "./detalhe-audiencia";
+import { ExportarPautaDialog } from "./exportar-pauta";
 
 const COLUNAS = "lg:grid lg:grid-cols-[4.25rem_minmax(0,1.75fr)_minmax(0,1.25fr)_minmax(0,1.2fr)_8.5rem_minmax(0,1.05fr)] lg:items-center lg:gap-4";
 const PERIODOS = [
@@ -107,6 +108,7 @@ function Pauta() {
   const [aberta, setAberta] = useState<Audiencia | null>(null);
   const [troca, setTroca] = useState<{ aud: Audiencia; papel: Papel } | null>(null);
   const [linkCopiado, setLinkCopiado] = useState(false);
+  const [exportando, setExportando] = useState(false);
   const dias = Number(periodo);
 
   // Regrava o link com os filtros (sem criar uma entrada nova no histórico do navegador).
@@ -247,14 +249,6 @@ function Pauta() {
     setAberta((a) => (a?.id === aud.id ? aud : a));
   }
 
-  /** Excel para mandar ao cliente: as audiências da tela (com os filtros), uma faixa por dia, sem o que é interno. */
-  async function exportar() {
-    const { baixarPlanilhaDaPauta } = await import("@/lib/audiencias/planilha-pauta");
-    baixarPlanilhaDaPauta(
-      [...porDia].flatMap(([, itens]) => itens.map(({ aud }) => aud)),
-      pessoas
-    );
-  }
 
   function copiarLink() {
     void navigator.clipboard?.writeText(window.location.href).then(() => {
@@ -285,7 +279,7 @@ function Pauta() {
     <div className="space-y-4">
       <BarraAba
         resumo={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2" data-tour="pt-pauta-periodo">
             <div className="flex items-center gap-2" title="Escolha um dia passado para ver pautas antigas">
               <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground">A partir de</span>
               <DatePickerField value={inicio} onChange={(v) => v && setInicio(v)} className="w-[10.5rem]" endYear={Number(hoje.slice(0, 4)) + 1} />
@@ -315,17 +309,19 @@ function Pauta() {
           </div>
         }
       >
+        <div className="flex flex-wrap items-center gap-2" data-tour="pt-pauta-acoes">
         <Button variant="outline" onClick={copiarLink} title="Copia o link desta pauta com os filtros, para mandar a alguém">
           {linkCopiado ? <Check /> : <Link2 />}
           {linkCopiado ? "Link copiado" : "Copiar link"}
         </Button>
-        <Button variant="outline" onClick={() => void exportar()} disabled={!porDia.length} title="Planilha da pauta, com os filtros aplicados">
+        <Button variant="outline" onClick={() => setExportando(true)} disabled={!dados} title="Planilha da pauta para mandar ao cliente: escolha o período, o cliente e os tipos">
           <Download />
           Exportar Excel
         </Button>
+        </div>
       </BarraAba>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.05fr)]">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.05fr)]" data-tour="pt-pauta-dias">
         <CartaoDoDia dia={diasDoTopo[0]!.dia} itens={diasDoTopo[0]!.itens} hoje={hoje} pessoas={pessoas} destaque carregando={!dados} aoClicar={() => irParaODia(diasDoTopo[0]!.dia)} />
         <CartaoDoDia dia={diasDoTopo[1]!.dia} itens={diasDoTopo[1]!.itens} hoje={hoje} pessoas={pessoas} carregando={!dados} aoClicar={() => irParaODia(diasDoTopo[1]!.dia)} />
         <PainelDoPeriodo
@@ -342,7 +338,7 @@ function Pauta() {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2" data-tour="pt-pauta-filtros">
         <Busca placeholder="Buscar cliente, processo, pessoa ou CI" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => (e.key === "Escape" ? setBusca("") : null)} className="sm:w-72" aria-label="Buscar audiência" />
         <Seletor
           rotulo="Pessoa"
@@ -396,7 +392,7 @@ function Pauta() {
       ) : null}
 
       {porDia.length ? (
-        <Painel>
+        <Painel data-tour="pt-pauta-lista">
           <div className={cn("hidden border-b border-[#e6eef0] bg-white px-4 py-2 text-xs font-medium text-muted-foreground", COLUNAS)}>
             <span>Hora</span>
             <span>Audiência</span>
@@ -444,6 +440,13 @@ function Pauta() {
         aoNavegar={abrirPorId}
       />
       {dados ? <TrocaDialog aud={troca?.aud ?? null} papel={troca?.papel ?? "titular"} dados={dados} aberto={Boolean(troca)} aoFechar={() => setTroca(null)} aoTrocar={atualizar} /> : null}
+      {exportando ? (
+        <ExportarPautaDialog
+          aoFechar={() => setExportando(false)}
+          inicial={{ de: inicio, ate: somarDias(inicio, dias), pessoa, tipo }}
+          carregados={dados ? { de: inicio, ate: somarDias(inicio, dias), dados } : null}
+        />
+      ) : null}
     </div>
   );
 }

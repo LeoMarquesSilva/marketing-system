@@ -42,9 +42,37 @@ function chaveDoCliente(cliente: string | null | undefined): string | null {
   return palavra ?? null;
 }
 
+/** Ligam as partes do nome e ficam em minúscula ("Maria de Souza e Silva"), menos no começo. */
+const LIGACOES = new Set(["da", "das", "de", "do", "dos", "e", "di", "du", "del", "della"]);
+/** Siglas de empresa que continuam em maiúscula ("Banco Exemplo S/A"). */
+const SIGLAS = new Set(["S/A", "S.A.", "S.A", "SA", "S/S", "ME", "EPP", "EIRELI", "SPE", "SCP"]);
+const ROMANOS = /^(II|III|IV|VI|VII|VIII|IX|XI|XII)$/;
+
+function palavraDoNome(palavra: string, primeira: boolean): string {
+  const maiuscula = palavra.toLocaleUpperCase("pt-BR");
+  if (SIGLAS.has(maiuscula) || ROMANOS.test(maiuscula)) return maiuscula;
+  const minuscula = palavra.toLocaleLowerCase("pt-BR");
+  if (!primeira && LIGACOES.has(minuscula)) return minuscula;
+  // Cada pedaço depois de hífen, apóstrofo ou ponto também começa maiúsculo ("Ana-Clara", "D'Ávila", "J.").
+  return minuscula.replace(/(^|[-'’.])(\p{L})/gu, (_, antes: string, letra: string) => antes + letra.toLocaleUpperCase("pt-BR"));
+}
+
 /**
- * Os nomes do polo em que o cliente não está. Sem achar o cliente em nenhum polo, vale o ativo (na trabalhista o
- * escritório defende a reclamada). Nomes repetidos saem uma vez só.
+ * Nome com as iniciais maiúsculas (pedido de 30/11/2026: no VIOS umas partes vêm em MAIÚSCULAS e outras não):
+ * "LEONARDO PEREIRA DOS SANTOS" → "Leonardo Pereira dos Santos"; "BANCO EXEMPLO S/A" → "Banco Exemplo S/A".
+ */
+export function nomeProprio(nome: string): string {
+  return nome
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((palavra, i) => palavraDoNome(palavra, i === 0))
+    .join(" ");
+}
+
+/**
+ * Os nomes do polo em que o cliente não está, com as iniciais maiúsculas (`nomeProprio`). Sem achar o cliente em
+ * nenhum polo, vale o ativo (na trabalhista o escritório defende a reclamada). Nomes repetidos saem uma vez só.
  */
 export function parteContraria(
   ativas: string | readonly string[] | null | undefined,
@@ -56,6 +84,6 @@ export function parteContraria(
   const chave = chaveDoCliente(cliente);
   const ehDoCliente = (parte: ParteDoVios) => Boolean(chave) && normal(parte.nome).split(/[^a-z0-9]+/).includes(chave!);
   const contrarias = passivo.some(ehDoCliente) ? ativo : ativo.some(ehDoCliente) ? passivo : ativo;
-  const nomes = [...new Set(contrarias.map((parte) => parte.nome))];
+  const nomes = [...new Set(contrarias.map((parte) => nomeProprio(parte.nome)))];
   return nomes.length ? nomes.join(", ").slice(0, 300) : null;
 }

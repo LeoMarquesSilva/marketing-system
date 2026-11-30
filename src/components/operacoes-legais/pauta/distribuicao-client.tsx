@@ -233,7 +233,7 @@ function Distribuicao() {
       </BarraAba>
       {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)]" data-tour="pt-dist-dias">
         <CartaoDaReuniao hoje={dados?.hoje ?? null} dias={dias} pendentes={pendentes} emOrdem={designadasEmOrdem} total={totalDesignadas} />
         {dias.map((d) => (
           <CartaoDoDia
@@ -249,10 +249,14 @@ function Distribuicao() {
         ))}
       </div>
 
-      {chips.length ? <ChipsDeFiltro valor={filtro} chips={chips} total={comPessoaEBusca.length} onChange={setFiltro} /> : null}
+      {chips.length ? (
+        <div data-tour="pt-dist-filtros">
+          <ChipsDeFiltro valor={filtro} chips={chips} total={comPessoaEBusca.length} onChange={setFiltro} />
+        </div>
+      ) : null}
       <ResumoDoFiltro mostrando={decisoes.length + emOrdem.length} de={todas.length} unidade="audiências dos dois dias" filtros={filtrosAtivos} aoLimpar={limparFiltros} />
 
-      <Painel>
+      <Painel data-tour="pt-dist-decisoes">
         <PainelTopo
           titulo={
             <span className={cn("flex items-center gap-2", decisoes.length ? "text-red-700" : "text-emerald-700")}>
@@ -285,7 +289,7 @@ function Distribuicao() {
       </Painel>
 
       {dia ? (
-        <Painel id="quadro-da-equipe" style={{ scrollMarginTop: 80 }}>
+        <Painel id="quadro-da-equipe" style={{ scrollMarginTop: 80 }} data-tour="pt-dist-quadro">
           <PainelTopo
             titulo={
               <span className="flex items-center gap-2">

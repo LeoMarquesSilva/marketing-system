@@ -10,6 +10,10 @@ export const TITULO_GUIA: Record<ModuloGuia, string> = {
   conferencia: "Conferência",
   check: "Check",
   configuracoes: "Configurações",
+  pauta: "Pauta",
+  "pauta-distribuicao": "Distribuição das Pautas",
+  "pauta-check": "Check Conferências",
+  "pauta-configuracoes": "Configurações da Pauta",
 };
 
 /**
@@ -503,6 +507,147 @@ export const PASSOS_GUIA: Record<ModuloGuia, PassoGuia[]> = {
       titulo: "Tudo registrado",
       texto:
         "Cada mudança mostra um aviso de salvo e passa a valer em até 1 minuto. Para ver o que mudou e quem mudou, abra \"Histórico\".",
+    },
+  ],
+  pauta: [
+    {
+      id: "periodo",
+      alvo: "pt-pauta-periodo",
+      titulo: "O período da pauta",
+      texto:
+        "\"A partir de\" escolhe o primeiro dia (um dia passado mostra pautas antigas) e o período mostra 7, 15 ou 30 dias. \"Atualizado em\" é a hora da última leitura do tribunal e do VIOS; Atualizar relê a pauta.",
+    },
+    {
+      id: "acoes",
+      alvo: "pt-pauta-acoes",
+      titulo: "Link e Excel",
+      texto:
+        "Copiar link guarda os filtros da tela, para mandar a pauta filtrada a alguém. Exportar Excel abre a escolha de período, cliente, tipos e pessoa e baixa a planilha pronta para mandar ao cliente, sem as observações internas.",
+    },
+    {
+      id: "dias",
+      alvo: "pt-pauta-dias",
+      titulo: "Hoje, o próximo dia e o período",
+      texto:
+        "Os dois cartões resumem o primeiro dia e o próximo com audiência, com quem vai; clique para ir ao dia na lista. Ao lado, o período: o que mudou no tribunal, o que foi cancelado no PJe, as online sem link e as que começam antes das 10h. Clicar num deles filtra a lista.",
+    },
+    {
+      id: "filtros",
+      alvo: "pt-pauta-filtros",
+      titulo: "Busca e filtros",
+      texto:
+        "Busque por cliente, processo, parte contrária, pessoa ou CI e filtre por pessoa, tribunal e tipo. O resumo logo abaixo diz quantas aparecem, e \"Limpar filtros\" volta tudo.",
+    },
+    {
+      id: "lista",
+      alvo: "pt-pauta-lista",
+      titulo: "A pauta, dia a dia",
+      texto:
+        "Cada linha traz a hora, o cliente e o tipo, o número do processo (a lupa abre o processo no tribunal), a tarefa no VIOS, onde é, quem vai (titular e backup), a sala online e a situação. A prévia marcada pelo cliente fica em amarelo-claro. Clique na linha para abrir a audiência.",
+    },
+    {
+      id: "resumo",
+      alvo: null,
+      titulo: "Na audiência aberta",
+      texto:
+        "Dá para trocar titular ou backup (a pessoa recebe o convite do Outlook), desligar \"O escritório vai a esta audiência\" quando o escritório não vai (sai dos avisos e o convite é cancelado), editar correspondente, link e observação e passar para a próxima pelas setas. O que precisa de decisão aparece na Distribuição das Pautas.",
+    },
+  ],
+  "pauta-distribuicao": [
+    {
+      id: "reuniao",
+      alvo: "pt-dist-dias",
+      titulo: "A reunião do dia",
+      texto:
+        "O primeiro cartão é a reunião: quantas audiências de hoje e dos próximos dois dias úteis estão em ordem e quantas ainda pedem decisão. Os outros mostram cada dia, com quem vai; clique para ir ao quadro da equipe daquele dia.",
+    },
+    {
+      id: "filtros",
+      alvo: "pt-dist-filtros",
+      titulo: "Motivos e filtros",
+      texto:
+        "Os chips separam o que precisa de decisão: sem titular, conflito ou deslocamento, conferir no VIOS (mudou ou cancelou no tribunal) e antes das 10h; clique para filtrar. A busca e a pessoa ficam no topo da tela.",
+    },
+    {
+      id: "decisoes",
+      alvo: "pt-dist-decisoes",
+      titulo: "Precisa de decisão",
+      texto:
+        "Cada linha diz o problema e traz a ação que resolve: definir ou trocar titular e backup, conferir no VIOS o que mudou. Resolvida, a linha sai daqui e vai para \"Em ordem\".",
+    },
+    {
+      id: "quadro",
+      alvo: "pt-dist-quadro",
+      titulo: "Quadro da equipe",
+      texto:
+        "Quem está em qual audiência, hora a hora: bloco cheio é titular, tracejado é backup e vermelho é conflito. Clique no bloco para abrir a audiência ou no nome para filtrar a pessoa; acima, escolha o dia.",
+    },
+    {
+      id: "resumo",
+      alvo: null,
+      titulo: "Em ordem",
+      texto:
+        "Embaixo ficam as audiências com titular e nada a decidir, dia a dia; dá para trocar titular ou backup direto de lá. Cada troca avisa a pessoa pelo convite do Outlook e fica no histórico da audiência.",
+    },
+  ],
+  "pauta-check": [
+    {
+      id: "filas",
+      alvo: "pt-check-filas",
+      titulo: "A conferir, Conferidas e Todas",
+      texto:
+        "\"A conferir\" é o que o tribunal mostra diferente do VIOS (mudança, cancelamento, tarefa que falta ou com outra data). \"Conferidas\" é o que já foi acertado, por alguém ou pela rotina; \"Todas\" mostra os próximos dias inteiros.",
+    },
+    {
+      id: "motivos",
+      alvo: "pt-check-motivos",
+      titulo: "Por motivo",
+      texto:
+        "Os chips filtram a fila pelo motivo. \"Falta no VIOS\" vem primeiro: sem a tarefa, a audiência não aparece na agenda de ninguém no VIOS. \"Só no VIOS\" mostra as tarefas abertas no VIOS sem audiência no tribunal.",
+    },
+    {
+      id: "lista",
+      alvo: "pt-check-lista",
+      titulo: "Tribunal e VIOS lado a lado",
+      texto:
+        "Cada linha mostra a audiência como está no tribunal e como está no VIOS, com a situação. Acerte no VIOS (pelo link da tarefa ou do processo) e marque como conferida; dá para marcar várias de uma vez e desfazer logo depois.",
+    },
+    {
+      id: "resumo",
+      alvo: null,
+      titulo: "Conferência automática",
+      texto:
+        "Depois de cada leitura do robô, a pauta é conferida com o VIOS sozinha: o que passou a bater sai de \"A conferir\". O que sobra aqui é o que precisa de alguém.",
+    },
+  ],
+  "pauta-configuracoes": [
+    {
+      id: "equipe",
+      alvo: "pt-config-equipe",
+      titulo: "Equipe da pauta",
+      texto:
+        "Quem faz audiência, com o nome como o VIOS escreve, o e-mail do convite do Outlook e o WhatsApp da marcação no grupo. \"Coordenação\" recebe os alertas no grupo; com \"Ativa\" desligada, a pessoa sai das escolhas de titular e backup.",
+    },
+    {
+      id: "leituras",
+      alvo: "pt-config-leituras",
+      titulo: "Leituras",
+      texto:
+        "As últimas leituras do robô em cada tribunal, do DJEN e do VIOS, com a hora e o resultado. Uma leitura com erro aparece aqui e no Check Conferências.",
+    },
+    {
+      id: "avisos",
+      alvo: "pt-config-avisos",
+      titulo: "Avisos e convites",
+      texto:
+        "As chaves do WhatsApp no grupo da área e dos convites do Outlook, a caixa que organiza os convites e a duração padrão de cada tipo de audiência (usada para achar conflito de horário). Só administradores mudam.",
+    },
+    {
+      id: "resumo",
+      alvo: null,
+      titulo: "Tudo em um lugar",
+      texto:
+        "As mudanças valem na hora. Os avisos do WhatsApp e os convites do Outlook só saem com a chave ligada; a rotina das 7h e das 17h manda a pauta do dia e confere o DJEN.",
     },
   ],
 };

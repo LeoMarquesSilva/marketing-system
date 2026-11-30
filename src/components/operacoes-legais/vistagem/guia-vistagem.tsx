@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { authFetch } from "@/lib/auth-fetch";
 import { cn } from "@/lib/utils";
-import { guiasVistos, moduloDaRota, type ModuloGuia, type PassoGuia } from "@/lib/vistagem/guia";
+import { guiasVistos, moduloDaRota, rotaDoGuia, type ModuloGuia, type PassoGuia } from "@/lib/vistagem/guia";
 import { PASSOS_GUIA, TITULO_GUIA } from "@/lib/vistagem/guia-passos";
 
 /** Acima da sidebar e do cabeçalho; o guia sai do stacking context do conteúdo pelo portal. */
@@ -35,16 +35,16 @@ const SEM_ACESSO = Symbol("sem-acesso");
  * Guias vistos segundo o banco, lidos uma vez por usuário e carga da página: cada leitura é uma função na Vercel, e a
  * troca de aba pedia de novo. Só a resposta boa fica guardada; falha ou sem acesso pergunta outra vez na próxima aba.
  */
-let vistosDoBanco: { usuario: string; resposta: Promise<unknown> } | null = null;
+let vistosDoBanco: { usuario: string; rota: string; resposta: Promise<unknown> } | null = null;
 
-function lerVistosDoBanco(usuario: string): Promise<unknown> {
-  if (vistosDoBanco?.usuario === usuario) return vistosDoBanco.resposta;
+function lerVistosDoBanco(usuario: string, rota: string): Promise<unknown> {
+  if (vistosDoBanco?.usuario === usuario && vistosDoBanco.rota === rota) return vistosDoBanco.resposta;
   const esquecer = () => {
-    if (vistosDoBanco?.usuario === usuario) vistosDoBanco = null;
+    if (vistosDoBanco?.usuario === usuario && vistosDoBanco.rota === rota) vistosDoBanco = null;
   };
   const resposta = (async () => {
     try {
-      const retorno = await authFetch("/api/operacoes-legais/vistagem/guia", { cache: "no-store" });
+      const retorno = await authFetch(rota, { cache: "no-store" });
       if (retorno.ok) return ((await retorno.json()) as { vistos?: unknown }).vistos ?? null;
       esquecer();
       return retorno.status === 401 || retorno.status === 403 ? SEM_ACESSO : null;
@@ -54,7 +54,7 @@ function lerVistosDoBanco(usuario: string): Promise<unknown> {
       return null;
     }
   })();
-  vistosDoBanco = { usuario, resposta };
+  vistosDoBanco = { usuario, rota, resposta };
   return resposta;
 }
 
@@ -299,7 +299,7 @@ export function GuiaDaVistagem() {
     (async () => {
       // Já visto neste navegador: nem pergunta ao banco.
       if (guiasVistos(lerLocal())[modulo]) return;
-      const doBanco = await lerVistosDoBanco(usuario);
+      const doBanco = await lerVistosDoBanco(usuario, rotaDoGuia(modulo));
       if (doBanco === SEM_ACESSO) return;
       if (cancelado || guiasVistos(doBanco, lerLocal())[modulo]) return;
       // Abre quando a tela assenta: os elementos dos passos param de aparecer (a fila carrega, a primeira publicação
@@ -336,7 +336,7 @@ export function GuiaDaVistagem() {
     setAtivo(false);
     if (!modulo) return;
     gravarLocal(modulo);
-    void authFetch("/api/operacoes-legais/vistagem/guia", {
+    void authFetch(rotaDoGuia(modulo), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ modulo }),

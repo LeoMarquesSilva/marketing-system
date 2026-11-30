@@ -298,7 +298,7 @@ function CheckConferencias() {
     <div className={cn("space-y-4", ((comMarcador && algumaMarcada) || desfazer) && "pb-20")}>
       <BarraAba
         resumo={
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-tour="pt-check-filas">
             <SegmentoFila
               valor={fila}
               onChange={escolherFila}
@@ -373,7 +373,11 @@ function CheckConferencias() {
       {vios?.erro ? <Aviso tom="erro">A última conferência com o VIOS falhou: {vios.erro}</Aviso> : null}
       {vios?.resumo?.avisos?.length ? <Aviso tom="alerta">A conferência com o VIOS usou só uma fonte: {vios.resumo.avisos.join(" · ")}</Aviso> : null}
 
-      {chips.length ? <ChipsDeFiltro valor={filtro} onChange={(v) => { setFiltro(v); setMarcadas(new Set()); }} chips={chips} total={universo.length} /> : null}
+      {chips.length ? (
+        <div data-tour="pt-check-motivos">
+          <ChipsDeFiltro valor={filtro} onChange={(v) => { setFiltro(v); setMarcadas(new Set()); }} chips={chips} total={universo.length} />
+        </div>
+      ) : null}
 
       {carregando && !dados ? <Carregando rotulo="Carregando a conferência" /> : null}
       {dados ? (
@@ -387,7 +391,7 @@ function CheckConferencias() {
       ) : null}
 
       {dados && !soDoVios ? (
-        <Painel>
+        <Painel data-tour="pt-check-lista">
           <PainelTopo titulo={`${tituloDaLista} · ${lista.length}`} descricao={descricaoDaLista} />
           {!lista.length ? (
             <Vazio icone={CircleCheck} titulo={fila === "conferir" ? "Nada a conferir" : fila === "conferidas" ? "Nada conferido ainda" : "Nenhuma audiência"}>

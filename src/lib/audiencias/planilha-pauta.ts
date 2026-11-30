@@ -2,6 +2,7 @@ import type { CellObject, CellStyle, WorkBook, WorkSheet } from "xlsx-js-style";
 import * as XLSX from "xlsx-js-style";
 import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
 import { local } from "./agenda";
+import { nomeDoCliente } from "./exportacao";
 import { ROTULO_TIPO, type Audiencia, type PessoaPauta } from "./tipos";
 
 /**
@@ -62,9 +63,7 @@ const COLUNA_PROCESSO = COLUNAS.findIndex((coluna) => coluna.rotulo === "PROCESS
 
 const MODALIDADE: Record<string, string> = { presencial: "Presencial", video: "Online", hibrida: "Híbrida" };
 
-export function nomeDoCliente(aud: Pick<Audiencia, "grupoCliente" | "cliente">): string {
-  return aud.grupoCliente?.replace(/^grupo\s+/i, "") || aud.cliente || "—";
-}
+export { nomeDoCliente };
 
 const dataCurta = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
 

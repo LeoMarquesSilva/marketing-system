@@ -30,7 +30,7 @@ export function Header() {
   // Sem abas (a funcionalidade com uma página só liberada), o número da página vai ao lado do título.
   const badgeDaPagina = !comAbas && activeHref ? badgeFor(activeHref) : null;
   const resumo = badgeDaPagina?.soNoCabecalho && badgeDaPagina.value > 0 ? badgeDaPagina : null;
-  // Abas da Vistagem: botão "Ver guia" (e o guia que abre sozinho na primeira visita a cada aba).
+  // Abas da Vistagem e da Pauta: botão "Ver guia" (e o guia que abre sozinho na primeira visita a cada aba).
   const comGuia = moduloDaRota(pathname) !== null;
 
   return (
