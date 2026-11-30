@@ -189,34 +189,13 @@ function Pauta() {
     setAberta((a) => (a?.id === aud.id ? aud : a));
   }
 
+  /** Excel para mandar ao cliente: as audiências da tela (com os filtros), uma faixa por dia, sem o que é interno. */
   async function exportar() {
-    const XLSX = await import("xlsx");
-    const linhas: (string | null)[][] = [];
-    for (const [dia, itens] of porDia) {
-      linhas.push([diaPorExtenso(dia).toUpperCase()]);
-      linhas.push(["CLIENTE", "HORÁRIO", "EVENTO", "LOCAL", "MODALIDADE", "PROCESSO", "PARTE CONTRÁRIA", "RESPONSÁVEL", "LINK", "OBSERVAÇÃO"]);
-      for (const { aud: a } of itens) {
-        const titularTexto = a.correspondente?.trim() ? `${a.correspondente.trim()} (correspondente)` : a.titularId && pessoas.get(a.titularId)?.nomeCurto.split(" ")[0];
-        const dupla = [titularTexto, a.backupId && pessoas.get(a.backupId)?.nomeCurto.split(" ")[0]].filter(Boolean).join("-");
-        linhas.push([
-          cliente(a),
-          hora(a.inicio),
-          a.tipoDescricao ?? ROTULO_TIPO[a.tipo],
-          a.orgao,
-          a.modalidadeTribunal === "presencial" ? "Presencial" : a.modalidadeTribunal === "hibrida" ? "Híbrida" : "Online",
-          a.cnj,
-          a.parteContraria ?? a.reclamanteIniciais,
-          dupla,
-          a.linkSala,
-          [a.situacao === "cancelada" ? "CANCELADA NO PJE" : null, a.observacao].filter(Boolean).join(" · ") || null,
-        ]);
-      }
-      linhas.push([]);
-    }
-    const planilha = XLSX.utils.aoa_to_sheet(linhas);
-    const livro = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(livro, planilha, "Pauta");
-    XLSX.writeFile(livro, `pauta-trabalhista-${hojeEmBrasilia()}.xlsx`);
+    const { baixarPlanilhaDaPauta } = await import("@/lib/audiencias/planilha-pauta");
+    baixarPlanilhaDaPauta(
+      [...porDia].flatMap(([, itens]) => itens.map(({ aud }) => aud)),
+      pessoas
+    );
   }
 
   return (
