@@ -12,14 +12,18 @@ const SIMULTANEOS = 8;
  * (qualquer tarefa do processo traz os dois polos; vale a mais recente). Nada do tribunal: sem o processo no VIOS, fica
  * sem parte contrária.
  *
- * - `todas: false` (depois da leitura do robô): só os processos das audiências de hoje até 60 dias que ainda não têm.
+ * Vale para as audiências dos últimos 30 dias em diante (sem limite à frente): a pauta da semana e o Excel mandado ao
+ * cliente mostram também as que já passaram (até 30/11 começava "agora", e a perícia das 8h ficou sem o nome).
+ *
+ * - `todas: false` (depois da leitura do robô): só os processos que ainda não têm.
  * - `todas: true` (rotina das 7h e 17h): confere todos e acompanha o VIOS quando o cadastro muda.
  */
 export async function acertarPartesContrarias(
   agora = new Date(),
   opcoes: { todas?: boolean } = {}
 ): Promise<{ processos: number; preenchidas: number; atualizadas: number; semPartes: number }> {
-  const auds = await carregarAudiencias(agora.toISOString(), new Date(agora.getTime() + 60 * 24 * 60 * 60 * 1000).toISOString());
+  const DIA = 24 * 60 * 60 * 1000;
+  const auds = await carregarAudiencias(new Date(agora.getTime() - 30 * DIA).toISOString(), new Date(agora.getTime() + 2 * 365 * DIA).toISOString());
   const processos = new Map<string, { cliente: string | null; nomes: Set<string | null> }>();
   for (const a of auds) {
     if (!opcoes.todas && a.parteContraria) continue;
