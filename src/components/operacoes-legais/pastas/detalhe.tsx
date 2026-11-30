@@ -1,0 +1,406 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  Ban,
+  CircleCheck,
+  ExternalLink,
+  FolderCheck,
+  Hand,
+  LoaderCircle,
+  PencilLine,
+  RotateCcw,
+  Undo2,
+  UserRoundMinus,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { ciDoLink } from "@/lib/pastas/regras";
+import type { AcaoSolicitacao, DadosDaSolicitacao, EstadoDaCentral, EventoDaSolicitacao, ListasDoFormulario, Solicitacao } from "@/lib/pastas/tipos";
+import { Seletor } from "../vistagem/seletor";
+import { Aviso, Carregando, Selo } from "../vistagem/ui";
+import { SeloStatus, SeloTipo, dataCurta, mensagemDeErro, pastasApi, quando } from "./comum";
+import { FormularioPedido, type ModoDoFormulario } from "./formulario";
+
+interface Detalhe {
+  solicitacao: Solicitacao;
+  historico: EventoDaSolicitacao[];
+  acoes: AcaoSolicitacao[];
+  linkCentral: string | null;
+}
+
+type Painel = "concluir" | "devolver" | "voltar" | "cancelar" | null;
+
+/** Só o que o formulário edita (o resto do pedido não vai na gravação). */
+function dadosDoPedido(s: Solicitacao): DadosDaSolicitacao {
+  return {
+    tipo: s.tipo,
+    processo: s.processo,
+    departamento: s.departamento,
+    area: s.area,
+    tipoAcao: s.tipoAcao,
+    cliente: s.cliente,
+    demandaRisco: s.demandaRisco,
+    descricao: s.descricao,
+    observacao: s.observacao,
+    enviar: s.enviar,
+    revisar: s.revisar,
+    protocolo: s.protocolo,
+  };
+}
+
+function Linha({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{rotulo}</dt>
+      <dd className="min-w-0 break-words">{children}</dd>
+    </>
+  );
+}
+
+function Etapa({ responsavel, data }: { responsavel: string | null; data: string | null }) {
+  if (!responsavel && !data) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span>
+      {responsavel ?? "Sem responsável"}
+      {data ? <span className="text-muted-foreground"> · {dataCurta(data)}</span> : null}
+    </span>
+  );
+}
+
+function LinkVios({ link }: { link: string }) {
+  const ci = ciDoLink(link);
+  return (
+    <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-[#347796] hover:underline">
+      {ci ? (ci.tipo === "pasta" ? `Pasta CI ${ci.ci}` : `Tarefa CI ${ci.ci}`) : "Abrir no VIOS"}
+      <ExternalLink className="size-3.5" aria-hidden />
+    </a>
+  );
+}
+
+/**
+ * O pedido inteiro: dados do formulário, andamento, histórico e as ações que cabem agora. A tela que abriu recarrega a
+ * lista quando algo muda (`aoMudar`).
+ */
+export function DetalhePedido({
+  id,
+  listas,
+  central,
+  aoFechar,
+  aoMudar,
+}: {
+  id: string | null;
+  listas: ListasDoFormulario | null;
+  central: EstadoDaCentral | null;
+  aoFechar: () => void;
+  aoMudar: () => void;
+}) {
+  const [detalhe, setDetalhe] = useState<Detalhe | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
+  const [painel, setPainel] = useState<Painel>(null);
+  const [link, setLink] = useState("");
+  const [motivo, setMotivo] = useState("");
+  const [inconsistencia, setInconsistencia] = useState("");
+  const [formulario, setFormulario] = useState<ModoDoFormulario | null>(null);
+
+  const carregar = useCallback(async () => {
+    if (!id) return;
+    setErro(null);
+    try {
+      setDetalhe(await pastasApi.get<Detalhe>(`/${id}`));
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    setDetalhe(null);
+    setPainel(null);
+    setLink("");
+    setMotivo("");
+    setInconsistencia("");
+    void carregar();
+  }, [carregar]);
+
+  async function agir(acao: AcaoSolicitacao, extra: Record<string, unknown> = {}) {
+    if (!id) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      setDetalhe(await pastasApi.patch<Detalhe>(`/${id}`, { acao, ...extra }));
+      setPainel(null);
+      setMotivo("");
+      aoMudar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  const s = detalhe?.solicitacao ?? null;
+  // Mesmo objeto enquanto o pedido não muda: o formulário só recomeça quando abre.
+  const inicialDoFormulario = useMemo(() => (s ? dadosDoPedido(s) : null), [s]);
+  const pode =(acao: AcaoSolicitacao) => Boolean(detalhe?.acoes.includes(acao));
+  const abrirPainel = (p: Painel) => () => {
+    setPainel((atual) => (atual === p ? null : p));
+    setMotivo("");
+    setErro(null);
+  };
+
+  return (
+    <>
+      <Dialog open={Boolean(id) && !formulario} onOpenChange={(v) => (!v && !salvando ? aoFechar() : null)}>
+        <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="border-b border-[#e6eef0] px-5 py-4 pr-12 text-left">
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {s ? <SeloTipo tipo={s.tipo} /> : null}
+              <span className="font-mono text-base">{s?.processo ?? "Pedido"}</span>
+            </DialogTitle>
+            <DialogDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {s ? (
+                <>
+                  <SeloStatus s={s} />
+                  <span>
+                    Pedido por {s.solicitante ?? "—"} em {quando(s.criadoEm)}
+                  </span>
+                  {detalhe?.linkCentral ? (
+                    <a href={detalhe.linkCentral} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#347796] hover:underline">
+                      Item {s.sharepointId} na Central
+                      <ExternalLink className="size-3" aria-hidden />
+                    </a>
+                  ) : null}
+                </>
+              ) : (
+                "Carregando o pedido"
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            {!s && !erro ? <Carregando rotulo="Carregando o pedido" /> : null}
+            {s?.status === "corrigir" ? (
+              <Aviso tom="alerta" titulo={`Devolvido ao jurídico${s.devolvidoPor ? ` por ${s.devolvidoPor}` : ""}${s.devolvidoEm ? ` em ${quando(s.devolvidoEm)}` : ""}`}>
+                {[s.inconsistencia, s.inconsistenciaMotivo].filter(Boolean).join(": ") || "Sem o motivo."}
+              </Aviso>
+            ) : null}
+            {s?.sharepointErro ? <Aviso tom="erro" titulo="A última gravação na Central do SharePoint falhou">{s.sharepointErro}</Aviso> : null}
+            {s?.sharepointPendente && central && !central.gravar ? (
+              <Aviso tom="info">A gravação na Central do SharePoint está desligada: a última mudança ficou só no ORQESTRAI.</Aviso>
+            ) : null}
+            {s?.sharepointAnexos ? (
+              <Aviso tom="info">
+                Este pedido tem anexos na Central do SharePoint.{" "}
+                {detalhe?.linkCentral ? (
+                  <a href={detalhe.linkCentral} target="_blank" rel="noreferrer" className="font-medium underline">
+                    Abrir o item
+                  </a>
+                ) : null}
+              </Aviso>
+            ) : null}
+
+            {s ? (
+              <>
+                <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                  <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
+                  <Linha rotulo="Tipo de ação">{s.tipoAcao ?? "—"}</Linha>
+                  <Linha rotulo="Departamento">{s.departamento ?? "—"}</Linha>
+                  <Linha rotulo="Área / equipe">{s.area ?? "—"}</Linha>
+                  <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
+                  <Linha rotulo="Descrição">{s.descricao || "—"}</Linha>
+                  <Linha rotulo="Enviar">
+                    <Etapa {...s.enviar} />
+                  </Linha>
+                  <Linha rotulo="Revisar">
+                    <Etapa {...s.revisar} />
+                  </Linha>
+                  <Linha rotulo="Protocolo">
+                    <Etapa {...s.protocolo} />
+                  </Linha>
+                </dl>
+
+                <section className="space-y-1.5">
+                  <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Publicação / observação / fluxo de agendamento</h3>
+                  <div className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3 text-sm">
+                    {s.observacao || "—"}
+                  </div>
+                </section>
+
+                <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-[#e6eef0] pt-3 text-sm">
+                  <Linha rotulo="Com quem">{s.assumidoPor ? `${s.assumidoPor}${s.assumidoEm ? ` desde ${quando(s.assumidoEm)}` : ""}` : "Ninguém assumiu ainda"}</Linha>
+                  <Linha rotulo="No VIOS">{s.linkVios ? <LinkVios link={s.linkVios} /> : "—"}</Linha>
+                  {s.feitoEm ? <Linha rotulo="Feito">{`${s.feitoPor ?? "—"} em ${quando(s.feitoEm)}`}</Linha> : null}
+                  {s.conferidoEm ? <Linha rotulo="Conferido">{`${s.conferidoPor ?? "—"} em ${quando(s.conferidoEm)}`}</Linha> : null}
+                  {s.canceladoEm ? <Linha rotulo="Cancelado">{`${s.canceladoPor ?? "—"} em ${quando(s.canceladoEm)}${s.canceladoMotivo ? `: ${s.canceladoMotivo}` : ""}`}</Linha> : null}
+                  {s.sharepointStatus ? <Linha rotulo="Na Central">{`Status “${s.sharepointStatus}”`}</Linha> : null}
+                </dl>
+
+                {detalhe?.historico.length ? (
+                  <section className="space-y-1.5 border-t border-[#e6eef0] pt-3">
+                    <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Histórico</h3>
+                    <ol className="space-y-1.5 text-sm">
+                      {detalhe.historico.map((h, i) => (
+                        <li key={`${h.em}-${i}`} className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
+                          <span className="font-mono text-xs text-muted-foreground">{quando(h.em)}</span>
+                          <span className="min-w-0 break-words">
+                            <b className="font-medium">{h.acao}</b>
+                            {h.por ? <span className="text-muted-foreground"> · {h.por}</span> : null}
+                            {h.detalhe ? <span className="block text-xs text-muted-foreground">{h.detalhe}</span> : null}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                ) : null}
+              </>
+            ) : null}
+
+            {painel === "concluir" ? (
+              <div className="space-y-2 rounded-md border border-[#47cdd0]/40 bg-[#f2fbfb] p-3">
+                <p className="text-sm font-medium">Abriu no VIOS? Cole o link da pasta (ou da tarefa) ou só o CI da pasta.</p>
+                <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://bp.vios.com.br/… ou 61674" autoFocus />
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" size="sm" onClick={abrirPainel(null)}>
+                    Voltar
+                  </Button>
+                  <Button size="sm" onClick={() => void agir("concluir", { link })} disabled={salvando || !link.trim()}>
+                    <FolderCheck />
+                    Enviar para a conferência
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {painel === "devolver" ? (
+              <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 p-3">
+                <p className="text-sm font-medium">O que o jurídico precisa corrigir?</p>
+                <Seletor
+                  rotulo="Motivo da devolução"
+                  valor={inconsistencia}
+                  onChange={setInconsistencia}
+                  placeholder="Motivo"
+                  opcoes={(listas?.inconsistencias ?? []).map((valor) => ({ valor, rotulo: valor }))}
+                />
+                <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3} placeholder="Ex.: indicar a parte contrária para constar na pasta" autoFocus />
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" size="sm" onClick={abrirPainel(null)}>
+                    Voltar
+                  </Button>
+                  <Button size="sm" onClick={() => void agir("devolver", { inconsistencia, motivo })} disabled={salvando || !inconsistencia || !motivo.trim()}>
+                    <RotateCcw />
+                    Devolver ao jurídico
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {painel === "voltar" || painel === "cancelar" ? (
+              <div className="space-y-2 rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3">
+                <p className="text-sm font-medium">{painel === "voltar" ? "O que falta para cumprir? O pedido volta para quem fez." : "Por que cancelar este pedido?"}</p>
+                <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3} autoFocus />
+                <div className="flex justify-end gap-2">
+                  <Button variant="ghost" size="sm" onClick={abrirPainel(null)}>
+                    Voltar
+                  </Button>
+                  <Button size="sm" variant={painel === "cancelar" ? "destructive" : "default"} onClick={() => void agir(painel, { motivo })} disabled={salvando || !motivo.trim()}>
+                    {painel === "voltar" ? <Undo2 /> : <Ban />}
+                    {painel === "voltar" ? "Voltar para o cadastro" : "Cancelar o pedido"}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+          </div>
+
+          {s && detalhe?.acoes.length ? (
+            <DialogFooter className="flex-wrap gap-2 border-t border-[#e6eef0] px-5 py-3 sm:justify-between">
+              <div className="flex flex-wrap gap-2">
+                {pode("cancelar") ? (
+                  <Button variant="ghost" size="sm" onClick={abrirPainel("cancelar")} disabled={salvando}>
+                    <Ban />
+                    Cancelar pedido
+                  </Button>
+                ) : null}
+                {pode("editar") ? (
+                  <Button variant="outline" size="sm" onClick={() => setFormulario("editar")} disabled={salvando}>
+                    <PencilLine />
+                    Editar
+                  </Button>
+                ) : null}
+                {pode("soltar") ? (
+                  <Button variant="outline" size="sm" onClick={() => void agir("soltar")} disabled={salvando}>
+                    <UserRoundMinus />
+                    Soltar
+                  </Button>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {salvando ? <LoaderCircle className="size-5 animate-spin self-center text-[#3e84a8]" aria-label="Gravando" /> : null}
+                {pode("reabrir") ? (
+                  <Button variant="outline" size="sm" onClick={() => void agir("reabrir")} disabled={salvando}>
+                    <RotateCcw />
+                    Reabrir
+                  </Button>
+                ) : null}
+                {pode("voltar") ? (
+                  <Button variant="outline" size="sm" onClick={abrirPainel("voltar")} disabled={salvando}>
+                    <Undo2 />
+                    Voltar para o cadastro
+                  </Button>
+                ) : null}
+                {pode("conferir") ? (
+                  <Button size="sm" onClick={() => void agir("conferir")} disabled={salvando}>
+                    <CircleCheck />
+                    Conferido: cumprido
+                  </Button>
+                ) : null}
+                {pode("devolver") ? (
+                  <Button variant="outline" size="sm" onClick={abrirPainel("devolver")} disabled={salvando}>
+                    <RotateCcw />
+                    Devolver ao jurídico
+                  </Button>
+                ) : null}
+                {pode("assumir") ? (
+                  <Button variant={pode("concluir") && s.assumidoPor ? "outline" : "default"} size="sm" onClick={() => void agir("assumir")} disabled={salvando}>
+                    <Hand />
+                    {s.assumidoPor ? "Pegar para mim" : "Assumir"}
+                  </Button>
+                ) : null}
+                {pode("concluir") ? (
+                  <Button size="sm" onClick={abrirPainel("concluir")} disabled={salvando}>
+                    <FolderCheck />
+                    Aberto no VIOS
+                  </Button>
+                ) : null}
+                {pode("corrigir") ? (
+                  <Button size="sm" onClick={() => setFormulario("corrigir")} disabled={salvando}>
+                    <PencilLine />
+                    Corrigir e reenviar
+                  </Button>
+                ) : null}
+              </div>
+            </DialogFooter>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {formulario && s ? (
+        <FormularioPedido
+          aberto
+          modo={formulario}
+          id={s.id}
+          inicial={inicialDoFormulario}
+          devolucao={formulario === "corrigir" ? [s.inconsistencia, s.inconsistenciaMotivo].filter(Boolean).join(": ") || null : null}
+          listas={listas}
+          aoFechar={() => setFormulario(null)}
+          aoSalvar={() => {
+            setFormulario(null);
+            void carregar();
+            aoMudar();
+          }}
+        />
+      ) : null}
+    </>
+  );
+}

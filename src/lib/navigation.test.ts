@@ -123,13 +123,36 @@ describe("visibilidade por perfil", () => {
     );
   });
 
-  it("permissão de Vistagem mostra só o painel de vistagem em Operações Legais", () => {
+  it("permissão de Vistagem mostra o painel de vistagem e o pedido de abertura de pasta em Operações Legais", () => {
     const nav = buildNav({ role: null, permissions: ["/operacoes-legais/vistagem"] });
     const operacoes = nav.find((front) => front.id === "operacoes-legais");
-    expect(operacoes?.features.map((feature) => feature.id)).toEqual(["vistagem"]);
+    expect(operacoes?.features.map((feature) => feature.id)).toEqual(["vistagem", "abertura-pastas"]);
     expect(visibleHrefs({ role: null, permissions: ["/operacoes-legais/vistagem"] })).toContain(
       "/operacoes-legais/vistagem/controladoria"
     );
+  });
+
+  it("Abertura de Pastas: o advogado pede (Solicitações); a fila e a conferência são de quem tem a chave", () => {
+    const advogado = { role: null, permissions: null, department: "Trabalhista" };
+    const pastasDoAdvogado = buildNav(advogado)
+      .find((front) => front.id === "operacoes-legais")
+      ?.features.find((feature) => feature.id === "abertura-pastas");
+    expect(pastasDoAdvogado?.pages.map((page) => page.href)).toEqual(["/operacoes-legais/pastas/solicitacoes"]);
+    expect(pastasDoAdvogado?.href).toBe("/operacoes-legais/pastas/solicitacoes");
+
+    const cadastro = { role: null, permissions: ["/operacoes-legais/pastas"], department: "Operações Legais" };
+    const pastasDoCadastro = buildNav(cadastro)
+      .find((front) => front.id === "operacoes-legais")
+      ?.features.find((feature) => feature.id === "abertura-pastas");
+    expect(pastasDoCadastro?.pages.map((page) => page.href)).toEqual([
+      "/operacoes-legais/pastas",
+      "/operacoes-legais/pastas/conferencia",
+      "/operacoes-legais/pastas/solicitacoes",
+    ]);
+    expect(pastasDoCadastro?.href).toBe("/operacoes-legais/pastas");
+
+    // Fora das áreas jurídicas (ex.: Facilities), não aparece.
+    expect(visibleHrefs({ role: null, permissions: null, department: "Facilities" })).not.toContain("/operacoes-legais/pastas/solicitacoes");
   });
 
   it("membro de espaço do Planner Ops vê o Planner, mas não a Visão geral nem a Vistagem", () => {

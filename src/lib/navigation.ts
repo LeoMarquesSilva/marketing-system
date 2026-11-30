@@ -29,6 +29,7 @@ import {
   Contact,
   Crosshair,
   Film,
+  FolderPlus,
   Heart,
   House,
   IdCard,
@@ -92,6 +93,10 @@ import {
   isProcessosPath,
   hasPautaAccess,
   isPautaPath,
+  canSeePastasPath,
+  isPastasPath,
+  PASTAS_KEY,
+  PASTAS_SOLICITACOES_PATH,
   canSeeVistagemPath,
   entradaDaVistagem,
   isAdminRole,
@@ -656,6 +661,19 @@ export const NAV_FRONTS: NavFront[] = [
         configuracoes: { href: "/operacoes-legais/pauta/configuracoes", label: "Equipe, leituras e avisos" },
       },
       {
+        // Abertura de Pastas: a esteira "ABERTURA / ENCERRAMENTO PASTA" da Central de Solicitações do Power Apps.
+        // A fila e a conferência são do cadastro (chave em Usuários); Solicitações abre para quem pede (áreas jurídicas).
+        id: "abertura-pastas",
+        label: "Abertura de Pastas",
+        shortLabel: "Pastas",
+        icon: FolderPlus,
+        pages: [
+          { href: PASTAS_KEY, label: "Fila do cadastro" },
+          { href: `${PASTAS_KEY}/conferencia`, label: "Conferência" },
+          { href: PASTAS_SOLICITACOES_PATH, label: "Solicitações" },
+        ],
+      },
+      {
         // Cadastro único de pessoas (clientes, partes, sócios, fiadores, advogados), usado por Processos.
         id: "cadastro-pessoas",
         label: "Pessoas",
@@ -844,6 +862,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
       if (isPe27Path(href)) return hasPe27Access(profile);
       if (isProcessosPath(href)) return canSeeProcessosPath(profile, href);
       if (isPautaPath(href)) return hasPautaAccess(profile);
+      if (isPastasPath(href)) return canSeePastasPath(profile, href);
       if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
       if (href.startsWith("/operacoes-legais")) return hasOperacoesLegaisAccess(profile);
       if (href === "/icp") return hasIcpAccess(profile);
@@ -866,6 +885,8 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
       if (isOpsPlannerPath(href)) return opsPlanner;
       if (isPe27Path(href)) return hasPe27Access(profile);
       if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
+      // Advogado sem nenhuma chave marcada também pede abertura de pasta (pela área).
+      if (isPastasPath(href)) return canSeePastasPath(profile, href);
       if (href === "/rh/ferias") return feriasView;
       if (href === "/conteudo/gustavo") return gustavo;
       if (href === TEAM_POSTS_PATH) return teamPosts;
@@ -883,6 +904,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
     if (isPe27Path(href)) return hasPe27Access(profile);
     if (isProcessosPath(href)) return canSeeProcessosPath(profile, href);
     if (isPautaPath(href)) return hasPautaAccess(profile);
+    if (isPastasPath(href)) return canSeePastasPath(profile, href);
     if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
     if (href.startsWith("/operacoes-legais/")) return hasOperacoesLegaisAccess(profile);
     switch (href) {

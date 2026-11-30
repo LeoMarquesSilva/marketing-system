@@ -9,6 +9,7 @@ import {
   resolveAllowedSections,
   canAccessPath,
   isOpsPlannerPath,
+  isPastasPath,
   isTeamPostsPath,
 } from "@/lib/access-control";
 import {
@@ -133,11 +134,12 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     }
 
     // Viewers por área podem também ser colaboradores de conteúdo. O acesso
-    // específico a Férias, às Postagens da equipe e ao Planner de Operações
-    // Legais deve prevalecer sobre o redirect legado abaixo.
+    // específico a Férias, às Postagens da equipe, ao Planner de Operações
+    // Legais e à Abertura de Pastas (o advogado pede pela área) deve prevalecer
+    // sobre o redirect legado abaixo.
     if (
       profile &&
-      (isFeriasRoute || isTeamPostsPath(pathname) || isOpsPlannerPath(pathname)) &&
+      (isFeriasRoute || isTeamPostsPath(pathname) || isOpsPlannerPath(pathname) || isPastasPath(pathname)) &&
       canAccessPath(profile, pathname)
     ) {
       return null;

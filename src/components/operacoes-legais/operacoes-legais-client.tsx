@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { CalendarCheck, CalendarClock, FileSpreadsheet, Gavel, LoaderCircle, Scale, SquareKanban, StickyNote, Tags } from "lucide-react";
+import { CalendarCheck, CalendarClock, FileSpreadsheet, FolderPlus, Gavel, LoaderCircle, Scale, SquareKanban, StickyNote, Tags } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { hasOperacoesLegaisAccess } from "@/lib/access-control";
 
@@ -20,6 +20,12 @@ const MODULES = [
     description: "Audiências da trabalhista lidas do PJe, com titular, backup, convite no Outlook e aviso no grupo.",
     icon: CalendarCheck,
     href: "/operacoes-legais/pauta",
+  },
+  {
+    title: "Abertura de Pastas",
+    description: "Pedidos de abertura de pasta e de serviço: fila do cadastro, devolução ao jurídico e conferência.",
+    icon: FolderPlus,
+    href: "/operacoes-legais/pastas",
   },
   {
     title: "Planner de Operações Legais",

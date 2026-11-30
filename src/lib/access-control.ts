@@ -59,6 +59,7 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   { key: "/operacoes-legais/processos", label: "Processos e Pessoas (cadastro, autos, Rec. Crédito)", manualOnly: true },
   { key: "/operacoes-legais/processos/trabalhista", label: "Carteira Trabalhista (só os processos trabalhistas: saneamento, autos e acordos)", manualOnly: true },
   { key: "/operacoes-legais/pauta", label: "Pauta de Audiências (distribuição, troca de titular e backup)", manualOnly: true },
+  { key: "/operacoes-legais/pastas", label: "Abertura de Pastas · tratar os pedidos (fila do cadastro e conferência)", manualOnly: true },
   { key: "/operacoes-legais/planner", label: "Planner de Operações Legais", manualOnly: true },
   { key: "/eventos", label: "Gestão de eventos" },
   { key: "/facilities", label: "Gestão de Fornecedores e Prestadores de Serviços (Facilities)", manualOnly: true },
@@ -97,6 +98,10 @@ export const TRABALHISTA_KEY = "/operacoes-legais/processos/trabalhista";
 export const PESSOAS_PATH = "/operacoes-legais/pessoas";
 /** Pauta de Audiências: advogados, coordenação e controladoria (liberação própria, fora do "só admin" de Operações Legais). */
 export const PAUTA_KEY = "/operacoes-legais/pauta";
+/** Abertura de Pastas: a chave é de quem trata (cadastro e conferência); pedir é aberto às áreas jurídicas. */
+export const PASTAS_KEY = "/operacoes-legais/pastas";
+/** Solicitações (pedir e acompanhar os próprios pedidos): a única tela de Abertura de Pastas sem a chave. */
+export const PASTAS_SOLICITACOES_PATH = "/operacoes-legais/pastas/solicitacoes";
 export const OPS_PLANNER_KEY = "/operacoes-legais/planner";
 export const TEAM_SURVEYS_KEY = "/operacoes-legais/pesquisas";
 export const ICP_KEY = "/icp";
@@ -568,6 +573,49 @@ export function isPautaPath(pathname: string): boolean {
   return pathname === PAUTA_KEY || pathname.startsWith(`${PAUTA_KEY}/`);
 }
 
+/** Abertura de Pastas, tratar os pedidos (fila do cadastro e conferência): admin ou liberação manual em Usuários. */
+export function hasPastasAccess(profile: AccessProfile | null | undefined): boolean {
+  if (!profile) return false;
+  if (isAdminRole(profile)) return true;
+  return Boolean(profile.permissions?.includes(PASTAS_KEY));
+}
+
+/** Departamentos (cadastro de usuários) que pedem abertura de pasta, como no Power Apps da Central de Solicitações. */
+const DEPARTAMENTOS_QUE_PEDEM_PASTA = new Set([
+  "civel",
+  "insolvencia",
+  "trabalhista",
+  "tributario",
+  "recuperacao de credito",
+  "contratos",
+  "comercial",
+  "operacoes legais",
+  "distressed deals",
+  "reestruturacao",
+  "consultoria estrategica",
+  "socio",
+]);
+
+/** Pedir abertura de pasta: quem trata, as áreas jurídicas e quem já usa a Vistagem, a Pauta ou Processos. */
+export function canRequestPastas(profile: AccessProfile | null | undefined): boolean {
+  if (!profile) return false;
+  if (hasPastasAccess(profile) || hasVistagemAccess(profile) || hasPautaAccess(profile) || hasProcessosAccess(profile) || hasTrabalhistaAccess(profile)) {
+    return true;
+  }
+  const departamento = (profile.department ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
+  return DEPARTAMENTOS_QUE_PEDEM_PASTA.has(departamento);
+}
+
+export function isPastasPath(pathname: string): boolean {
+  return pathname === PASTAS_KEY || pathname.startsWith(`${PASTAS_KEY}/`);
+}
+
+/** Solicitações abre para quem pode pedir; a fila e a conferência, só para quem trata. */
+export function canSeePastasPath(profile: AccessProfile | null | undefined, pathname: string): boolean {
+  if (pathname === PASTAS_SOLICITACOES_PATH || pathname.startsWith(`${PASTAS_SOLICITACOES_PATH}/`)) return canRequestPastas(profile);
+  return hasPastasAccess(profile);
+}
+
 /** Painel de Vistagem e agendamento: admin ou liberação manual em Usuários. */
 export function hasVistagemAccess(profile: AccessProfile | null | undefined): boolean {
   if (!profile) return false;
@@ -782,6 +830,10 @@ export function canAccessPath(
 
   if (isPautaPath(pathname)) {
     return hasPautaAccess(profile);
+  }
+
+  if (isPastasPath(pathname)) {
+    return canSeePastasPath(profile, pathname);
   }
 
   if (isPe27Path(pathname)) {

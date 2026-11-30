@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   ACCESS_PRESETS,
   canAccessPath,
+  canRequestPastas,
   canSeeTeamPosts,
+  hasPastasAccess,
   canSeeVistagemPath,
   canEditPartyInvite,
   entradaDaVistagem,
@@ -50,6 +52,26 @@ describe("access-control permissions catalog", () => {
       false
     );
     expect(canAccessPath({ role: "designer", permissions: null }, "/operacoes-legais")).toBe(false);
+  });
+
+  it("Abertura de Pastas: pedir pela área jurídica; tratar só com a chave (ou admin)", () => {
+    expect(isManualOnlyKey("/operacoes-legais/pastas")).toBe(true);
+    expect(ACCESS_PRESETS["Marketing completo"]).not.toContain("/operacoes-legais/pastas");
+    const advogado = { role: null, permissions: null, department: "Recuperação de Crédito" };
+    expect(canRequestPastas(advogado)).toBe(true);
+    expect(hasPastasAccess(advogado)).toBe(false);
+    expect(canAccessPath(advogado, "/operacoes-legais/pastas/solicitacoes")).toBe(true);
+    expect(canAccessPath(advogado, "/operacoes-legais/pastas")).toBe(false);
+    expect(canAccessPath(advogado, "/operacoes-legais/pastas/conferencia")).toBe(false);
+    // Com outras chaves marcadas (sem a de pastas), continua pedindo pela área.
+    expect(canAccessPath({ ...advogado, permissions: ["/operacoes-legais/vistagem"] }, "/operacoes-legais/pastas/solicitacoes")).toBe(true);
+    const cadastro = { role: null, permissions: ["/operacoes-legais/pastas"], department: "Operações Legais" };
+    expect(canAccessPath(cadastro, "/operacoes-legais/pastas")).toBe(true);
+    expect(canAccessPath(cadastro, "/operacoes-legais/pastas/conferencia")).toBe(true);
+    expect(canAccessPath({ role: "admin" }, "/operacoes-legais/pastas")).toBe(true);
+    const facilities = { role: null, permissions: null, department: "Facilities" };
+    expect(canRequestPastas(facilities)).toBe(false);
+    expect(canAccessPath(facilities, "/operacoes-legais/pastas/solicitacoes")).toBe(false);
   });
 
   it("libera a Vistagem para admin e para quem tem a chave marcada", () => {
