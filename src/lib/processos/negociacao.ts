@@ -722,11 +722,20 @@ export function valorDaCelula(bruto: unknown): number | null {
  */
 export function lerPlanilhaDeValores(linhas: unknown[][]): { itens: LinhaImportada[]; avisos: string[] } {
   const avisos: string[] = [];
-  const indiceCabecalho = linhas.findIndex((linha) => linha.some((celula) => /processo|cnj/.test(normalizarCabecalho(String(celula ?? "")))) && linha.some((celula) => /valor maximo|maximo/.test(normalizarCabecalho(String(celula ?? "")))));
+  // O cabeçalho é a linha com a coluna do processo e a do valor máximo em células diferentes (a legenda do topo cita
+  // as duas numa frase só e não conta).
+  const ehCnj = (celula: string) => celula.length <= 40 && /^(n )?(processo|cnj)|numero (do )?processo/.test(celula);
+  const ehValor = (celula: string) => celula.length <= 40 && /valor maximo|maximo/.test(celula);
+  const indiceCabecalho = linhas.findIndex((linha) => {
+    const celulas = linha.map((celula) => normalizarCabecalho(String(celula ?? "")));
+    const cnj = celulas.findIndex(ehCnj);
+    const valor = celulas.findIndex(ehValor);
+    return cnj >= 0 && valor >= 0 && cnj !== valor;
+  });
   if (indiceCabecalho < 0) throw new ProcessosError("A planilha precisa das colunas \"Processo\" (ou \"CNJ\") e \"Valor máximo para acordo\".", 400);
   const cabecalho = linhas[indiceCabecalho].map((celula) => normalizarCabecalho(String(celula ?? "")));
-  const colunaCnj = cabecalho.findIndex((celula) => /^(n )?(processo|cnj)|numero (do )?processo/.test(celula));
-  const colunaValor = cabecalho.findIndex((celula) => /valor maximo|maximo/.test(celula));
+  const colunaCnj = cabecalho.findIndex(ehCnj);
+  const colunaValor = cabecalho.findIndex(ehValor);
   const colunaObs = cabecalho.findIndex((celula) => /observ/.test(celula));
   const itens: LinhaImportada[] = [];
   linhas.slice(indiceCabecalho + 1).forEach((linha, indice) => {

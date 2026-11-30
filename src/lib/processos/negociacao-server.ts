@@ -17,6 +17,7 @@ import {
   comCopiaObrigatoria,
   conferirDestinatarios,
   contatosUsados,
+  etapaDoAcordo,
   conferirImagemDaAssinatura,
   digitosDoCnj,
   extrairAssinaturaDoHtml,
@@ -25,6 +26,7 @@ import {
   juntarAdvogados,
   lerPlanilhaDeValores,
   negociacaoNova,
+  rotuloDaEtapa,
   rotuloDoStatus,
   htmlDoEmail,
   statusAposEnvio,
@@ -42,6 +44,7 @@ import { carregarParaPlanilha, registrarNoHistorico } from "./processos-server";
 import { lerValor, textoOpcional } from "./rec-credito";
 import { db, emLotes, falhou, type Ator } from "./server";
 import { advogadosDoReclamante, ehTrabalhista, emailsDaParte, formatarReais, poloDoReclamante } from "./trabalhista";
+import type { LinhaCarteiraTrabalhista } from "./trabalhista-carteira";
 
 type Linha = Record<string, unknown>;
 
@@ -766,32 +769,75 @@ export async function marcarRascunhoEnviado(entrada: Record<string, unknown>, at
 /* ------------------------------------------------------------ planilha */
 
 type Valor = string | number | null;
+
+/** Uma linha da planilha: a negociação e, quando houver, a linha da Carteira Trabalhista do mesmo processo. */
+export interface LinhaDaPlanilhaDeAcordos {
+  negociacao: LinhaNegociacao;
+  carteira?: LinhaCarteiraTrabalhista;
+}
+
 interface Coluna {
   rotulo: string;
   largura: number;
   real?: boolean;
-  valor: (linha: LinhaNegociacao) => Valor;
+  percentual?: boolean;
+  /** Coluna que o cliente preenche (cabeçalho em destaque). */
+  doCliente?: boolean;
+  valor: (linha: LinhaDaPlanilhaDeAcordos) => Valor;
 }
 
+const dataBr = (iso: string | null | undefined) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : null);
+const momentoBr = (iso: string | null | undefined) =>
+  iso ? new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(iso)) : null;
+
+/**
+ * As colunas da Carteira Trabalhista (identificação, contrato, laudo, decisão, prescrição, pedidos, risco e saneamento)
+ * e as da negociação. "Processo" e "Valor máximo para acordo" mantêm o nome: é por elas que a planilha volta ao sistema.
+ */
 const COLUNAS: Coluna[] = [
-  { rotulo: "Processo", largura: 27, valor: (linha) => linha.cnj },
-  { rotulo: "CI", largura: 9, valor: (linha) => linha.ci },
-  { rotulo: "Cliente", largura: 30, valor: (linha) => linha.cliente },
-  { rotulo: "Reclamante", largura: 30, valor: (linha) => linha.reclamante },
-  { rotulo: "Advogado(s) do reclamante", largura: 34, valor: (linha) => linha.advogados.map((item) => `${item.nome}${item.oab ? ` (OAB ${item.oab})` : ""}`).join("\n") },
-  { rotulo: "E-mail(s)", largura: 32, valor: (linha) => [...new Set(linha.advogados.flatMap((item) => item.emails))].join("\n") },
-  { rotulo: "Status", largura: 16, valor: (linha) => rotuloDoStatus(linha.negociacao.status) },
-  { rotulo: "Risco: valor", largura: 15, real: true, valor: (linha) => linha.riscoValor },
-  { rotulo: "Risco: reflexos", largura: 15, real: true, valor: (linha) => linha.riscoReflexos },
-  { rotulo: "Risco: total", largura: 15, real: true, valor: (linha) => linha.riscoTotal },
-  { rotulo: "Proposta recebida", largura: 15, real: true, valor: (linha) => linha.negociacao.propostaValor },
-  { rotulo: "Condições da proposta", largura: 30, valor: (linha) => linha.negociacao.propostaCondicoes },
-  { rotulo: "Valor máximo para acordo", largura: 17, real: true, valor: (linha) => linha.negociacao.valorMaximoCliente },
-  { rotulo: "Observações", largura: 40, valor: (linha) => linha.negociacao.observacoes },
+  { rotulo: "Processo", largura: 27, valor: ({ negociacao }) => negociacao.cnj },
+  { rotulo: "CI", largura: 9, valor: ({ negociacao }) => negociacao.ci },
+  { rotulo: "Grupo do cliente", largura: 18, valor: ({ negociacao }) => negociacao.grupoCliente },
+  { rotulo: "Cliente", largura: 30, valor: ({ negociacao }) => negociacao.cliente },
+  { rotulo: "Reclamante", largura: 30, valor: ({ negociacao }) => negociacao.reclamante },
+  { rotulo: "Advogado(s) do reclamante", largura: 34, valor: ({ negociacao }) => negociacao.advogados.map((item) => `${item.nome}${item.oab ? ` (OAB ${item.oab})` : ""}`).join("\n") },
+  { rotulo: "E-mail(s)", largura: 32, valor: ({ negociacao }) => [...new Set(negociacao.advogados.flatMap((item) => item.emails))].join("\n") },
+  { rotulo: "Advogado responsável", largura: 24, valor: ({ negociacao }) => negociacao.advogadoResponsavel },
+  { rotulo: "Fase", largura: 14, valor: ({ negociacao }) => negociacao.fase },
+  { rotulo: "Situação", largura: 14, valor: ({ carteira }) => (carteira ? (carteira.encerrado ? "Encerrado" : "Ativo") : null) },
+  { rotulo: "Cargo", largura: 22, valor: ({ carteira }) => carteira?.cargo ?? null },
+  { rotulo: "Admissão", largura: 12, valor: ({ carteira }) => dataBr(carteira?.admissao) },
+  { rotulo: "Término", largura: 12, valor: ({ carteira }) => dataBr(carteira?.termino) },
+  { rotulo: "Tipo de término", largura: 22, valor: ({ carteira }) => carteira?.tipoTermino ?? null },
+  { rotulo: "Afastamentos INSS", largura: 11, valor: ({ carteira }) => carteira?.afastamentos || null },
+  { rotulo: "Laudo", largura: 22, valor: ({ carteira }) => carteira?.laudo ?? null },
+  { rotulo: "Decisão que prevalece", largura: 18, valor: ({ carteira }) => carteira?.decisao ?? null },
+  { rotulo: "Trânsito", largura: 12, valor: ({ carteira }) => dataBr(carteira?.transito) },
+  { rotulo: "Prescrição", largura: 30, valor: ({ carteira }) => carteira?.prescricao ?? null },
+  { rotulo: "Pedidos", largura: 9, valor: ({ carteira }) => carteira?.pedidos || null },
+  { rotulo: "Pedidos deferidos", largura: 10, valor: ({ carteira }) => carteira?.pedidosDeferidos || null },
+  { rotulo: "Risco: valor", largura: 15, real: true, valor: ({ negociacao }) => negociacao.riscoValor },
+  { rotulo: "Risco: reflexos", largura: 15, real: true, valor: ({ negociacao }) => negociacao.riscoReflexos },
+  { rotulo: "Risco: total", largura: 15, real: true, valor: ({ negociacao }) => negociacao.riscoTotal },
+  { rotulo: "Saneamento", largura: 10, percentual: true, valor: ({ carteira }) => (carteira ? carteira.saneamento.percentual / 100 : null) },
+  { rotulo: "Falta no saneamento", largura: 40, valor: ({ carteira }) => carteira?.saneamento.faltando.join("\n") ?? null },
+  { rotulo: "Acordo: etapa", largura: 18, valor: ({ negociacao }) => rotuloDaEtapa(etapaDoAcordo(negociacao.negociacao.status)) },
+  { rotulo: "Acordo: status", largura: 16, valor: ({ negociacao }) => rotuloDoStatus(negociacao.negociacao.status) },
+  { rotulo: "Incluído em acordos", largura: 16, valor: ({ negociacao }) => momentoBr(negociacao.negociacao.incluidoEm) },
+  { rotulo: "E-mail enviado em", largura: 16, valor: ({ negociacao }) => momentoBr(negociacao.negociacao.enviadoEm) },
+  { rotulo: "Respondido em", largura: 16, valor: ({ negociacao }) => momentoBr(negociacao.negociacao.respondidoEm) },
+  { rotulo: "Proposta recebida", largura: 15, real: true, valor: ({ negociacao }) => negociacao.negociacao.propostaValor },
+  { rotulo: "Condições da proposta", largura: 30, valor: ({ negociacao }) => negociacao.negociacao.propostaCondicoes },
+  { rotulo: "Contraproposta", largura: 15, real: true, valor: ({ negociacao }) => negociacao.negociacao.contrapropostaValor },
+  { rotulo: "Condições da contraproposta", largura: 30, valor: ({ negociacao }) => negociacao.negociacao.contrapropostaCondicoes },
+  { rotulo: "Acordo fechado", largura: 15, real: true, valor: ({ negociacao }) => negociacao.negociacao.acordoValor },
+  { rotulo: "Condições do acordo", largura: 30, valor: ({ negociacao }) => negociacao.negociacao.acordoCondicoes },
+  { rotulo: "Valor máximo para acordo", largura: 17, real: true, doCliente: true, valor: ({ negociacao }) => negociacao.negociacao.valorMaximoCliente },
+  { rotulo: "Observações", largura: 40, doCliente: true, valor: ({ negociacao }) => negociacao.negociacao.observacoes },
 ];
 
 /** Planilha do painel: o cliente preenche a coluna "Valor máximo para acordo" e devolve. */
-export function montarPlanilhaDeNegociacao(linhas: LinhaNegociacao[], agora: Date = new Date()): Buffer {
+export function montarPlanilhaDeNegociacao(linhas: LinhaDaPlanilhaDeAcordos[], agora: Date = new Date()): Buffer {
   const ws: WorkSheet = {};
   const ultima = COLUNAS.length - 1;
   const geradaEm = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(agora);
@@ -808,13 +854,13 @@ export function montarPlanilhaDeNegociacao(linhas: LinhaNegociacao[], agora: Dat
     por(0, c, { t: "s", v: "", s: estiloTitulo });
     por(1, c, { t: "s", v: "", s: estiloLegenda });
   }
-  COLUNAS.forEach((coluna, c) => por(2, c, { t: "s", v: coluna.rotulo, s: cabecalho(false) }));
+  COLUNAS.forEach((coluna, c) => por(2, c, { t: "s", v: coluna.rotulo, s: cabecalho(Boolean(coluna.doCliente)) }));
   linhas.forEach((linha, i) => {
     const estilo = dado(i % 2 === 1);
     COLUNAS.forEach((coluna, c) => {
       const valor = coluna.valor(linha);
       if (typeof valor === "number") {
-        const s: CellStyle = { ...estilo, numFmt: coluna.real ? '"R$" #,##0.00' : undefined, alignment: { ...estilo.alignment, horizontal: "right" } };
+        const s: CellStyle = { ...estilo, numFmt: coluna.real ? '"R$" #,##0.00' : coluna.percentual ? "0%" : undefined, alignment: { ...estilo.alignment, horizontal: "right" } };
         por(3 + i, c, { t: "n", v: valor, s });
       } else por(3 + i, c, { t: "s", v: (valor ?? "").slice(0, 32000), s: estilo });
     });
@@ -836,7 +882,13 @@ export function montarPlanilhaDeNegociacao(linhas: LinhaNegociacao[], agora: Dat
 export async function planilhaDeNegociacao(ids: string[] | null): Promise<Buffer> {
   const todos = await idsTrabalhistas();
   const escolhidos = ids ? todos.filter((id) => ids.includes(id)) : todos;
-  const linhas = (await linhasDoPainel(escolhidos)).sort((a, b) => (a.cnj ?? "").localeCompare(b.cnj ?? ""));
+  // A Carteira Trabalhista importa este módulo: carregada só aqui, para não criar o ciclo na subida.
+  const { carregarCarteiraTrabalhista } = await import("./trabalhista-carteira-server");
+  const [negociacoes, carteira] = await Promise.all([linhasDoPainel(escolhidos), carregarCarteiraTrabalhista(escolhidos)]);
+  const daCarteira = new Map(carteira.map((linha) => [linha.id, linha]));
+  const linhas = negociacoes
+    .sort((a, b) => (a.cnj ?? "").localeCompare(b.cnj ?? ""))
+    .map((negociacao) => ({ negociacao, carteira: daCarteira.get(negociacao.processoId) }));
   return montarPlanilhaDeNegociacao(linhas);
 }
 
