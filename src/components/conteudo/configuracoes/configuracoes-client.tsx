@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
-import { AlertCircle, AtSign, BrainCircuit, CheckCircle2, Gauge, Loader2, PenTool, Rss } from "lucide-react";
+import { AlertCircle, AtSign, BrainCircuit, CheckCircle2, Gauge, Loader2, PenTool, Rss, Wallet } from "lucide-react";
 import { ConfigReferencias } from "./config-referencias";
+import { ConfigGasto } from "./config-gasto";
 import { Button } from "@/components/ui/button";
 import type { ContentTopic } from "@/lib/content-topics";
 import type { ContentFetchRun } from "@/lib/content-roteiros";
@@ -14,7 +15,7 @@ import { ConfigAprendizado } from "./config-aprendizado";
 import { ConfigFontes } from "./config-fontes";
 import { ConfigBusca, ConfigTexto } from "./config-regras";
 
-type TabId = "aprendizado" | "referencias" | "fontes" | "texto" | "busca";
+type TabId = "aprendizado" | "referencias" | "fontes" | "texto" | "busca" | "gasto";
 
 const TABS: { id: TabId; label: string; icon: typeof Rss }[] = [
   { id: "aprendizado", label: "Aprendizado", icon: BrainCircuit },
@@ -22,6 +23,7 @@ const TABS: { id: TabId; label: string; icon: typeof Rss }[] = [
   { id: "texto", label: "Texto da IA", icon: PenTool },
   { id: "fontes", label: "Fontes", icon: Rss },
   { id: "busca", label: "Busca", icon: Gauge },
+  { id: "gasto", label: "Gasto com IA", icon: Wallet },
 ];
 
 type HistoryEntry = Pick<LearningSnapshot, "id" | "createdAt" | "trigger" | "createdByName" | "postsAnalyzed" | "choicesAnalyzed" | "editsAnalyzed">;
@@ -198,6 +200,7 @@ export function ConfiguracoesClient() {
           ) : null}
           {tab === "texto" ? <ConfigTexto settings={draft} onChange={patchDraft} /> : null}
           {tab === "busca" ? <ConfigBusca settings={draft} onChange={patchDraft} runs={data.runs} /> : null}
+          {tab === "gasto" ? <ConfigGasto /> : null}
         </div>
       ) : null}
 

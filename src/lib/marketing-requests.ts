@@ -26,6 +26,9 @@ export function getDeadlineMoment(
 }
 
 import type { WorkflowStage, CompletionType } from "@/lib/constants";
+import { isContentBankRequestType } from "@/lib/planner-posts";
+import { requestBankCopyInBackground } from "@/lib/content-bank/client";
+import { reviewArtInBackground } from "@/lib/content-bank/art-review-client";
 
 export type UserRole = "admin" | "designer" | "solicitante";
 
@@ -365,7 +368,19 @@ export async function updateMarketingRequest(
     .single();
 
   if (error) return { data: null, error: error.message };
-  return { data: data as unknown as MarketingRequest, error: null };
+  const updated = data as unknown as MarketingRequest;
+  if (typeof window !== "undefined" && isContentBankRequestType(updated.request_type)) {
+    // Arte pronta para revisar (ou entrando no banco): o revisor confere a arte com o Word.
+    if (input.workflow_stage === "revisao" || input.workflow_stage === "concluido") reviewArtInBackground(id);
+    // Post ou reel concluído entra no banco: a IA já prepara legenda e mensagem do grupo lendo a arte.
+    if (
+      input.workflow_stage === "concluido" &&
+      (updated.completion_type == null || updated.completion_type === "design_concluido")
+    ) {
+      requestBankCopyInBackground("request", id);
+    }
+  }
+  return { data: updated, error: null };
 }
 
 export async function deleteMarketingRequest(

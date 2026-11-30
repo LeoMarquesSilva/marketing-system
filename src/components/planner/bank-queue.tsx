@@ -6,6 +6,7 @@ import { ptBR } from "date-fns/locale";
 import {
   CalendarPlus,
   ChevronRight,
+  FileText,
   Inbox,
   ListOrdered,
   Loader2,
@@ -29,6 +30,16 @@ import type { BankPriorityUpdate } from "@/lib/content-bank/types";
 import { cn } from "@/lib/utils";
 import { ContentTypeTag, PeopleAvatars } from "./calendar-item-parts";
 import { BankCover, ReasonChips, ordinal } from "./bank-parts";
+import { useArtReview } from "./art-review-context";
+import { ArtReviewChip } from "./art-review-panel";
+
+/** Selo do revisor de arte no card da fila. */
+function ArtReviewChipFor({ id }: { id: string }) {
+  const review = useArtReview(id);
+  return review ? <ArtReviewChip review={review} /> : null;
+}
+
+export type CopyBadge = "gerando" | "pronto" | "falhou" | "sem_arte";
 
 export interface BankQueueEntry {
   item: CalendarItem;
@@ -36,6 +47,26 @@ export interface BankQueueEntry {
   coverUrl: string | null;
   /** Título limpo (manchete da notícia, sem link nem veículo). */
   title: string;
+  /** Legenda e mensagem do grupo: prontas, sendo geradas, com erro ou à espera da arte. */
+  copyBadge: CopyBadge | null;
+}
+
+const COPY_BADGES: Record<CopyBadge, { label: string; className: string }> = {
+  pronto: { label: "Legenda e mensagem prontas", className: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+  gerando: { label: "Escrevendo legenda e mensagem…", className: "bg-[#eaf2f5] text-[#285f7a] ring-[#cfe4ea]" },
+  falhou: { label: "Textos: tentar de novo no detalhe", className: "bg-amber-50 text-amber-800 ring-amber-200" },
+  sem_arte: { label: "Textos saem quando a arte subir", className: "bg-slate-100 text-slate-600 ring-slate-200" },
+};
+
+function CopyBadgeChip({ badge }: { badge: CopyBadge | null }) {
+  if (!badge) return null;
+  const { label, className } = COPY_BADGES[badge];
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1", className)}>
+      {badge === "gerando" ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <FileText className="h-3.5 w-3.5" aria-hidden />}
+      {label}
+    </span>
+  );
 }
 
 type QuickUpdate = Omit<BankPriorityUpdate, "kind" | "id">;
@@ -164,6 +195,8 @@ function NextUpCard({ entry, props }: { entry: BankQueueEntry; props: BankQueueP
         <div className="flex flex-wrap items-center gap-2">
           <ContentTypeTag reel={isReelItem(item)} className="text-xs" />
           <AreaChip area={calendarItemArea(item)} />
+          <CopyBadgeChip badge={entry.copyBadge} />
+          {entry.item.kind === "request" ? <ArtReviewChipFor id={entry.item.id} /> : null}
         </div>
         <button type="button" onClick={() => props.onOpen(entry)} className="text-left">
           <h3 className="line-clamp-3 text-base font-semibold leading-snug text-slate-900 dark:text-white">{entry.title}</h3>
@@ -200,6 +233,8 @@ function OnDeckCard({ entry, props }: { entry: BankQueueEntry; props: BankQueueP
         <div className="flex flex-wrap items-center gap-2">
           <ContentTypeTag reel={isReelItem(item)} className="text-xs" />
           <AreaChip area={calendarItemArea(item)} />
+          <CopyBadgeChip badge={entry.copyBadge} />
+          {entry.item.kind === "request" ? <ArtReviewChipFor id={entry.item.id} /> : null}
         </div>
         <button type="button" onClick={() => props.onOpen(entry)} className="text-left">
           <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-slate-900 dark:text-white">{entry.title}</h3>
@@ -242,6 +277,8 @@ function QueueRow({
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <ContentTypeTag reel={isReelItem(item)} className="text-xs" />
             <AreaChip area={calendarItemArea(item)} />
+          <CopyBadgeChip badge={entry.copyBadge} />
+          {entry.item.kind === "request" ? <ArtReviewChipFor id={entry.item.id} /> : null}
             {people[0] ? <span className="truncate text-xs text-slate-500 dark:text-slate-400">{people[0].name}</span> : null}
           </div>
           <ReasonChips rank={rank} limit={2} />

@@ -9,6 +9,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
 import { OPENAI_DEFAULT_MODEL, openAIGenerationOptions } from "@/lib/openai-models";
 import { openAIKey } from "@/lib/openai-keys";
+import { logAiUsage } from "@/lib/ai-usage-server";
 import { fetchInstagramPosts } from "@/lib/instagram-posts";
 import { fetchArticleContent } from "@/lib/content-extraction";
 import { LEGAL_AREAS } from "@/lib/content-areas";
@@ -282,7 +283,7 @@ export async function refreshLearning(options: {
     .filter(Boolean)
     .join("\n");
 
-  const { object } = await generateObject({
+  const { object, usage } = await generateObject({
     model: contentOpenAI()(OPENAI_DEFAULT_MODEL),
     schema: playbookSchema,
     prompt: [
@@ -296,6 +297,7 @@ export async function refreshLearning(options: {
     ].join("\n"),
     ...openAIGenerationOptions(OPENAI_DEFAULT_MODEL, { reasoningEffort: "medium", temperature: 0.3 }),
   });
+  await logAiUsage({ feature: "gerador_aprendizado", model: OPENAI_DEFAULT_MODEL, usage });
 
   const playbook = object as LearningPlaybook;
   const { data, error } = await db
@@ -341,13 +343,14 @@ export async function scoreNewsRelevance(
   input: Omit<RelevancePromptInput, "relatedBlock">,
   related: RankedCandidate[] = [],
 ): Promise<RelevanceResult> {
-  const { object } = await generateObject({
+  const { object, usage } = await generateObject({
     model: openai(OPENAI_DEFAULT_MODEL),
     schema: relevanceSchema,
     prompt: buildRelevancePrompt({ ...input, relatedBlock: relatedCandidatesBlock(related) }),
     // Comparar com o histórico pede um pouco de raciocínio; sem histórico, resposta direta.
     ...openAIGenerationOptions(OPENAI_DEFAULT_MODEL, { reasoningEffort: related.length ? "low" : "none", temperature: 0.2 }),
   });
+  await logAiUsage({ feature: "gerador_relevancia", model: OPENAI_DEFAULT_MODEL, usage });
   const reference = object.referencia ? related[object.referencia - 1]?.candidate : undefined;
   const kind: RelatedKind = object.relacao !== "novo" && reference ? object.relacao : "novo";
   return {
@@ -544,11 +547,12 @@ export async function hasFollowupAlert(userId: string, roteiroId: string): Promi
 }
 
 export async function writeCarousel(openai: OpenAIProvider, input: CarouselPromptInput): Promise<string> {
-  const { text } = await generateText({
+  const { text, usage } = await generateText({
     model: openai(OPENAI_DEFAULT_MODEL),
     prompt: buildCarouselPrompt(input),
     ...openAIGenerationOptions(OPENAI_DEFAULT_MODEL, { reasoningEffort: "low", temperature: 0.7 }),
   });
+  await logAiUsage({ feature: "gerador_carrossel", model: OPENAI_DEFAULT_MODEL, usage });
   return text?.trim() ?? "";
 }
 

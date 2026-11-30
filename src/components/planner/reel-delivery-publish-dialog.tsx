@@ -39,6 +39,7 @@ import {
 } from "@/lib/planner-calendar-client";
 import { PeopleAvatars } from "./calendar-item-parts";
 import { BankPriorityPanel } from "./bank-priority-panel";
+import { BankCopyPanel } from "./bank-copy-panel";
 import type { BankDetailContext } from "@/lib/content-bank/types";
 
 interface ReelDeliveryPublishDialogProps {
@@ -162,6 +163,7 @@ function ReelDialogContent({
         </div>
 
         {bank && !isPublished ? <BankPriorityPanel bank={bank} /> : null}
+        {bank && !isPublished ? <BankCopyPanel bank={{ ...bank, caption: bank.caption ?? caption }} /> : null}
 
         <div className="grid gap-5 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
           <div className="space-y-4">

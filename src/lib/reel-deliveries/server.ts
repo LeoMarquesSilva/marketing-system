@@ -7,6 +7,7 @@ import { WORKFLOW_STAGES } from "@/lib/constants";
 import { generateObject } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { openAIKey } from "@/lib/openai-keys";
+import { logAiUsage } from "@/lib/ai-usage-server";
 import {
   REEL_AUDIO_MAX_BYTES,
   REEL_COPY_PROMPT,
@@ -966,13 +967,15 @@ export async function generateReelCopy(id: string, input: z.infer<typeof reelCop
     }
 
     const credit = await creditLine(db, id, row.area);
+    const reelModel = process.env.OPENAI_REELS_MODEL ?? "gpt-5.6-terra";
     const result = await generateObject({
-      model: createOpenAI({ apiKey: openAiKey() })(process.env.OPENAI_REELS_MODEL ?? "gpt-5.6-terra"),
+      model: createOpenAI({ apiKey: openAiKey() })(reelModel),
       schema: reelCopySchema,
       schemaName: "capa_e_legenda_reel",
       system: REEL_COPY_PROMPT,
       prompt: `Área: ${row.area}\nLinha de crédito (use exatamente): ${credit}\n\nTranscrição do vídeo:\n${transcript}`,
     });
+    await logAiUsage({ feature: "reels_texto", model: reelModel, usage: result.usage, refKind: "reel", refId: id });
 
     const fresh = await loadDeliveryRow(db, id);
     const keep = (current: string | null) => !input.overwrite && Boolean(current?.trim());

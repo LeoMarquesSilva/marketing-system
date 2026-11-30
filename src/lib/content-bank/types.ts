@@ -1,5 +1,6 @@
 /** Tipos do banco de conteúdo compartilhados entre o servidor e a aba Posts. */
 import type { DeliveryArtFile } from "@/lib/request-files/art-server";
+import type { BankCopyState } from "./copy";
 import type {
   BankManual,
   BankNewsInfo,
@@ -17,6 +18,8 @@ export interface BankRequestMeta {
   /** Matéria do Gerador que virou o post (para "Refazer com IA"). */
   roteiroId: string | null;
   caption: string | null;
+  /** Mensagem para o grupo da equipe (checklist do card). */
+  teamMessage: string | null;
   files: DeliveryArtFile[];
 }
 
@@ -24,6 +27,10 @@ export interface BankPriorityData {
   /** Chave `${kind}:${id}`. */
   settings: Record<string, BankPrioritySetting>;
   requests: Record<string, BankRequestMeta>;
+  /** Reels prontos: mensagem para o grupo da equipe. */
+  reels: Record<string, { teamMessage: string | null }>;
+  /** Estado da geração dos textos, chave `${kind}:${id}`. */
+  copy: Record<string, BankCopyState>;
   performance: BankPerformance | null;
 }
 
@@ -45,6 +52,8 @@ export interface BankDetailContext {
   news: BankNewsInfo | null;
   roteiroId: string | null;
   caption: string | null;
+  teamMessage: string | null;
+  copy: BankCopyState | null;
   files: DeliveryArtFile[];
 }
 

@@ -10,6 +10,8 @@ import { CONTENT_BANK_REQUEST_TYPES } from "@/lib/planner-posts";
 import { signRequestArt } from "@/lib/request-files/art-server";
 import type { BankNewsInfo, BankPerformance, BankPrioritySetting } from "./priority";
 import { bankSettingKey, type BankItemKind, type BankPriorityData, type BankRequestMeta } from "./types";
+import { TEAM_MESSAGE_CHECKLIST_LABEL, isCaptionLabel, type BankCopyState } from "./copy";
+import { COPY_COLUMNS, toCopyState } from "./copy-server";
 
 type SettingRow = {
   item_kind: BankItemKind;
@@ -83,7 +85,15 @@ export async function loadBankPriorityData(db: SupabaseClient): Promise<BankPrio
   const requests = (requestData ?? []) as { id: string; art_image_path: string | null }[];
   const ids = requests.map((request) => request.id);
 
-  const [{ data: settingData }, { data: roteiroData }, { data: checklistData }, filesByRequest, performance] = await Promise.all([
+  const [
+    { data: settingData },
+    { data: roteiroData },
+    { data: checklistData },
+    filesByRequest,
+    performance,
+    { data: copyData },
+    { data: reelData },
+  ] = await Promise.all([
     db.from("content_bank_priorities").select(SETTING_COLUMNS).limit(2000),
     ids.length
       ? db
@@ -96,7 +106,14 @@ export async function loadBankPriorityData(db: SupabaseClient): Promise<BankPrio
       : Promise.resolve({ data: [] }),
     signRequestArt(db, requests),
     loadPerformance(db).catch(() => null),
+    db.from("content_bank_copy").select(COPY_COLUMNS).limit(2000),
+    db.from("reel_deliveries").select("id, team_message").eq("status", "ready").limit(300),
   ]);
+
+  const copy: Record<string, BankCopyState> = {};
+  for (const row of (copyData ?? []) as Parameters<typeof toCopyState>[0][]) copy[bankSettingKey(row.item_kind, row.item_id)] = toCopyState(row);
+  const reels: Record<string, { teamMessage: string | null }> = {};
+  for (const row of (reelData ?? []) as { id: string; team_message: string | null }[]) reels[row.id] = { teamMessage: row.team_message?.trim() || null };
 
   const settings: Record<string, BankPrioritySetting> = {};
   for (const row of (settingData ?? []) as SettingRow[]) settings[bankSettingKey(row.item_kind, row.item_id)] = toSetting(row);
@@ -124,10 +141,12 @@ export async function loadBankPriorityData(db: SupabaseClient): Promise<BankPrio
   }
 
   const captions = new Map<string, string>();
+  const teamMessages = new Map<string, string>();
   for (const item of (checklistData ?? []) as { request_id: string; label: string; content: string | null }[]) {
-    if (/^legenda/i.test(item.label) && item.content?.trim() && !captions.has(item.request_id)) {
-      captions.set(item.request_id, item.content.trim());
-    }
+    const content = item.content?.trim();
+    if (!content) continue;
+    if (isCaptionLabel(item.label) && !captions.has(item.request_id)) captions.set(item.request_id, content);
+    if (item.label === TEAM_MESSAGE_CHECKLIST_LABEL && !teamMessages.has(item.request_id)) teamMessages.set(item.request_id, content);
   }
 
   const requestMeta: Record<string, BankRequestMeta> = {};
@@ -136,10 +155,11 @@ export async function loadBankPriorityData(db: SupabaseClient): Promise<BankPrio
       news: newsByRequest.get(id) ?? null,
       roteiroId: roteiroByRequest.get(id) ?? null,
       caption: captions.get(id) ?? null,
+      teamMessage: teamMessages.get(id) ?? null,
       files: filesByRequest.get(id) ?? [],
     };
   }
-  return { settings, requests: requestMeta, performance };
+  return { settings, requests: requestMeta, reels, copy, performance };
 }
 
 export const bankPriorityUpdateSchema = z

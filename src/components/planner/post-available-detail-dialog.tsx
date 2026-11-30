@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { DatePickerField } from "@/components/ui/date-picker-field";
-import { Link2, Copy, CheckCircle2, User, Building2, Archive } from "lucide-react";
+import { Link2, Copy, CheckCircle2, User, Building2, Archive, FileText } from "lucide-react";
 import type { MarketingRequest } from "@/lib/marketing-requests";
 import { updateMarketingRequest } from "@/lib/marketing-requests";
 import { getContentBankDisplayTitle, isReelRequest } from "@/lib/planner-posts";
@@ -19,9 +19,12 @@ import { fetchChecklistForRequest, type ChecklistItem } from "@/lib/request-chec
 import { ReelPublicationPanel } from "@/components/planner/reel-publication-panel";
 import { ArtCarousel, artSlideKind } from "@/components/planner/art-carousel";
 import { BankPriorityPanel } from "@/components/planner/bank-priority-panel";
+import { BankCopyPanel } from "@/components/planner/bank-copy-panel";
+import { ArtReviewPanel } from "@/components/planner/art-review-panel";
 import type { BankDetailContext } from "@/lib/content-bank/types";
 import { cleanBankTitle } from "@/lib/content-bank/priority";
 import { stripSourceSuffix } from "@/lib/content-generator/related";
+import { contentRoteiroWordHref, parseContentRoteiroWordId } from "@/lib/content-word";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 
@@ -45,7 +48,6 @@ export function PostAvailableDetailDialog({
   const [isMarking, setIsMarking] = useState(false);
   const [isArchiving, setIsArchiving] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [captionCopied, setCaptionCopied] = useState(false);
   const [checklistItems, setChecklistItems] = useState<ChecklistItem[]>([]);
 
   useEffect(() => {
@@ -135,12 +137,6 @@ export function PostAvailableDetailDialog({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleCopyCaption = async (caption: string) => {
-    await navigator.clipboard.writeText(caption);
-    setCaptionCopied(true);
-    setTimeout(() => setCaptionCopied(false), 2000);
-  };
-
   if (!request) return null;
 
   const isReel = isReelRequest(request);
@@ -150,6 +146,11 @@ export function PostAvailableDetailDialog({
   const rawTitle = getContentBankDisplayTitle(request);
   const displayTitle = bank?.news?.newsTitle ? stripSourceSuffix(bank.news.newsTitle) : cleanBankTitle(rawTitle) || rawTitle;
   const newsUrl = rawTitle.match(/https?:\/\/\S+/)?.[0] ?? null;
+  // O Gerador guarda no link da tarefa o Word com o texto aprovado do post (para conferir a arte).
+  // Abre pelo endereço da própria página: o login vai junto, com ou sem "www".
+  const wordId = parseContentRoteiroWordId(request.link);
+  const wordUrl = wordId ? contentRoteiroWordHref(wordId) : request.link?.trim() || null;
+  const isWordLink = Boolean(wordId || (wordUrl && /\.docx?(\?|$)/i.test(wordUrl)));
   const inBank = Boolean(bank) && !isAlreadyPosted;
   const slides = (bank?.files ?? []).map((file) => ({ id: file.id, url: file.url, name: file.name, kind: artSlideKind(file.contentType) }));
 
@@ -189,16 +190,28 @@ export function PostAvailableDetailDialog({
             <p className="text-sm font-medium text-foreground break-words line-clamp-3">
               {displayTitle}
             </p>
-            {newsUrl ? (
-              <a
-                href={newsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-              >
-                <Link2 className="h-3.5 w-3.5" aria-hidden />
-                Notícia original
-              </a>
+            {wordUrl || newsUrl ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {wordUrl ? (
+                  <Button variant="outline" size="sm" asChild>
+                    <a href={wordUrl} target="_blank" rel="noopener noreferrer" title="Texto aprovado do post, para conferir a arte">
+                      <FileText className="h-4 w-4 text-[#2b579a]" aria-hidden />
+                      {isWordLink ? "Abrir o Word do post" : "Link do pedido"}
+                    </a>
+                  </Button>
+                ) : null}
+                {newsUrl ? (
+                  <a
+                    href={newsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    <Link2 className="h-3.5 w-3.5" aria-hidden />
+                    Notícia original
+                  </a>
+                ) : null}
+              </div>
             ) : null}
           </div>
 
@@ -218,26 +231,16 @@ export function PostAvailableDetailDialog({
           </div>
 
           {inBank && bank ? (
-            <div className={cn("grid gap-4", slides.length > 0 && !isReel && "sm:grid-cols-[minmax(0,260px)_minmax(0,1fr)]")}>
-              {slides.length > 0 && !isReel ? <ArtCarousel slides={slides} label={`Arte: ${displayTitle}`} /> : null}
-              <div className="min-w-0 space-y-4">
-                <BankPriorityPanel key={bank.id} bank={bank} />
-                {bank.caption && !isReel ? (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-xs font-medium text-muted-foreground">Legenda</p>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopyCaption(bank.caption!)}>
-                        {captionCopied ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
-                        {captionCopied ? "Copiada" : "Copiar legenda"}
-                      </Button>
-                    </div>
-                    <p className="max-h-40 overflow-y-auto whitespace-pre-line rounded-md bg-muted/40 px-3 py-2 text-sm leading-relaxed text-foreground">
-                      {bank.caption}
-                    </p>
-                  </div>
-                ) : null}
+            <>
+              <div className={cn("grid gap-4", slides.length > 0 && !isReel && "sm:grid-cols-[minmax(0,260px)_minmax(0,1fr)]")}>
+                {slides.length > 0 && !isReel ? <ArtCarousel slides={slides} label={`Arte: ${displayTitle}`} /> : null}
+                <div className="min-w-0">
+                  <BankPriorityPanel key={bank.id} bank={bank} />
+                </div>
               </div>
-            </div>
+              {!isReel ? <ArtReviewPanel key={`revisao-${bank.id}`} requestId={bank.id} hasArt={bank.files.length > 0} /> : null}
+              <BankCopyPanel key={`textos-${bank.id}`} bank={bank} />
+            </>
           ) : null}
 
           {isReel ? (

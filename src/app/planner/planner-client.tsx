@@ -19,6 +19,9 @@ import { PostAvailableDetailDialog } from "@/components/planner/post-available-d
 import { ReelDeliveryPublishDialog } from "@/components/planner/reel-delivery-publish-dialog";
 import type { CalendarItem } from "@/lib/planner-calendar";
 import type { BankDetailContext } from "@/lib/content-bank/types";
+import { isContentBankRequestType } from "@/lib/planner-posts";
+import { ArtReviewsProvider } from "@/components/planner/art-review-context";
+import { ArtReviewBell } from "@/components/planner/art-review-bell";
 import type { PlannerReel } from "@/lib/reel-deliveries/types";
 import { useAuth } from "@/contexts/auth-context";
 import {
@@ -233,6 +236,12 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
     };
   }, [handleRefresh]);
 
+  // Revisor de arte: posts e reels (selo no card, aviso no topo e painel no detalhe).
+  const contentRequestIds = useMemo(
+    () => requests.filter((request) => isContentBankRequestType(request.request_type)).map((request) => request.id),
+    [requests]
+  );
+
   const handleCardClick = (request: MarketingRequest) => {
     setSelectedRequestId(request.id);
     setDetailOpen(true);
@@ -259,6 +268,7 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
   const tabLabels = { kanban: "Kanban", concluidos: "Concluídos", posts: "Posts" } as const;
 
   return (
+    <ArtReviewsProvider requestIds={contentRequestIds}>
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex gap-2 border-b flex-1">
@@ -282,6 +292,7 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
           })}
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <ArtReviewBell requests={requests} onOpen={handleCardClick} />
           <div
             className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium ${
               realtimeStatus === "connected"
@@ -399,5 +410,6 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
         designers={designers}
       />
     </div>
+    </ArtReviewsProvider>
   );
 }

@@ -56,7 +56,9 @@ import type { RequestPriority } from "@/lib/marketing-requests";
 import { RequestChecklistSection } from "@/components/planner/request-checklist-section";
 import { ReelVideoPreview } from "@/components/planner/reel-video-preview";
 import { fetchChecklistForRequest, REEL_LEONARDO_NAME, REEL_LEONARDO_STAGE, completeReelToContentBank, getReelChecklistProgress, type ChecklistItem } from "@/lib/request-checklist";
-import { isReelRequest } from "@/lib/planner-posts";
+import { isContentBankRequestType, isReelRequest } from "@/lib/planner-posts";
+import { reviewArtInBackground } from "@/lib/content-bank/art-review-client";
+import { ArtReviewPanel } from "@/components/planner/art-review-panel";
 import { LEONARDO_USER_ID } from "@/lib/planner-visibility";
 import { IdentityBriefingCardSection } from "@/components/briefings/identity-briefing-card-section";
 import { CertificadoWorkshopSection } from "@/components/planner/certificado-workshop-section";
@@ -657,9 +659,18 @@ export function KanbanCardDetail({
                 <Paperclip className="h-4 w-4 shrink-0" aria-hidden />
                 Arquivos da arte
               </h4>
-              <RequestFilesField requestId={request.id} canEdit={Boolean(canUseTimesheet || isAdmin)} />
+              <RequestFilesField
+                requestId={request.id}
+                canEdit={Boolean(canUseTimesheet || isAdmin)}
+                onUploaded={isContentBankRequestType(request.request_type) ? () => reviewArtInBackground(request.id) : undefined}
+              />
             </section>
           )}
+
+          {/* Revisor de arte: confere cada slide com o Word do post e vira pedido de ajuste */}
+          {isContentBankRequestType(request.request_type) && !request.reel_delivery_id && !isReel ? (
+            <ArtReviewPanel requestId={request.id} />
+          ) : null}
 
           {/* Capa de Reels: a arte é uma imagem no sistema; vídeo do reel; ou link da arte */}
           {request.reel_delivery_id ? (

@@ -22,6 +22,8 @@ import { useTimer } from "@/contexts/timer-context";
 import { useStopwatchState } from "@/hooks/use-stopwatch";
 import { IdentityBriefingStatusBadge } from "@/components/briefings/identity-briefing-status-badge";
 import { getTitleTag } from "@/lib/planner-title-tag";
+import { useArtReview } from "@/components/planner/art-review-context";
+import { ArtReviewChip } from "@/components/planner/art-review-panel";
 
 function getInitials(name: string) {
   return name
@@ -119,6 +121,7 @@ export function KanbanCard({
   const [previewComments, setPreviewComments] = useState<RequestComment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
 
+  const artReview = useArtReview(request.id);
   const { activeEntry } = useTimer();
   const isTimerActive = activeEntry?.request_id === request.id;
   const { display: liveElapsed, warning: timerWarning } = useStopwatchState(
@@ -347,6 +350,13 @@ export function KanbanCard({
             )}
           </div>
         )}
+
+        {/* Revisor de arte: erro de texto na arte (comparada com o Word do post) */}
+        {artReview ? (
+          <div>
+            <ArtReviewChip review={artReview} />
+          </div>
+        ) : null}
 
         {/* Descrição */}
         {!compact && request.description && (

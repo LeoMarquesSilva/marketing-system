@@ -4,6 +4,7 @@ import { generateText } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { OPENAI_DEFAULT_MODEL, openAIGenerationOptions } from "./openai-models";
 import { openAIKey } from "./openai-keys";
+import { logAiUsage } from "./ai-usage-server";
 import type { ContentTopic } from "./content-topics";
 import {
   CONTENT_MAX_AGE_DAYS,
@@ -136,11 +137,12 @@ export async function resolveNewsArea(
 ): Promise<{ area: string; skip: boolean }> {
   const prompt = buildClassifyPrompt(title, snippet, topicLegalArea);
 
-  const { text } = await generateText({
+  const { text, usage } = await generateText({
     model: openai(OPENAI_DEFAULT_MODEL),
     prompt,
     ...openAIGenerationOptions(OPENAI_DEFAULT_MODEL, { reasoningEffort: "none", temperature: 0.1 }),
   });
+  await logAiUsage({ feature: "gerador_area", model: OPENAI_DEFAULT_MODEL, usage });
 
   const rawText = text?.trim() ?? "";
   if (isIrrelevantResponse(rawText)) {

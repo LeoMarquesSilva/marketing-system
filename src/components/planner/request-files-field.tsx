@@ -32,10 +32,13 @@ export function RequestFilesField({
   requestId,
   canEdit,
   onFilesChange,
+  onUploaded,
 }: {
   requestId: string;
   canEdit: boolean;
   onFilesChange?: (files: RequestFile[]) => void;
+  /** Depois de subir arquivos novos (ex.: o revisor confere a arte nova). */
+  onUploaded?: () => void;
 }) {
   const { profile } = useAuth();
   const [files, setFiles] = useState<RequestFile[]>([]);
@@ -87,6 +90,7 @@ export function RequestFilesField({
       applyFiles(next);
       setUploading(null);
       if (input.current) input.current.value = "";
+      if (next.length > files.length) onUploaded?.();
     }
   }
 

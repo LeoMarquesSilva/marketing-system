@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { DndContext, DragEndEvent, DragStartEvent, DragOverlay, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { Input } from "@/components/ui/input";
 import { DatePickerField } from "@/components/ui/date-picker-field";
@@ -13,7 +13,7 @@ import { CALENDAR_DRAG_TYPE, ScheduleGrid } from "./schedule-grid";
 import { ScheduleDisponivelCard, ScheduleItemOverlay, type DisponivelAgeTier } from "./schedule-disponivel-card";
 import { AreaRotationPanel } from "./area-rotation-panel";
 import { ContentTypeTag, PeopleAvatars, RotationHintTag, type RotationHint } from "./calendar-item-parts";
-import { BankQueue, type BankQueueEntry } from "./bank-queue";
+import { BankQueue, type BankQueueEntry, type CopyBadge } from "./bank-queue";
 import {
   Search,
   ExternalLink,
@@ -56,7 +56,9 @@ import { publishCalendarItemOn, returnReelToBank } from "@/lib/planner-calendar-
 import { updateMarketingRequest } from "@/lib/marketing-requests";
 import { cleanBankTitle, rankContentBank, type BankRankInput, type RankedBankItem } from "@/lib/content-bank/priority";
 import { stripSourceSuffix } from "@/lib/content-generator/related";
-import { BANK_PRIORITY_EVENT, fetchBankPriorityData, saveBankPrioritySetting } from "@/lib/content-bank/client";
+import { BANK_PRIORITY_EVENT, fetchBankPriorityData, requestBankCopy, saveBankPrioritySetting } from "@/lib/content-bank/client";
+import { reviewArtNow } from "@/lib/content-bank/art-review-client";
+import { useArtReviews } from "./art-review-context";
 import { bankSettingKey, type BankDetailContext, type BankPriorityData, type BankPriorityUpdate } from "@/lib/content-bank/types";
 import { ImportInstagramPostsDialog } from "./import-instagram-posts-dialog";
 import { Button } from "@/components/ui/button";
@@ -96,6 +98,17 @@ function coverOf(item: CalendarItem, data: BankPriorityData | null): string | nu
 
 function bankKind(item: CalendarItem): "request" | "reel" {
   return item.kind === "reel" ? "reel" : "request";
+}
+
+/** Selo dos textos de publicação no card da fila. */
+function copyBadgeOf(item: CalendarItem, data: BankPriorityData | null, generating: ReadonlySet<string>): CopyBadge | null {
+  if (!data) return null;
+  if (generating.has(item.id)) return "gerando";
+  const kind = bankKind(item);
+  const state = data.copy[bankSettingKey(kind, item.id)];
+  if (state) return state.status;
+  if (kind === "request" && (data.requests[item.id]?.files.length ?? 0) === 0) return "sem_arte";
+  return null;
 }
 
 function formatDay(value: string | null | undefined): string {
@@ -413,6 +426,57 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
     return () => window.removeEventListener(BANK_PRIORITY_EVENT, reload);
   }, []);
 
+  // Textos de publicação: o que entrou no banco sem legenda/mensagem é gerado aqui, um por vez
+  // (normalmente já saiu na conclusão da tarefa; isto cobre o que ficou para trás).
+  // Revisor de arte: post do banco ainda sem revisão também passa (o servidor não repete a mesma arte).
+  const { reviews: artReviews } = useArtReviews();
+  const copyAttempted = useRef(new Set<string>());
+  const copyQueue = useRef<{ kind: "request" | "reel"; id: string; task: "copy" | "review" }[]>([]);
+  const copyRunning = useRef(false);
+  const [copyGenerating, setCopyGenerating] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!bankData) return;
+    for (const item of bankItems) {
+      const kind = bankKind(item);
+      const key = bankSettingKey(kind, item.id);
+      const hasFiles = kind === "request" && (bankData.requests[item.id]?.files.length ?? 0) > 0;
+      if (hasFiles && !artReviews[item.id] && !copyAttempted.current.has(`review:${key}`)) {
+        copyAttempted.current.add(`review:${key}`);
+        copyQueue.current.push({ kind, id: item.id, task: "review" });
+      }
+      if (copyAttempted.current.has(key) || bankData.copy[key]) continue;
+      const ready =
+        kind === "request" ? hasFiles : item.kind === "reel" && !bankData.reels[item.id]?.teamMessage && Boolean(item.reel.caption?.trim());
+      if (!ready) continue;
+      copyAttempted.current.add(key);
+      copyQueue.current.push({ kind, id: item.id, task: "copy" });
+    }
+    if (copyRunning.current || copyQueue.current.length === 0) return;
+    copyRunning.current = true;
+    const run = async () => {
+      await Promise.resolve();
+      while (copyQueue.current.length > 0) {
+        const next = copyQueue.current.shift()!;
+        if (next.task === "copy") setCopyGenerating((prev) => new Set(prev).add(next.id));
+        try {
+          if (next.task === "review") await reviewArtNow(next.id);
+          else await requestBankCopy({ kind: next.kind, id: next.id, mode: "auto" });
+        } catch {
+          // Fica marcado como "falhou" no detalhe, com o botão de tentar de novo.
+        }
+        if (next.task === "copy") {
+          setCopyGenerating((prev) => {
+            const rest = new Set(prev);
+            rest.delete(next.id);
+            return rest;
+          });
+        }
+      }
+      copyRunning.current = false;
+    };
+    void run();
+  }, [bankData, bankItems, artReviews]);
+
   const today = format(new Date(), "yyyy-MM-dd");
   const ranking = useMemo(() => {
     const inputs: BankRankInput[] = bankItems.map((item) => {
@@ -453,9 +517,10 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
           rank,
           coverUrl: coverOf(item, bankData),
           title: newsTitle ? stripSourceSuffix(newsTitle) : cleanBankTitle(calendarItemTitle(item)),
+          copyBadge: copyBadgeOf(item, bankData, copyGenerating),
         };
       });
-  }, [ranking, bankItems, filteredIds, bankData]);
+  }, [ranking, bankItems, filteredIds, bankData, copyGenerating]);
 
   // No calendário, a faixa do banco segue a ordem da fila.
   const disponivel = useMemo(() => queueEntries.map((entry) => entry.item), [queueEntries]);
@@ -472,7 +537,9 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
         setting: bankData?.settings[bankSettingKey(kind, item.id)] ?? null,
         news: meta?.news ?? null,
         roteiroId: meta?.roteiroId ?? null,
-        caption: meta?.caption ?? null,
+        caption: item.kind === "reel" ? item.reel.caption : (meta?.caption ?? null),
+        teamMessage: kind === "request" ? (meta?.teamMessage ?? null) : (bankData?.reels[item.id]?.teamMessage ?? null),
+        copy: bankData?.copy[bankSettingKey(kind, item.id)] ?? null,
         files: meta?.files ?? [],
       };
     },
