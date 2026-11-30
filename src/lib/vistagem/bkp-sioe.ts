@@ -131,22 +131,35 @@ function diaEmSaoPaulo(instante: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(instante));
 }
 
+/** Dia útil do D+1: não é sábado, domingo nem feriado de sp_feriados. */
+function ehDiaUtilDoD1(iso: string, feriados: Set<string>): boolean {
+  const semana = new Date(`${iso}T12:00:00Z`).getUTCDay();
+  return semana !== 0 && semana !== 6 && !feriados.has(iso);
+}
+
+/** Primeiro dia útil depois de `iso` (até 15 dias). */
+function proximoDiaUtilDoD1(iso: string, feriados: Set<string>): string | null {
+  const [ano, mes, dia] = iso.split("-").map(Number);
+  for (let i = 1; i <= 15; i++) {
+    const candidato = new Date(Date.UTC(ano, mes - 1, dia + i, 12)).toISOString().slice(0, 10);
+    if (ehDiaUtilDoD1(candidato, feriados)) return candidato;
+  }
+  return null;
+}
+
 /**
  * "Vistado em D+1" (computeVistadoD1 do SIOE): vistado até 12h (São Paulo) do próximo dia útil depois do dia da
- * disponibilização, sem sábado, domingo e feriados de sp_feriados. Não vistado: null.
+ * disponibilização, sem sábado, domingo e feriados de sp_feriados. Disponibilizada em dia não útil (ex.: feriado de
+ * 20/11/2026), a contagem começa no próximo dia útil: 20/11 → 24/11 12h. Não vistado: null.
  */
 export function vistadoD1(disponibilizado: string | null, vistadoEm: string | null, feriados: Set<string>): "Sim" | "Não" | null {
   if (!disponibilizado || !vistadoEm) return null;
-  const [ano, mes, dia] = diaEmSaoPaulo(disponibilizado).split("-").map(Number);
-  for (let i = 1; i <= 15; i++) {
-    const data = new Date(Date.UTC(ano, mes - 1, dia + i, 12));
-    const iso = data.toISOString().slice(0, 10);
-    const semana = data.getUTCDay();
-    if (semana === 0 || semana === 6 || feriados.has(iso)) continue;
-    // São Paulo não tem horário de verão desde 2019: 12h de lá = 15h UTC.
-    return new Date(vistadoEm).getTime() <= new Date(`${iso}T12:00:00-03:00`).getTime() ? "Sim" : "Não";
-  }
-  return null;
+  const dia = diaEmSaoPaulo(disponibilizado);
+  const base = ehDiaUtilDoD1(dia, feriados) ? dia : proximoDiaUtilDoD1(dia, feriados);
+  const limite = base ? proximoDiaUtilDoD1(base, feriados) : null;
+  if (!limite) return null;
+  // São Paulo não tem horário de verão desde 2019: 12h de lá = 15h UTC.
+  return new Date(vistadoEm).getTime() <= new Date(`${limite}T12:00:00-03:00`).getTime() ? "Sim" : "Não";
 }
 
 export interface PublicacaoParaBkp {
