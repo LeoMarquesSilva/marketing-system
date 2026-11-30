@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { comAtor, lerJson } from "@/lib/pastas/server";
+import { comAtor, emSegundoPlano, lerJson } from "@/lib/pastas/server";
 import { criarSolicitacao, enviarParaCentral, listarSolicitacoes, sincronizarComCentral } from "@/lib/pastas/solicitacoes-server";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +11,7 @@ export const maxDuration = 60;
  */
 export async function GET() {
   return comAtor(async (ator) => {
-    after(() => sincronizarComCentral().then(() => undefined));
+    after(emSegundoPlano(() => sincronizarComCentral()));
     return listarSolicitacoes(ator);
   });
 }
@@ -20,7 +20,7 @@ export async function GET() {
 export async function POST(request: Request) {
   return comAtor(async (ator) => {
     const criado = await criarSolicitacao(await lerJson(request), ator);
-    after(() => enviarParaCentral([criado.id]).then(() => undefined));
+    after(emSegundoPlano(() => enviarParaCentral([criado.id])));
     return criado;
   });
 }

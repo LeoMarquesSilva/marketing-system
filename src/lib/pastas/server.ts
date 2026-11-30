@@ -92,6 +92,15 @@ export async function comAtor<T>(acao: (ator: AtorDaSessao) => Promise<T>): Prom
   }
 }
 
+/** Para o `after()`: a leitura ou a gravação na Central depois da resposta; a falha fica numa linha do log. */
+export function emSegundoPlano(tarefa: () => Promise<unknown>): () => Promise<void> {
+  return () =>
+    tarefa().then(
+      () => undefined,
+      (erro: unknown) => console.error("[pastas] em segundo plano:", erro instanceof Error ? erro.message : erro)
+    );
+}
+
 export async function lerJson(request: Request): Promise<Record<string, unknown>> {
   try {
     const corpo = await request.json();

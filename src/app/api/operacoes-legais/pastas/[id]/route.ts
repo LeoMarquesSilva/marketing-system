@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { comAtor, lerJson } from "@/lib/pastas/server";
+import { comAtor, emSegundoPlano, lerJson } from "@/lib/pastas/server";
 import { agir, detalheDaSolicitacao, enviarParaCentral } from "@/lib/pastas/solicitacoes-server";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ export async function PATCH(request: Request, { params }: Contexto) {
   const { id } = await params;
   return comAtor(async (ator) => {
     const detalhe = await agir(id, await lerJson(request), ator);
-    after(() => enviarParaCentral([id]).then(() => undefined));
+    after(emSegundoPlano(() => enviarParaCentral([id])));
     return detalhe;
   });
 }
