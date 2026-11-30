@@ -18,6 +18,9 @@ As **Reuniões 1:1** também já estão no ORQESTRAI desde 19/11/2026, conforme 
 | Arquivo | Fonte | O que tem |
 |---|---|---|
 | [proposta-feedback.md](proposta-feedback.md) | Histórico do Feedz (23/11/2026) + benchmark | **Feedback contínuo**: uso real (496 feedbacks), benchmark, proposta e as 10 decisões de 23/11/2026 |
+| [proposta-avaliacao.md](proposta-avaliacao.md) | Feedz (ciclos 2025 e 2026, 24/11/2026) + benchmark | **Avaliação de competências**: uso real (47/48 participantes, notas, 9Box quebrado), benchmark, proposta e as 12 decisões dele (comitê de calibração, sem 9Box, evidências e IA, devolutiva pela 1:1, PDI em rascunho) |
+| [proposta-comunicados.md](proposta-comunicados.md) | Feedz (81 comunicados, 24/11/2026) + benchmark | **Comunicados** (construído em 24/11/2026, só RH e admin): uso real (64% só arte, leitura de 68%, 536 curtidas e 21 comentários), benchmark, 12 decisões (informativo × leitura obrigatória, mural, botão de ação com cliques) e a importação dos 81 |
+| [proposta-celebracoes.md](proposta-celebracoes.md) | Feedz (240 celebrações, 24/11/2026) + benchmark | **Celebrações** (proposta, esperando decisões): 61% são artes de aniversário postadas à mão (as automáticas do Feedz estão desligadas), 24% são avisos e 15% conquistas; mural único com datas automáticas, conquistas e reconhecimentos do Feedback |
 | [oportunidades.md](oportunidades.md) | Conta da empresa (19/11/2026) + o que o ORQESTRAI já tem | **O que mais dá para trazer**, com o uso real de cada módulo, esforço e ordem sugerida |
 | [telas-logado.md](telas-logado.md) | Conta da empresa no Feedz, perfil admin | **Uso real**: menu contratado, configurações ligadas, modelo de dados do PDI pela API interna, critérios da avaliação, categorias de 1:1, pontos da gamificação, mapa de 214 endpoints |
 | [pdi-e-1-1.md](pdi-e-1-1.md) | Central de ajuda (PDI e 1:1) | Especificação completa dos dois módulos |

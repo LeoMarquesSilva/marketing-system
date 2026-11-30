@@ -63,6 +63,37 @@ export function personOf(ctx: TeamContext, id: string | null): PdiPerson | null 
   return ctx.people.get(id) ?? { ...UNKNOWN_PERSON, id };
 }
 
+export interface LeaderProfile {
+  employeeId: string;
+  position: string | null;
+  department: string | null;
+  accessMode: FeriasAccessMode | null;
+  areaScope: string[] | null;
+}
+
+/**
+ * Quem uma pessoa lidera: diretos e indiretos pelo gestor direto + liderança por área (a mesma das
+ * Férias, pelo cargo e pelo escopo em Usuários). Nunca inclui a própria pessoa.
+ */
+export function computeTeam(leader: LeaderProfile, links: Map<string, EmployeeLink>): Set<string> {
+  const team = new Set<string>(collectReports(leader.employeeId, links.values()));
+  const area = resolveFeriasAccess({
+    role: null,
+    permissions: [],
+    accessMode: leader.accessMode,
+    areaScope: leader.areaScope,
+    position: leader.position,
+    department: leader.department,
+  });
+  if (area.level === "viewer") {
+    for (const link of links.values()) {
+      if (link.is_active && employeeMatchesFeriasAccess(link.department, area)) team.add(link.id);
+    }
+  }
+  team.delete(leader.employeeId);
+  return team;
+}
+
 /**
  * Monta o contexto da sessão. `gate` recebe o perfil antes de carregar o cadastro e pode
  * barrar o acesso (ex.: módulo em teste só para admin ou RH).
@@ -116,24 +147,18 @@ export async function resolveTeamContext(
     }
   }
 
-  const team = new Set<string>();
-  if (self) {
-    for (const id of collectReports(self.id, links.values())) team.add(id);
-    const area = resolveFeriasAccess({
-      role: null,
-      permissions: [],
-      accessMode: profile.ferias_access_mode as FeriasAccessMode | null,
-      areaScope: profile.ferias_area_scope as string[] | null,
-      position: self.position,
-      department: self.department,
-    });
-    if (area.level === "viewer") {
-      for (const link of links.values()) {
-        if (link.is_active && employeeMatchesFeriasAccess(link.department, area)) team.add(link.id);
-      }
-    }
-    team.delete(self.id);
-  }
+  const team = self
+    ? computeTeam(
+        {
+          employeeId: self.id,
+          position: self.position,
+          department: self.department,
+          accessMode: profile.ferias_access_mode as FeriasAccessMode | null,
+          areaScope: profile.ferias_area_scope as string[] | null,
+        },
+        links
+      )
+    : new Set<string>();
 
   return {
     db,

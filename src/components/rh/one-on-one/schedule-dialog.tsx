@@ -67,6 +67,7 @@ export function ScheduleDialog({
   pairs,
   initialPair,
   reschedule,
+  initialCategoryId,
   onClose,
   onDone,
 }: {
@@ -79,6 +80,8 @@ export function ScheduleDialog({
     ends_at: string;
     room_key: string | null;
   };
+  /** Categoria já escolhida (ex.: devolutiva da avaliação de competências). */
+  initialCategoryId?: string | null;
   onClose: () => void;
   onDone: (warning: string | null) => void;
 }) {
@@ -92,7 +95,7 @@ export function ScheduleDialog({
   );
   const [leaderId, memberId] = pairKey.split(":");
   const [detail, setDetail] = useState<OneOnOnePairDetail | null>(null);
-  const [categoryId, setCategoryId] = useState<string>(NONE);
+  const [categoryId, setCategoryId] = useState<string>(initialCategoryId ?? NONE);
   const startLocal = reschedule ? isoToLocal(reschedule.starts_at) : null;
   const [date, setDate] = useState(
     startLocal?.slice(0, 10) ?? todayInBrasilia(),

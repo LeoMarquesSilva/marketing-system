@@ -46,6 +46,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmployeeAvatar } from "@/components/ferias/employee-avatar";
 import { BirthdayArtsDialog } from "@/components/inicio/birthday-arts-dialog";
+import { ComunicadosMural } from "@/components/comunicados/comunicados-mural";
+import { canSeeCelebrations, canSeeComms, canSeeTeamPanel } from "@/lib/access-control";
+import { TeamSummaryCard } from "@/components/inicio/team-summary-card";
 import { MyCelebrationNotice, TeamCelebrations, keyOf as celebrationKeyOf } from "@/components/inicio/team-celebrations";
 import { NavBadgePill, sumBadges, useNavBadges } from "@/components/layout/nav-badges";
 import { ToolLogo } from "@/components/rh/registration/welcome-ui";
@@ -1144,6 +1147,10 @@ export function InicioClient() {
         </Block>
       </div>
 
+      {canSeeTeamPanel(profile) && <TeamSummaryCard />}
+
+      {canSeeComms(profile) && <ComunicadosMural />}
+
       <div className="grid gap-5 lg:grid-cols-12">
         <Block
           icon={LayoutGrid}
@@ -1170,6 +1177,12 @@ export function InicioClient() {
         hint="Parabenize quem comemora hoje e nesta semana"
         action={
           <div className="flex shrink-0 items-center gap-3">
+            {canSeeCelebrations(profile) && (
+              <Link href="/celebracoes" className={TEXT_LINK}>
+                Ver o mural
+                <ArrowRight className="size-3.5" aria-hidden />
+              </Link>
+            )}
             {data?.canManageBirthdayArts && (
               <button type="button" onClick={() => setArtsOpen(true)} className={TEXT_LINK}>
                 <ImagePlus className="size-3.5" aria-hidden />

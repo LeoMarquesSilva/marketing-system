@@ -36,6 +36,8 @@ export interface NotificationEmailInput {
   link: string;
   button?: string;
   baseUrl?: string;
+  /** Lista curta abaixo da frase (ex.: as datas da semana no resumo das celebrações). */
+  items?: string[];
 }
 
 export function buildNotificationEmail(input: NotificationEmailInput): { subject: string; html: string } {
@@ -45,6 +47,7 @@ export function buildNotificationEmail(input: NotificationEmailInput): { subject
   const title = escapeHtml(input.title);
   const intro = escapeHtml(input.intro);
   const button = escapeHtml(input.button ?? "Abrir no ORQESTRAI");
+  const items = (input.items ?? []).map((item) => `<li style="margin:0 0 6px 0;">${escapeHtml(item)}</li>`).join("");
   const assets = `${base}/rh/boas-vindas/email`;
   const font = "'Montserrat', Arial, Helvetica, sans-serif";
 
@@ -80,6 +83,7 @@ export function buildNotificationEmail(input: NotificationEmailInput): { subject
     </td></tr>
     <tr><td class="px" style="padding:30px 44px 0 44px;font-family:${font};color:${TEXT};">
       <p style="margin:0 0 22px 0;font-size:15px;line-height:25px;color:#3A4248;">${intro}</p>
+      ${items ? `<ul style="margin:-8px 0 24px 0;padding:0 0 0 20px;font-size:15px;line-height:23px;color:#3A4248;">${items}</ul>` : ""}
       <a href="${url}" style="display:inline-block;background:${NAVY};border-radius:8px;padding:14px 28px;font-family:${font};font-size:15px;line-height:20px;font-weight:600;color:#ffffff;text-decoration:none;">${button}</a>
     </td></tr>
     <tr><td class="px" style="padding:30px 44px 36px 44px;">

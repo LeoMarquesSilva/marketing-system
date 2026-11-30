@@ -185,6 +185,8 @@ export interface PdiPlanDetail extends PdiPlanSummary {
 /** Payload do editor: plano inteiro, com ids das frentes e ações que já existem. */
 export interface PdiPlanInput {
   employee_id: string;
+  /** Nome do ciclo de avaliação de onde o plano nasceu (origem "avaliação"). */
+  origin_label?: string | null;
   manager_employee_id?: string | null;
   type_id: string | null;
   title: string;

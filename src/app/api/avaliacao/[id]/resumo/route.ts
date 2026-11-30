@@ -1,0 +1,22 @@
+import { NextResponse } from "next/server";
+import { toRhApiError } from "@/lib/rh/qualifications/server";
+import { summarizePeriod } from "@/lib/rh/avaliacao/server";
+
+export const dynamic = "force-dynamic";
+
+type Params = { params: Promise<{ id: string }> };
+
+function fail(error: unknown) {
+  const apiError = toRhApiError(error);
+  return NextResponse.json(apiError.body, { status: apiError.status });
+}
+
+
+export async function POST(_request: Request, { params }: Params) {
+  try {
+    const { id } = await params;
+    return NextResponse.json(await summarizePeriod(id));
+  } catch (error) {
+    return fail(error);
+  }
+}

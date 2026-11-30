@@ -73,6 +73,7 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   { key: "/custos-projetos", label: "Custos de projetos" },
   { key: "/icp", label: "ICP (cliente ideal)", manualOnly: true },
   { key: "/rh", label: "RH (férias, dados cadastrais, organograma, boas práticas e gestão de PDI)", manualOnly: true },
+  { key: "/rh/comunicados", label: "Comunicados · publicar para toda a empresa", manualOnly: true },
   { key: "/pe27", label: "PE27 · Planejamento 2027 (só leitura)", manualOnly: true },
   { key: "/pe27/editar", label: "PE27 · editar decisões, alavancas e metas", manualOnly: true },
   { key: "/documentario", label: "Minidocumentário 10 anos (ver e aprovar)", manualOnly: true },
@@ -178,6 +179,127 @@ export function canManageFeedback(profile: AccessProfile | null | undefined): bo
 /** Quem usa o feedback (e o sino geral) enquanto a trava estiver ligada. */
 export function canSeeFeedback(profile: AccessProfile | null | undefined): boolean {
   return FEEDBACK_HR_ONLY ? hasRhKey(profile) : true;
+}
+
+/**
+ * Trava de lançamento da Avaliação de competências (telas e API): com true, só RH completo e admin.
+ * Decisão de 24/11/2026 (docs/feedz/proposta-avaliacao.md). Para liberar, trocar para false.
+ */
+export const REVIEW_HR_ONLY = true;
+
+export function isReviewPath(pathname: string): boolean {
+  return pathname === "/avaliacao" || pathname.startsWith("/avaliacao/") || pathname === "/rh/avaliacao" || pathname.startsWith("/rh/avaliacao/");
+}
+
+/** Gestão da avaliação (/rh/avaliacao): RH completo e admin. */
+export function canManageReview(profile: AccessProfile | null | undefined): boolean {
+  return hasRhKey(profile);
+}
+
+/** Quem usa "Minhas avaliações" enquanto a trava estiver ligada. */
+export function canSeeReview(profile: AccessProfile | null | undefined): boolean {
+  return REVIEW_HR_ONLY ? hasRhKey(profile) : true;
+}
+
+/**
+ * Trava de lançamento dos Comunicados (telas, API, mural da tela inicial e janela de entrada):
+ * com true, só RH completo e admin. Decisão de 24/11/2026 (docs/feedz/proposta-comunicados.md).
+ * Para liberar, trocar para false.
+ */
+export const COMMS_HR_ONLY = true;
+
+/** Chave de permissão: publicar comunicados para toda a empresa sem ser do RH (ex.: Marketing). */
+export const COMMS_PUBLISH_KEY = "/rh/comunicados";
+
+export function isCommsPath(pathname: string): boolean {
+  return (
+    pathname === "/comunicados" ||
+    pathname.startsWith("/comunicados/") ||
+    pathname === COMMS_PUBLISH_KEY ||
+    pathname.startsWith(`${COMMS_PUBLISH_KEY}/`)
+  );
+}
+
+/** Quem lê comunicados (página, mural e janela de entrada) enquanto a trava estiver ligada. */
+export function canSeeComms(profile: AccessProfile | null | undefined): boolean {
+  return COMMS_HR_ONLY ? hasRhKey(profile) : true;
+}
+
+/**
+ * Quem vê a Gestão no menu: RH, admin, área Marketing e quem tem a chave. Líderes também publicam
+ * (só para a própria equipe), mas entram pelo botão da página; a API refaz a conta.
+ */
+export function canPublishCommsToAll(profile: AccessProfile | null | undefined): boolean {
+  if (COMMS_HR_ONLY) return hasRhKey(profile);
+  return hasRhKey(profile) || profile?.department === "Marketing" || Boolean(profile?.permissions?.includes(COMMS_PUBLISH_KEY));
+}
+
+/**
+ * Trava de lançamento do mural de Celebrações (telas e API): com true, só RH completo e admin.
+ * O bloco de aniversários da tela inicial continua para todos. Decisão de 24/11/2026
+ * (docs/feedz/proposta-celebracoes.md). Para liberar, trocar para false.
+ */
+export const CELEB_HR_ONLY = true;
+
+export function isCelebrationsPath(pathname: string): boolean {
+  return (
+    pathname === "/celebracoes" ||
+    pathname.startsWith("/celebracoes/") ||
+    pathname === "/rh/celebracoes" ||
+    pathname.startsWith("/rh/celebracoes/")
+  );
+}
+
+/** Quem vê o mural (e publica conquistas e avisos) enquanto a trava estiver ligada. */
+export function canSeeCelebrations(profile: AccessProfile | null | undefined): boolean {
+  return CELEB_HR_ONLY ? hasRhKey(profile) : true;
+}
+
+/**
+ * Trava de lançamento do Painel do gestor (/equipe, /rh/equipe, API, cartão da tela inicial e resumo
+ * semanal): com true, só RH completo e admin. Decisão de 26/11/2026 (docs/feedz/proposta-painel-gestor.md).
+ * O painel lê PDI, 1:1 e Feedback, então só faz sentido liberar depois deles. Para liberar, trocar para false.
+ */
+export const TEAM_PANEL_HR_ONLY = true;
+
+export function isTeamPanelPath(pathname: string): boolean {
+  return pathname === "/equipe" || pathname.startsWith("/equipe/") || pathname === "/rh/equipe" || pathname.startsWith("/rh/equipe/");
+}
+
+/** Quem abre "Minha equipe" enquanto a trava estiver ligada (depois, todos: quem não lidera vê o aviso). */
+export function canSeeTeamPanel(profile: AccessProfile | null | undefined): boolean {
+  return TEAM_PANEL_HR_ONLY ? hasRhKey(profile) : true;
+}
+
+/** Gestão do painel (/rh/equipe: cobertura por gestor e configurações): RH completo e admin. */
+export function canManageTeamPanel(profile: AccessProfile | null | undefined): boolean {
+  return hasRhKey(profile);
+}
+
+/**
+ * Trava de lançamento da Gamificação (/gamificacao, /rh/gamificacao e API): com true, só RH completo e
+ * admin. Decisão de 26/11/2026 (docs/feedz/proposta-gamificacao.md). Os pontos vêm de PDI, 1:1, Feedback,
+ * Comunicados e Celebrações, então só faz sentido liberar depois deles. Para liberar, trocar para false.
+ */
+export const GAMI_HR_ONLY = true;
+
+export function isGamificationPath(pathname: string): boolean {
+  return pathname === "/gamificacao" || pathname.startsWith("/gamificacao/") || pathname === "/rh/gamificacao" || pathname.startsWith("/rh/gamificacao/");
+}
+
+/** Quem vê a própria pontuação e dá pontos aos colegas enquanto a trava estiver ligada. */
+export function canSeeGamification(profile: AccessProfile | null | undefined): boolean {
+  return GAMI_HR_ONLY ? hasRhKey(profile) : true;
+}
+
+/** Gestão da gamificação (/rh/gamificacao: ranking, prêmios e configurações): RH completo e admin. */
+export function canManageGamification(profile: AccessProfile | null | undefined): boolean {
+  return hasRhKey(profile);
+}
+
+/** Gestão do mural (/rh/celebracoes): RH completo e admin. */
+export function canManageCelebrations(profile: AccessProfile | null | undefined): boolean {
+  return hasRhKey(profile);
 }
 
 /** Rotas sempre acessíveis para qualquer usuário autenticado. */
@@ -602,6 +724,36 @@ export function canAccessPath(
     // Gestão (/rh/feedback) é sempre do RH; "Feedback" segue a trava de lançamento.
     if (pathname === "/rh/feedback" || pathname.startsWith("/rh/feedback/")) return canManageFeedback(profile);
     return canSeeFeedback(profile);
+  }
+
+  if (isReviewPath(pathname)) {
+    // Gestão (/rh/avaliacao) é sempre do RH; "Minhas avaliações" segue a trava de lançamento.
+    if (pathname === "/rh/avaliacao" || pathname.startsWith("/rh/avaliacao/")) return canManageReview(profile);
+    return canSeeReview(profile);
+  }
+
+  if (isCommsPath(pathname)) {
+    // Comunicados: tudo segue a trava de lançamento. Depois dela, a Gestão abre para quem publica
+    // (RH, Marketing, chave e líderes); quem não publica recebe 403 da API.
+    return canSeeComms(profile);
+  }
+
+  if (isCelebrationsPath(pathname)) {
+    // Celebrações: o mural segue a trava de lançamento; a Gestão é sempre do RH.
+    if (pathname === "/rh/celebracoes" || pathname.startsWith("/rh/celebracoes/")) return canManageCelebrations(profile);
+    return canSeeCelebrations(profile);
+  }
+
+  if (isTeamPanelPath(pathname)) {
+    // Painel do gestor: "Minha equipe" segue a trava de lançamento; a Gestão é sempre do RH.
+    if (pathname === "/rh/equipe" || pathname.startsWith("/rh/equipe/")) return canManageTeamPanel(profile);
+    return canSeeTeamPanel(profile);
+  }
+
+  if (isGamificationPath(pathname)) {
+    // Gamificação: a tela do colaborador segue a trava de lançamento; a Gestão é sempre do RH.
+    if (pathname === "/rh/gamificacao" || pathname.startsWith("/rh/gamificacao/")) return canManageGamification(profile);
+    return canSeeGamification(profile);
   }
 
   if (ALWAYS_ALLOWED_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))) {

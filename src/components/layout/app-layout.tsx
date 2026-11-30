@@ -13,6 +13,7 @@ import { HrPendingNotificationsModal } from "@/components/rh/hr-pending-notifica
 import { BpAwardsInvite } from "@/components/rh/bp-awards/bp-awards-invite";
 import { TeamSurveyInvite } from "@/components/pesquisas/team-survey-invite";
 import { FestaRsvpInvite } from "@/components/festa-10-anos/festa-rsvp-invite";
+import { ComunicadoObrigatorioInvite } from "@/components/comunicados/comunicado-obrigatorio-invite";
 import { WhatsappLeadNotifications } from "@/components/layout/whatsapp-lead-notifications";
 import { ServiceWorkerDoApp } from "@/components/layout/instalar-app";
 import { TimerProvider } from "@/contexts/timer-context";
@@ -78,6 +79,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         {!isBareLayout && <BpAwardsInvite />}
         {!isBareLayout && <TeamSurveyInvite />}
         {!isBareLayout && <FestaRsvpInvite />}
+        {!isBareLayout && <ComunicadoObrigatorioInvite />}
         {isBareLayout ? (
           children
         ) : (

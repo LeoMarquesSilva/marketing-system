@@ -80,10 +80,11 @@ function SideCard({ icon: Icon, title, subtitle, children }: { icon: LucideIcon;
   );
 }
 
-export function PairClient({ initial, me }: { initial: OneOnOnePairDetail; me: string | null }) {
+export function PairClient({ initial, me, initialScheduling = false }: { initial: OneOnOnePairDetail; me: string | null; initialScheduling?: boolean }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
-  const [scheduling, setScheduling] = useState(false);
+  // ?marcar=1 (atalho do Painel do gestor) já abre a janela de marcar.
+  const [scheduling, setScheduling] = useState(initialScheduling);
   const [rescheduling, setRescheduling] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [actionsTab, setActionsTab] = useState<"abertas" | "feitas">("abertas");

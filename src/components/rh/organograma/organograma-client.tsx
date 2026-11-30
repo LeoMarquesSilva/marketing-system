@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LayoutGrid, Network, PencilRuler, Search, X } from "lucide-react";
+import { GitFork, LayoutGrid, Network, PencilRuler, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FichaColaboradorDialog } from "@/components/rh/ficha-colaborador-dialog";
@@ -22,6 +22,7 @@ import {
 import { cn } from "@/lib/utils";
 import { CommitteesSection, StructureOverview, TeamDetail } from "@/components/rh/organograma/org-team-view";
 import { OrgFullChart } from "@/components/rh/organograma/org-full-chart";
+import { OrgManagerTree } from "@/components/rh/organograma/org-manager-tree";
 import { OrgPendingPanel } from "@/components/rh/organograma/org-pending-panel";
 import {
   OrgPlacementDialog,
@@ -30,7 +31,8 @@ import {
 } from "@/components/rh/organograma/org-placement-dialog";
 import { OrgAvatar } from "@/components/rh/organograma/org-visuals";
 
-type ViewMode = "equipe" | "completo";
+/** "gestor": quem responde a quem pelo gestor direto do cadastro (Gestão de pessoas, 26/11/2026). */
+type ViewMode = "equipe" | "completo" | "gestor";
 
 const DEFAULT_TEAM = ORG_DIVISIONS[0].teams[0].key;
 const DEFAULT_DIVISION = ORG_DIVISIONS[0].key;
@@ -161,7 +163,7 @@ export function OrganogramaClient({
 }) {
   const router = useRouter();
   const [data, setData] = useState(initialData);
-  const [mode, setMode] = useState<ViewMode>(initialMode === "completo" ? "completo" : "equipe");
+  const [mode, setMode] = useState<ViewMode>(initialMode === "completo" || initialMode === "gestor" ? initialMode : "equipe");
   const [selectedTeam, setSelectedTeam] = useState(initialTeam ?? DEFAULT_TEAM);
   const [divisionKey, setDivisionKey] = useState(
     ORG_DIVISIONS.some((d) => d.key === initialDivision) ? (initialDivision as string) : DEFAULT_DIVISION
@@ -390,6 +392,7 @@ export function OrganogramaClient({
           [
             { key: "equipe", label: "Por equipe", icon: LayoutGrid },
             { key: "completo", label: "Organograma completo", icon: Network },
+            { key: "gestor", label: "Por gestor direto", icon: GitFork },
           ] as const
         ).map(({ key, label, icon: Icon }) => (
           <button
@@ -438,6 +441,8 @@ export function OrganogramaClient({
           />
           <CommitteesSection view={view} contextOf={(id) => memberContext(view, id)} {...handlers} />
         </>
+      ) : mode === "gestor" ? (
+        <OrgManagerTree onSelect={setFichaEmployeeId} />
       ) : (
         <OrgFullChart
           view={view}

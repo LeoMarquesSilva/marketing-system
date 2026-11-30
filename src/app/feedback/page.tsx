@@ -16,11 +16,11 @@ async function loadPageData(): Promise<PageData> {
   }
 }
 
-export default async function FeedbackPage({ searchParams }: { searchParams: Promise<{ f?: string; aba?: string }> }) {
+export default async function FeedbackPage({ searchParams }: { searchParams: Promise<{ f?: string; aba?: string; dar?: string }> }) {
   const params = await searchParams;
   const data = await loadPageData();
   if (data.forbidden !== null) {
     return <div className="rounded-2xl border border-[#e1ebee] bg-white px-6 py-10 text-center text-sm text-muted-foreground">{data.forbidden}</div>;
   }
-  return <FeedbackClient initial={data.overview} initialTab={params.aba} initialFeedbackId={params.f ?? null} />;
+  return <FeedbackClient initial={data.overview} initialTab={params.aba} initialFeedbackId={params.f ?? null} initialGiveTo={params.dar ?? null} />;
 }

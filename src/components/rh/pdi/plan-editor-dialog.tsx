@@ -120,6 +120,7 @@ export function PlanEditorDialog({
   managerOptions,
   types,
   defaultEmployeeId,
+  draft,
   onClose,
   onCreated,
   onSaved,
@@ -132,6 +133,12 @@ export function PlanEditorDialog({
   managerOptions?: PdiPerson[];
   types: PdiType[];
   defaultEmployeeId?: string | null;
+  /** Rascunho sugerido (ex.: a partir da avaliação de competências); o gestor revisa antes de salvar. */
+  draft?: {
+    title: string;
+    origin_label: string;
+    goals: Array<{ title: string; description: string; competency: string }>;
+  };
   onClose: () => void;
   onCreated?: (id: string) => void;
   onSaved?: (plan: PdiPlanDetail) => void;
@@ -144,12 +151,16 @@ export function PlanEditorDialog({
   const [typeId, setTypeId] = useState<string>(
     plan?.type_id ?? types[0]?.id ?? NONE,
   );
-  const [title, setTitle] = useState(plan?.title ?? `PDI ${today.slice(0, 4)}`);
+  const [title, setTitle] = useState(plan?.title ?? draft?.title ?? `PDI ${today.slice(0, 4)}`);
   const [careerGoal, setCareerGoal] = useState(plan?.career_goal ?? "");
   const [startDate, setStartDate] = useState(plan?.start_date ?? today);
   const [dueDate, setDueDate] = useState(plan?.due_date ?? addMonths(today, 6));
   const [goals, setGoals] = useState<DraftGoal[]>(() =>
-    plan ? fromPlan(plan) : [emptyGoal()],
+    plan
+      ? fromPlan(plan)
+      : draft?.goals.length
+        ? draft.goals.map((goal) => ({ ...emptyGoal(), title: goal.title, description: goal.description, competency: goal.competency }))
+        : [emptyGoal()],
   );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -191,6 +202,7 @@ export function PlanEditorDialog({
     setError(null);
     const payload: PdiPlanInput = {
       employee_id: employeeId,
+      ...(!plan && draft ? { origin_label: draft.origin_label } : {}),
       ...(managerOptions
         ? { manager_employee_id: managerId === NONE ? null : managerId }
         : {}),

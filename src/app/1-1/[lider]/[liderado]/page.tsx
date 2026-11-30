@@ -19,8 +19,15 @@ async function loadPageData(leaderId: string, memberId: string): Promise<PageDat
   }
 }
 
-export default async function DuplaUmAUmPage({ params }: { params: Promise<{ lider: string; liderado: string }> }) {
+export default async function DuplaUmAUmPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ lider: string; liderado: string }>;
+  searchParams: Promise<{ marcar?: string }>;
+}) {
   const { lider, liderado } = await params;
+  const { marcar } = await searchParams;
   const data = await loadPageData(lider, liderado);
   if (data.blocked) {
     return (
@@ -35,5 +42,5 @@ export default async function DuplaUmAUmPage({ params }: { params: Promise<{ lid
       </div>
     );
   }
-  return <PairClient initial={data.detail} me={data.detail.viewer_employee_id} />;
+  return <PairClient initial={data.detail} me={data.detail.viewer_employee_id} initialScheduling={marcar === "1"} />;
 }

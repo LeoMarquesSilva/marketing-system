@@ -201,7 +201,18 @@ function TeamCoverage({ rows, limit, onGive }: { rows: CoverageRow[]; limit: num
   );
 }
 
-export function FeedbackClient({ initial, initialTab, initialFeedbackId }: { initial: FeedbackOverview; initialTab?: string; initialFeedbackId?: string | null }) {
+export function FeedbackClient({
+  initial,
+  initialTab,
+  initialFeedbackId,
+  initialGiveTo,
+}: {
+  initial: FeedbackOverview;
+  initialTab?: string;
+  initialFeedbackId?: string | null;
+  /** ?dar=<pessoa> (atalho do Painel do gestor): abre Dar feedback já com a pessoa. */
+  initialGiveTo?: string | null;
+}) {
   const [data, setData] = useState(initial);
   const [tab, setTab] = useState<Tab>(() => {
     const allowed: Tab[] = ["recebidos", "enviados", "pedidos", "mural", "equipe"];
@@ -210,7 +221,9 @@ export function FeedbackClient({ initial, initialTab, initialFeedbackId }: { ini
   });
   const [kindFilter, setKindFilter] = useState<KindFilter>("todos");
   const [openId, setOpenId] = useState<string | null>(initialFeedbackId ?? null);
-  const [giving, setGiving] = useState<{ to?: string | null; request?: FeedbackRequest | null } | null>(null);
+  const [giving, setGiving] = useState<{ to?: string | null; request?: FeedbackRequest | null } | null>(() =>
+    initialGiveTo && initial.people.some((person) => person.id === initialGiveTo) ? { to: initialGiveTo } : null
+  );
   const [requesting, setRequesting] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 

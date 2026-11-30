@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ClipboardCheck, Link2, Loader2, Network, RefreshCw, UserPlus } from "lucide-react";
+import { ClipboardCheck, Link2, Loader2, Network, RefreshCw, UserMinus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { HrOnboardingNotification } from "@/lib/ferias/types";
 import { registrationActionRequest } from "@/lib/rh/registration/client";
@@ -126,6 +126,20 @@ export function HrNotificationsList({
                 >
                   <ClipboardCheck className="h-3.5 w-3.5" />
                   Revisar ficha
+                </Button>
+              ) : notification.event_type === "status_changed" && notification.new_is_active === false && notification.employee_id ? (
+                // Saiu no VIOS: o próximo passo é registrar o desligamento (último dia, tipo, motivo).
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0 gap-1.5"
+                  onClick={() => {
+                    onNavigate?.();
+                    router.push(`/rh/turnover?registrar=${notification.employee_id}`);
+                  }}
+                >
+                  <UserMinus className="h-3.5 w-3.5" />
+                  Registrar desligamento
                 </Button>
               ) : notification.employee_id ? (
                 <Button

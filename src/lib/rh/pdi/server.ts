@@ -379,6 +379,7 @@ const actionSchema = z.object({
 const planSchema = z
   .object({
     employee_id: z.string().uuid("Escolha o colaborador."),
+    origin_label: z.string().trim().max(200).nullable().optional(),
     manager_employee_id: z.string().uuid().nullable().optional(),
     type_id: z.string().uuid().nullable().optional().transform((value) => value ?? null),
     title: z.string().trim().min(3, "Dê um título ao plano.").max(200, "Título muito longo."),
@@ -524,7 +525,8 @@ export async function createPlan(input: PdiPlanInput): Promise<{ id: string }> {
       career_goal: data.career_goal,
       start_date: data.start_date,
       due_date: data.due_date,
-      origin: "manual",
+      origin: data.origin_label ? "avaliacao" : "manual",
+      origin_label: data.origin_label || null,
       created_by: actor.userId,
     })
     .select("id")

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, BellRing, CheckCheck, ClipboardList, Loader2, MessageSquareHeart, MessageSquarePlus } from "lucide-react";
+import { Bell, BellRing, CheckCheck, ClipboardList, Loader2, Megaphone, MessageSquareHeart, MessageSquarePlus, ShieldCheck } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { AppNotification } from "@/lib/rh/feedback/types";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,9 @@ const KIND_ICON: Record<string, typeof Bell> = {
   feedback_pedido_recusado: MessageSquarePlus,
   feedback_lembrete: BellRing,
   boa_pratica: ClipboardList,
+  comunicado: Megaphone,
+  comunicado_obrigatorio: ShieldCheck,
+  comunicado_lembrete: BellRing,
 };
 
 function when(iso: string): string {

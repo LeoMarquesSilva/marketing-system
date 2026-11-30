@@ -193,14 +193,19 @@ export function MeuPdiClient({
   overview,
   selected,
   initialTab,
+  initialCreateFor = null,
 }: {
   overview: PdiOverview;
   selected: PdiPlanDetail | null;
   initialTab: Tab;
+  /** ?criar=<pessoa> (atalho do Painel do gestor): abre o novo PDI já com a pessoa. */
+  initialCreateFor?: string | null;
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>(overview.isLeader ? initialTab : "meu");
-  const [creatingFor, setCreatingFor] = useState<PdiPerson | null>(null);
+  const [creatingFor, setCreatingFor] = useState<PdiPerson | null>(
+    () => (initialCreateFor ? (overview.creatable.find((person) => person.id === initialCreateFor) ?? null) : null)
+  );
   const otherPlans = overview.myPlans.filter((plan) => plan.id !== selected?.id);
   const teamActive = overview.teamPlans.filter((plan) => plan.status === "ativo").length;
 

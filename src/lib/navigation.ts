@@ -20,6 +20,7 @@ import {
   CalendarRange,
   Camera,
   ChartNoAxesColumn,
+  ClipboardCheck,
   ClipboardList,
   Clapperboard,
   Coffee,
@@ -34,6 +35,7 @@ import {
   LayoutDashboard,
   Link2,
   Mail,
+  Medal,
   Megaphone,
   MessageCircleHeart,
   MessageSquareHeart,
@@ -43,6 +45,8 @@ import {
   PackageCheck,
   Palmtree,
   PartyPopper,
+  Gauge,
+  UserMinus,
   PenLine,
   Scale,
   Gavel,
@@ -99,6 +103,21 @@ import {
   isFeedbackPath,
   canSeeFeedback,
   canManageFeedback,
+  isReviewPath,
+  canSeeReview,
+  canManageReview,
+  isCommsPath,
+  canSeeComms,
+  canPublishCommsToAll,
+  isCelebrationsPath,
+  canSeeCelebrations,
+  canManageCelebrations,
+  isTeamPanelPath,
+  canSeeTeamPanel,
+  canManageTeamPanel,
+  isGamificationPath,
+  canSeeGamification,
+  canManageGamification,
   isCleaningPath,
   isFacilitiesPath,
   isOpsPlannerPath,
@@ -410,6 +429,18 @@ export const NAV_FRONTS: NavFront[] = [
     label: "Pessoas e Cultura",
     features: [
       {
+        // Painel do gestor (substitui o do Feedz): a equipe num lugar só, com PDI, 1:1, feedback,
+        // avaliação, comunicados e datas por pessoa; a Gestão mostra a cobertura de cada gestor.
+        id: "equipe",
+        label: "Painel do gestor",
+        shortLabel: "Gestor",
+        icon: Gauge,
+        pages: [
+          { href: "/equipe", label: "Minha equipe" },
+          { href: "/rh/equipe", label: "Gestão" },
+        ],
+      },
+      {
         // Plano de Desenvolvimento Individual (substitui o PDI do Feedz): todos veem o
         // próprio plano e o da equipe que lideram; a gestão é do RH.
         id: "pdi",
@@ -442,6 +473,48 @@ export const NAV_FRONTS: NavFront[] = [
         ],
       },
       {
+        // Avaliação de competências (substitui a do Feedz): 180°, comitê de calibração e devolutiva pela 1:1.
+        id: "avaliacao",
+        label: "Avaliação de competências",
+        shortLabel: "Avaliação",
+        icon: ClipboardCheck,
+        pages: [
+          { href: "/avaliacao", label: "Minhas avaliações" },
+          { href: "/rh/avaliacao", label: "Gestão" },
+        ],
+      },
+      {
+        // Comunicados (substituem os do Feedz): mural na tela inicial, leitura obrigatória com ciência e quem leu.
+        id: "comunicados",
+        label: "Comunicados",
+        icon: Megaphone,
+        pages: [
+          { href: "/comunicados", label: "Comunicados" },
+          { href: "/rh/comunicados", label: "Gestão" },
+        ],
+      },
+      {
+        // Celebrações (substituem as do Feedz): datas automáticas, conquistas, avisos e reconhecimentos públicos.
+        id: "celebracoes",
+        label: "Celebrações",
+        icon: PartyPopper,
+        pages: [
+          { href: "/celebracoes", label: "Mural" },
+          { href: "/rh/celebracoes", label: "Gestão" },
+        ],
+      },
+      {
+        // Gamificação (substitui a do Feedz): modelos de referência que o RH liga e ajusta
+        // (pontos entre colegas, por ação, missões, medalhas e áreas), com ranking e prêmio configuráveis.
+        id: "gamificacao",
+        label: "Gamificação",
+        icon: Medal,
+        pages: [
+          { href: "/gamificacao", label: "Meus pontos" },
+          { href: "/rh/gamificacao", label: "Gestão" },
+        ],
+      },
+      {
         id: "ferias",
         label: "Gestão de férias",
         shortLabel: "Férias",
@@ -461,6 +534,18 @@ export const NAV_FRONTS: NavFront[] = [
         label: "Organograma",
         icon: Network,
         pages: [{ href: "/rh/organograma", label: "Organograma" }],
+      },
+      {
+        // Gestão de pessoas (substitui Turnover e Desengajados do Feedz): desligamentos com tipo, motivo e
+        // entrevista, painel de turnover e quem não entra no ORQESTRAI. Só RH e admin.
+        id: "gestao-pessoas",
+        label: "Gestão de pessoas",
+        shortLabel: "Turnover",
+        icon: UserMinus,
+        pages: [
+          { href: "/rh/turnover", label: "Turnover" },
+          { href: "/rh/acessos", label: "Quem não acessa" },
+        ],
       },
       {
         id: "boas-praticas",
@@ -687,6 +772,8 @@ const RH_RESTRICTED = new Set([
   "/rh/pdi",
   "/rh/fichas-cadastrais",
   "/rh/organograma",
+  "/rh/turnover",
+  "/rh/acessos",
   "/rh/boas-praticas",
   "/rh/bp-awards",
   // A votação é aberta a todos (canAccessPath), mas no menu só para o RH: o
@@ -715,6 +802,16 @@ export function createNavVisibility(profile: NavProfile | null | undefined): (hr
     if (isOneOnOnePath(href)) return href === "/1-1" ? canSeeOneOnOne(profile) : canManageOneOnOne(profile);
     // Feedback: "Meu feedback" segue a trava de lançamento (RH e admin); a Gestão é sempre do RH.
     if (isFeedbackPath(href)) return href === "/feedback" ? canSeeFeedback(profile) : canManageFeedback(profile);
+    // Avaliação: "Minhas avaliações" segue a trava de lançamento (RH e admin); a Gestão é sempre do RH.
+    if (isReviewPath(href)) return href === "/avaliacao" ? canSeeReview(profile) : canManageReview(profile);
+    // Comunicados: a página segue a trava de lançamento; a Gestão no menu é de quem publica para todos.
+    if (isCommsPath(href)) return href === "/comunicados" ? canSeeComms(profile) : canPublishCommsToAll(profile);
+    // Celebrações: o mural segue a trava de lançamento; a Gestão é sempre do RH.
+    if (isCelebrationsPath(href)) return href === "/celebracoes" ? canSeeCelebrations(profile) : canManageCelebrations(profile);
+    // Painel do gestor: "Minha equipe" segue a trava de lançamento; a Gestão é sempre do RH.
+    if (isTeamPanelPath(href)) return href === "/equipe" ? canSeeTeamPanel(profile) : canManageTeamPanel(profile);
+    // Gamificação: "Meus pontos" segue a trava de lançamento; a Gestão é sempre do RH.
+    if (isGamificationPath(href)) return href === "/gamificacao" ? canSeeGamification(profile) : canManageGamification(profile);
     // Escolhas da equipe: Marketing, admin e líderes (a API recorta pelas áreas da pessoa).
     if (href === CONTENT_CHOICES_PATH) return !isPe27OnlyProfile(profile) && canSeeContentChoices(profile);
     return base(href);

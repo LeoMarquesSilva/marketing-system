@@ -25,7 +25,7 @@ async function loadPageData(requestedId: string | undefined): Promise<PageData> 
 export default async function MeuPdiPage({
   searchParams,
 }: {
-  searchParams: Promise<{ plano?: string; aba?: string }>;
+  searchParams: Promise<{ plano?: string; aba?: string; criar?: string }>;
 }) {
   const params = await searchParams;
   const data = await loadPageData(params.plano);
@@ -37,5 +37,5 @@ export default async function MeuPdiPage({
     );
   }
   const initialTab = params.aba === "equipe" || (!data.selected && data.overview.isLeader) ? "equipe" : "meu";
-  return <MeuPdiClient overview={data.overview} selected={data.selected} initialTab={initialTab} />;
+  return <MeuPdiClient overview={data.overview} selected={data.selected} initialTab={initialTab} initialCreateFor={params.criar ?? null} />;
 }
