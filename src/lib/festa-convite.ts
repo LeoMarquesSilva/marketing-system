@@ -394,6 +394,10 @@ export interface ConvitesBoard {
   people: BoardPerson[];
   /** Lugares da festa inteira (só para quem gerencia). */
   headcount: Headcount | null;
+  /** "Ver como": quem gerencia está vendo a tela exatamente como este remetente vê (nada é salvo). */
+  preview: { userId: string; name: string } | null;
+  /** Remetentes com convites, para o "Ver como" (só para quem gerencia). */
+  senders: (BoardPerson & { invites: number })[];
 }
 
 export function stageOf(invite: BoardInvite): InviteStage {

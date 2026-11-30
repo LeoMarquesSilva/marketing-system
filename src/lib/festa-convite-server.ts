@@ -338,26 +338,45 @@ async function loadHeadcount(db: SupabaseClient, directory: Awaited<ReturnType<t
   return computeHeadcount(buildHeadcountPeople(entries), (event.data?.participants_expected as number | null) ?? null);
 }
 
-async function buildBoard(db: SupabaseClient, viewer: RsvpViewer): Promise<ConvitesBoard> {
-  const manager = isManager(viewer);
+function toBoardPerson(person: Awaited<ReturnType<typeof loadPeopleDirectory>>[number]): BoardPerson {
+  return {
+    userId: person.user_id as string,
+    name: person.short_name,
+    firstName: firstNameOf(person.short_name),
+    position: person.position,
+    department: person.department,
+    avatarUrl: person.avatar_url,
+    partner: /s[óo]cio/i.test(person.position ?? ""),
+  };
+}
+
+/**
+ * Monta a tela de envio. `asUserId` ("Ver como"): quem gerencia vê a tela exatamente como aquele remetente vê,
+ * sem a gestão; as ações seguem bloqueadas na tela e a API de ações não muda.
+ */
+async function buildBoard(db: SupabaseClient, viewer: RsvpViewer, asUserId: string | null = null): Promise<ConvitesBoard> {
+  const realManager = isManager(viewer);
   const [rows, closesAt, directory] = await Promise.all([loadInvites(db), loadDeadline(db), loadPeopleDirectory(db, LOG)]);
+  const previewPerson = realManager && asUserId ? directory.find((person) => person.user_id === asUserId) : undefined;
+  const manager = realManager && !previewPerson;
+  const viewerId = previewPerson?.user_id ?? viewer.profileId;
   const headcount = manager ? await loadHeadcount(db, directory) : null;
-  const visible = manager ? rows : rows.filter((row) => row.sender_user_id === viewer.profileId);
+  const visible = manager ? rows : rows.filter((row) => row.sender_user_id === viewerId);
+  const senderCount = new Map<string, number>();
+  for (const row of rows) if (row.sender_user_id) senderCount.set(row.sender_user_id, (senderCount.get(row.sender_user_id) ?? 0) + 1);
+  const senders = realManager
+    ? directory
+        .filter((person) => person.user_id && senderCount.has(person.user_id))
+        .map((person) => ({ ...toBoardPerson(person), invites: senderCount.get(person.user_id as string) ?? 0 }))
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
+    : [];
   const [areas, logos] = await Promise.all([loadAreas(db, visible), loadLogos(db, visible.map((row) => row.company))]);
 
   const assigned = new Set(visible.map((row) => row.sender_user_id).filter(Boolean) as string[]);
   const people: BoardPerson[] = directory
     .filter((person) => person.user_id && (assigned.has(person.user_id) || (manager && person.is_active)))
-    .map((person) => ({
-      userId: person.user_id as string,
-      name: person.short_name,
-      firstName: firstNameOf(person.short_name),
-      position: person.position,
-      department: person.department,
-      avatarUrl: person.avatar_url,
-      partner: /s[óo]cio/i.test(person.position ?? ""),
-    }));
-  const self = directory.find((person) => person.user_id === viewer.profileId);
+    .map(toBoardPerson);
+  const self = directory.find((person) => person.user_id === viewerId);
 
   const invites: BoardInvite[] = visible.map((row) => ({
     id: row.id,
@@ -385,17 +404,19 @@ async function buildBoard(db: SupabaseClient, viewer: RsvpViewer): Promise<Convi
 
   return {
     manager,
-    viewer: { userId: viewer.profileId, firstName: firstNameOf(self?.short_name ?? viewer.name) },
+    viewer: { userId: viewerId, firstName: firstNameOf(self?.short_name ?? (previewPerson ? "" : viewer.name)) },
     closesAt,
     invites,
     people,
     headcount,
+    preview: previewPerson ? { userId: viewerId, name: previewPerson.short_name } : null,
+    senders,
   };
 }
 
-export async function getConvitesBoard(): Promise<ConvitesBoard> {
+export async function getConvitesBoard(asUserId: string | null = null): Promise<ConvitesBoard> {
   const db = rsvpAdminClient();
-  return buildBoard(db, await resolveRsvpViewer(db));
+  return buildBoard(db, await resolveRsvpViewer(db), asUserId);
 }
 
 async function ownInvite(db: SupabaseClient, viewer: RsvpViewer, inviteId: string): Promise<{ id: string; sender_user_id: string | null }> {

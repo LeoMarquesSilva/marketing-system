@@ -513,12 +513,13 @@ export function ConvitesFestaClient() {
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [showWaiting, setShowWaiting] = useState(false);
+  const [viewAs, setViewAs] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(API, { cache: "no-store" });
+      const response = await fetch(viewAs ? `${API}?ver_como=${encodeURIComponent(viewAs)}` : API, { cache: "no-store" });
       const data = (await response.json().catch(() => null)) as (ConvitesBoard & { error?: string }) | null;
       if (!response.ok || !data) throw new Error(data?.error ?? "Não foi possível carregar os convites.");
       setBoard(data);
@@ -527,13 +528,18 @@ export function ConvitesFestaClient() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [viewAs]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  const previewing = Boolean(board?.preview);
   const act = useCallback(async (action: BoardAction, success?: string): Promise<boolean> => {
+    if (previewing) {
+      setNotice({ tone: "ok", text: "Você está vendo como o sócio vê: daqui nada é salvo nem enviado." });
+      return false;
+    }
     setBusy(true);
     try {
       const response = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(action) });
@@ -548,7 +554,7 @@ export function ConvitesFestaClient() {
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [previewing]);
 
   const flashCopied = (key: string) => {
     setCopied(key);
@@ -557,6 +563,10 @@ export function ConvitesFestaClient() {
 
   const sendWhatsapp = (invite: BoardInvite) => {
     if (!board || !invite.phone.waNumber) return;
+    if (board.preview) {
+      setNotice({ tone: "ok", text: `Na tela do sócio, este botão abre o WhatsApp dele com a mensagem pronta para ${invite.firstName} e marca o convite como enviado. Aqui, na visão do sócio, nada é enviado.` });
+      return;
+    }
     window.open(whatsappUrl(invite.phone.waNumber, messageFor(invite, board)), "_blank", "noopener,noreferrer");
     void act({ action: "mark_sent", inviteId: invite.id, channel: "whatsapp" }, `Convite de ${invite.firstName} marcado como enviado.`);
   };
@@ -665,6 +675,34 @@ export function ConvitesFestaClient() {
             </Button>
           </div>
         </div>
+        {board.senders.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#e6eef0] px-4 py-2.5 text-sm sm:px-5">
+            <Eye className="size-4 shrink-0 text-[#3e84a8]" aria-hidden />
+            <span className="text-foreground">Ver a tela como</span>
+            <Select value={viewAs ?? "__gestao__"} onValueChange={(next) => setViewAs(next === "__gestao__" ? null : next)}>
+              <SelectTrigger size="sm" aria-label="Ver a tela como" className="w-full sm:w-72 [&>[data-slot=select-value]]:min-w-0 [&>[data-slot=select-value]]:flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper" className="max-h-80 min-w-72">
+                <SelectItem value="__gestao__">
+                  <span className="grid size-6 shrink-0 place-items-center rounded-full bg-[#eaf2f5] text-[#285f7a]" aria-hidden>
+                    <UserRoundCog className="size-3.5 text-[#285f7a]" />
+                  </span>
+                  <span className="truncate">Minha visão (gestão)</span>
+                </SelectItem>
+                <SelectSeparator />
+                {board.senders.map((person) => (
+                  <SelectItem key={person.userId} value={person.userId}>
+                    <PersonFace person={{ short_name: person.name, avatar_url: person.avatarUrl }} size="xs" />
+                    <span className="truncate">{person.name}</span>
+                    <span className="ml-auto pl-3 text-xs tabular-nums text-muted-foreground">{person.invites}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">Mostra a tela exatamente como o sócio vê, sem salvar nem enviar nada.</span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-[#e6eef0] px-4 py-2.5 text-sm sm:px-5">
           <CalendarClock className="size-4 shrink-0 text-[#3e84a8]" aria-hidden />
           <span className="text-foreground">
@@ -683,6 +721,19 @@ export function ConvitesFestaClient() {
           )}
         </div>
       </Card>
+
+      {board.preview && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+          <Eye className="size-4 shrink-0" aria-hidden />
+          <p className="min-w-56 flex-1">
+            Você está vendo a tela como <strong className="font-semibold">{board.preview.name}</strong> vê. Os botões mostram o que acontece, mas
+            daqui nada é enviado nem marcado.
+          </p>
+          <Button variant="outline" size="sm" className="border-amber-300 bg-white" onClick={() => setViewAs(null)}>
+            Voltar à minha visão
+          </Button>
+        </div>
+      )}
 
       {board.headcount && <HeadcountCard headcount={board.headcount} />}
 
