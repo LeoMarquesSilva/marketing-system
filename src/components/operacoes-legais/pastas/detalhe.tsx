@@ -188,9 +188,6 @@ export function DetalhePedido({
               </Aviso>
             ) : null}
             {s?.sharepointErro ? <Aviso tom="erro" titulo="A última gravação na Central do SharePoint falhou">{s.sharepointErro}</Aviso> : null}
-            {s?.sharepointPendente && central && !central.gravar ? (
-              <Aviso tom="info">A gravação na Central do SharePoint está desligada: a última mudança ficou só no ORQESTRAI.</Aviso>
-            ) : null}
             {s?.sharepointAnexos ? (
               <Aviso tom="info">
                 Este pedido tem anexos na Central do SharePoint.{" "}

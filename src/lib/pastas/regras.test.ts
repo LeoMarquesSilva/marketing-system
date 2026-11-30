@@ -8,12 +8,11 @@ import {
   lerFormulario,
   linkDoVios,
   observacaoComModelo,
-  paraCentral,
   statusDaCentral,
   TEXTO_MODELO,
   tipoDaCentral,
 } from "./regras";
-import type { AtorPastas, Solicitacao } from "./tipos";
+import type { AtorPastas } from "./tipos";
 
 const cadastro: AtorPastas = { nome: "Natalia Borges Breve", userId: "u-natalia", trata: true, admin: false };
 const juridico: AtorPastas = { nome: "Caroline Simel Abdalla", userId: "u-carol", trata: false, admin: false };
@@ -187,63 +186,5 @@ describe("lista do SharePoint", () => {
 
   it("ignora o agendamento comum (sem o tipo de abertura)", () => {
     expect(daCentral({ id: "1", [CAMPO.status]: "Pendente" }, pessoa)).toBeNull();
-  });
-
-  const base = {
-    tipo: "abertura_agendamentos",
-    processo: "0012559-98.2026.5.15.0045",
-    departamento: "TRABALHISTA",
-    area: "TRABALHISTA",
-    tipoAcao: "Reclamação Trabalhista",
-    cliente: "ABITI COMERCIO DE VESTUARIO LTDA",
-    demandaRisco: false,
-    descricao: "Fluxo de defesa",
-    observacao: "Defesa e audiência UNA",
-    enviar: { responsavel: "Gabriella Borim Assumpção", data: "2026-12-01" },
-    revisar: { responsavel: "Fulano Sem Cadastro", data: "2026-12-02" },
-    protocolo: { responsavel: null, data: null },
-    status: "pendente",
-    sharepointStatus: null,
-    sharepointId: null,
-    assumidoPor: null,
-    linkVios: null,
-    inconsistencia: null,
-    inconsistenciaMotivo: null,
-    canceladoMotivo: null,
-    canceladoPor: null,
-  } satisfies Partial<Solicitacao>;
-  const lookupId = (nome: string | null) => Object.entries(pessoas).find(([, p]) => p.nome === nome)?.[0] ?? null;
-
-  it("monta o item novo, sem a pessoa que o site não conhece", () => {
-    const campos = paraCentral(base, { lookupId, tiposDeAcao: new Set(["Reclamação Trabalhista"]), agora: "2026-11-30T18:00:00.000Z" });
-    expect(campos).toMatchObject({
-      [CAMPO.status]: "Pendente",
-      [CAMPO.tipo]: "Abertura de Pasta Com Agendamentos",
-      [CAMPO.enviar]: "482",
-      [CAMPO.dataEnviar]: "2026-12-01T03:00:00Z",
-      [CAMPO.dataRevisar]: "2026-12-02T03:00:00Z",
-      [CAMPO.tipoAcao]: "Reclamação Trabalhista",
-      [CAMPO.dataAtual]: "2026-11-30T18:00:00.000Z",
-    });
-    expect(campos).not.toHaveProperty(CAMPO.revisar);
-    expect(campos).not.toHaveProperty(CAMPO.agendadoPor);
-  });
-
-  it("devolve o andamento sem trocar um status antigo que já equivale", () => {
-    const concluido = { ...base, sharepointId: "65132", status: "conferir" as const, sharepointStatus: "Pendente", assumidoPor: "Natalia Borges Breve", linkVios: "https://bp.vios.com.br/x?processos_id=1" };
-    const campos = paraCentral(concluido, { lookupId, tiposDeAcao: null, agora: "x" });
-    expect(campos).toMatchObject({ [CAMPO.status]: "Iniciado", [CAMPO.agendadoPor]: "426", [CAMPO.link]: concluido.linkVios });
-    expect(campos).not.toHaveProperty(CAMPO.dataAtual);
-    const revisado = paraCentral({ ...concluido, status: "cumprido", sharepointStatus: "Revisado" }, { lookupId, tiposDeAcao: null, agora: "x" });
-    expect(revisado).not.toHaveProperty(CAMPO.status);
-  });
-
-  it("deixa fora o tipo de ação que a coluna não aceita e anota o cancelamento", () => {
-    const campos = paraCentral(
-      { ...base, tipoAcao: "Ação inventada", status: "cancelado", canceladoMotivo: "Pedido em dobro", canceladoPor: "Natalia Borges Breve" },
-      { lookupId, tiposDeAcao: new Set(["Reclamação Trabalhista"]), agora: "x" }
-    );
-    expect(campos).not.toHaveProperty(CAMPO.tipoAcao);
-    expect(campos[CAMPO.revisaoObservacao]).toBe("Cancelado no ORQESTRAI por Natalia Borges Breve: Pedido em dobro");
   });
 });

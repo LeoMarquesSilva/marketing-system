@@ -178,19 +178,6 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
     }
   }
 
-  async function mudarGravacao(gravar: boolean) {
-    const texto = gravar
-      ? "Ligar a gravação na Central do SharePoint? O andamento daqui (e os pedidos novos) passa a ser gravado na lista, inclusive o que estava esperando."
-      : "Desligar a gravação na Central do SharePoint? As mudanças daqui ficam só no ORQESTRAI até ligar de novo.";
-    if (!window.confirm(texto)) return;
-    try {
-      await pastasApi.patch("/central", { gravar });
-      await carregar(true);
-    } catch (e) {
-      setErro(mensagemDeErro(e));
-    }
-  }
-
   async function assumir(s: Solicitacao) {
     setAssumindo(s.id);
     setErro(null);
@@ -221,15 +208,6 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
               <Selo tom={central.erro ? "perigo" : "neutro"} titulo={central.erro ?? "A lista do SharePoint é lida ao abrir a tela (no máximo a cada 3 minutos) e no Atualizar."}>
                 Central lida {central.lidaEm ? quando(central.lidaEm) : "ainda não"}
               </Selo>
-              {dados?.ator.admin ? (
-                <Button variant="ghost" size="xs" onClick={() => void mudarGravacao(!central.gravar)} title="Gravar o andamento daqui na lista do SharePoint (só administradores)">
-                  <Share2 />
-                  Gravar na Central: {central.gravar ? "ligado" : "desligado"}
-                </Button>
-              ) : (
-                <Selo tom={central.gravar ? "sucesso" : "neutro"}>Gravação na Central {central.gravar ? "ligada" : "desligada"}</Selo>
-              )}
-              {!central.gravar && central.pendentes ? <Selo tom="alerta">{central.pendentes} mudança(s) só no ORQESTRAI</Selo> : null}
             </div>
           ) : (
             <span className="text-sm text-muted-foreground">{DESCRICAO_VISAO[visao]}</span>

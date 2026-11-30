@@ -1,8 +1,5 @@
 import { linkPastaVios } from "@/lib/vistagem/vios-links";
 import {
-  AREAS,
-  DEPARTAMENTOS,
-  INCONSISTENCIAS,
   TIPOS,
   type AcaoSolicitacao,
   type AtorPastas,
@@ -277,14 +274,6 @@ export function tipoDaCentral(valor: unknown): TipoSolicitacao | null {
   return (Object.entries(TIPO_NA_CENTRAL) as [TipoSolicitacao, string][]).find(([, rotulo]) => chavePessoa(rotulo) === t)?.[0] ?? null;
 }
 
-export const STATUS_NA_CENTRAL: Record<StatusSolicitacao, string> = {
-  pendente: "Pendente",
-  corrigir: "Jurídico - Corrigir",
-  conferir: "Iniciado",
-  cumprido: "Cumprido",
-  cancelado: "Cancelado",
-};
-
 /** Os status da lista, inclusive os antigos do fluxo de agendamento, nas etapas daqui. */
 const STATUS_DA_LISTA: Record<string, StatusSolicitacao> = {
   pendente: "pendente",
@@ -310,10 +299,6 @@ export function diaDaCentral(valor: unknown): string | null {
   const d = new Date(valor);
   if (Number.isNaN(d.getTime())) return null;
   return new Date(d.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
-}
-
-export function diaParaCentral(dia: string): string {
-  return `${dia}T03:00:00Z`;
 }
 
 /** Um item da lista como o Graph devolve (`fields`). */
@@ -394,65 +379,3 @@ export function daCentral(campos: CamposDaCentral, pessoa: (lookupId: unknown) =
   };
 }
 
-const AREAS_DA_LISTA = new Set<string>(AREAS);
-const DEPARTAMENTOS_DA_LISTA = new Set<string>(DEPARTAMENTOS);
-const INCONSISTENCIAS_DA_LISTA = new Set<string>(INCONSISTENCIAS);
-
-/**
- * Campos para gravar na lista (criar o item ou devolver o andamento). `lookupId` acha a pessoa no site pelo nome; quem
- * não é achado fica fora (a lista não exige pelo Graph). O status só vai quando mudou de etapa: um "Revisado" antigo
- * continua "Revisado" se aqui ele é Cumprido. `tiposDeAcao`: as opções da coluna (ela não aceita texto livre).
- */
-export function paraCentral(
-  s: Pick<
-    Solicitacao,
-    | keyof DadosDaSolicitacao
-    | "status"
-    | "sharepointStatus"
-    | "sharepointId"
-    | "assumidoPor"
-    | "linkVios"
-    | "inconsistencia"
-    | "inconsistenciaMotivo"
-    | "canceladoMotivo"
-    | "canceladoPor"
-  >,
-  contexto: { lookupId: (nome: string | null) => string | null; tiposDeAcao: ReadonlySet<string> | null; agora: string }
-): Record<string, unknown> {
-  const campos: Record<string, unknown> = {
-    [CAMPO.processo]: s.processo,
-    [CAMPO.descricao]: s.descricao,
-    [CAMPO.observacao]: s.observacao,
-    [CAMPO.tipo]: TIPO_NA_CENTRAL[s.tipo],
-    [CAMPO.risco]: s.demandaRisco,
-  };
-  if (!s.sharepointStatus || statusDaCentral(s.sharepointStatus) !== s.status) campos[CAMPO.status] = STATUS_NA_CENTRAL[s.status];
-  if (s.departamento && DEPARTAMENTOS_DA_LISTA.has(s.departamento)) campos[CAMPO.departamento] = s.departamento;
-  if (s.area && AREAS_DA_LISTA.has(s.area)) campos[CAMPO.area] = s.area;
-  if (s.tipoAcao && (!contexto.tiposDeAcao || contexto.tiposDeAcao.has(s.tipoAcao))) campos[CAMPO.tipoAcao] = s.tipoAcao;
-  if (s.cliente) campos[CAMPO.cliente] = s.cliente;
-  const pessoas: [string, string | null][] = [
-    [CAMPO.enviar, s.enviar.responsavel],
-    [CAMPO.revisar, s.revisar.responsavel],
-    [CAMPO.protocolo, s.protocolo.responsavel],
-    [CAMPO.agendadoPor, s.assumidoPor],
-  ];
-  for (const [campo, nome] of pessoas) {
-    const id = nome ? contexto.lookupId(nome) : null;
-    if (id) campos[campo] = id;
-  }
-  const datas: [string, string | null][] = [
-    [CAMPO.dataEnviar, s.enviar.data],
-    [CAMPO.dataRevisar, s.revisar.data],
-    [CAMPO.dataProtocolo, s.protocolo.data],
-  ];
-  for (const [campo, dia] of datas) if (dia) campos[campo] = diaParaCentral(dia);
-  if (s.linkVios) campos[CAMPO.link] = s.linkVios;
-  if (s.inconsistencia && INCONSISTENCIAS_DA_LISTA.has(s.inconsistencia)) campos[CAMPO.inconsistencia] = s.inconsistencia;
-  if (s.inconsistenciaMotivo) campos[CAMPO.inconsistenciaMotivo] = s.inconsistenciaMotivo;
-  if (s.status === "cancelado" && s.canceladoMotivo) {
-    campos[CAMPO.revisaoObservacao] = `Cancelado no ORQESTRAI${s.canceladoPor ? ` por ${s.canceladoPor}` : ""}: ${s.canceladoMotivo}`;
-  }
-  if (!s.sharepointId) campos[CAMPO.dataAtual] = contexto.agora;
-  return campos;
-}

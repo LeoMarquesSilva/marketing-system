@@ -131,8 +131,6 @@ export interface Solicitacao extends DadosDaSolicitacao {
   /** Status como está escrito na lista (pode ser um dos antigos, ex.: "Revisar"). */
   sharepointStatus: string | null;
   sharepointErro: string | null;
-  /** Mudança feita aqui que ainda não foi gravada na lista. */
-  sharepointPendente: boolean;
   sharepointAnexos: boolean;
 }
 
@@ -167,9 +165,6 @@ export interface EstadoDaCentral {
   /** Última leitura da lista do SharePoint. */
   lidaEm: string | null;
   erro: string | null;
-  /** Gravar o andamento de volta na lista (chave da tela; começa desligada). */
-  gravar: boolean;
-  pendentes: number;
 }
 
 export interface ListasDoFormulario {

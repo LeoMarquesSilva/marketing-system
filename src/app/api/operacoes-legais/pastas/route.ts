@@ -1,6 +1,6 @@
 import { after } from "next/server";
 import { comAtor, emSegundoPlano, lerJson } from "@/lib/pastas/server";
-import { criarSolicitacao, enviarParaCentral, listarSolicitacoes, sincronizarComCentral } from "@/lib/pastas/solicitacoes-server";
+import { criarSolicitacao, listarSolicitacoes, sincronizarComCentral } from "@/lib/pastas/solicitacoes-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -16,11 +16,9 @@ export async function GET() {
   });
 }
 
-/** Pedido novo (o formulário do Power Apps). Depois de responder, grava na Central, se a gravação estiver ligada. */
+/** Pedido novo (o formulário do Power Apps). */
 export async function POST(request: Request) {
   return comAtor(async (ator) => {
-    const criado = await criarSolicitacao(await lerJson(request), ator);
-    after(emSegundoPlano(() => enviarParaCentral([criado.id])));
-    return criado;
+    return criarSolicitacao(await lerJson(request), ator);
   });
 }

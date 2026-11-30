@@ -59,28 +59,6 @@ export async function itensMudadosDesde(desde: string): Promise<CamposDaCentral[
   return itens;
 }
 
-type RespostaDosCampos = Record<string, unknown> & { Modified?: string };
-
-/** Cria o item; devolve o número (ID) e quando a lista registrou. */
-export async function criarItem(campos: Record<string, unknown>): Promise<{ id: string; modificadoEm: string | null }> {
-  const item = await graph<{ id: string; fields?: RespostaDosCampos }>(
-    `/sites/${SITE}/lists/${LISTA}/items`,
-    { method: "POST", body: JSON.stringify({ fields: campos }) },
-    "criar o pedido na Central"
-  );
-  return { id: item.id, modificadoEm: item.fields?.Modified ?? null };
-}
-
-/** Grava os campos num item que já existe; devolve quando a lista registrou. */
-export async function atualizarItem(id: string, campos: Record<string, unknown>): Promise<{ modificadoEm: string | null }> {
-  const resposta = await graph<RespostaDosCampos>(
-    `/sites/${SITE}/lists/${LISTA}/items/${encodeURIComponent(id)}/fields`,
-    { method: "PATCH", body: JSON.stringify(campos) },
-    `gravar o andamento no item ${id} da Central`
-  );
-  return { modificadoEm: resposta.Modified ?? null };
-}
-
 export function linkDoItem(id: string): string {
   return `https://bpplaw2.sharepoint.com/sites/CONTROLADORIAJURDICA/Lists/SOLICITAO%20DE%20AGENDAMENTOS%20E%20REAGENDAMENTOS/DispForm.aspx?ID=${encodeURIComponent(id)}`;
 }

@@ -1,6 +1,5 @@
-import { after } from "next/server";
-import { comAtor, emSegundoPlano, lerJson } from "@/lib/pastas/server";
-import { agir, detalheDaSolicitacao, enviarParaCentral } from "@/lib/pastas/solicitacoes-server";
+import { comAtor, lerJson } from "@/lib/pastas/server";
+import { agir, detalheDaSolicitacao } from "@/lib/pastas/solicitacoes-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -14,14 +13,9 @@ export async function GET(_request: Request, { params }: Contexto) {
 }
 
 /**
- * Uma ação da esteira. Corpo: { acao, link?, inconsistencia?, motivo?, dados?, resposta? }. Depois de responder, grava
- * o andamento na Central do SharePoint (se a gravação estiver ligada).
+ * Uma ação da esteira. Corpo: { acao, link?, inconsistencia?, motivo?, dados?, resposta? }.
  */
 export async function PATCH(request: Request, { params }: Contexto) {
   const { id } = await params;
-  return comAtor(async (ator) => {
-    const detalhe = await agir(id, await lerJson(request), ator);
-    after(emSegundoPlano(() => enviarParaCentral([id])));
-    return detalhe;
-  });
+  return comAtor(async (ator) => agir(id, await lerJson(request), ator));
 }

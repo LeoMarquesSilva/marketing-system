@@ -1,7 +1,7 @@
 import "server-only";
 
 import { carregarCatalogoProcessos } from "@/lib/vistagem/sama";
-import { atualizarItem, criarItem, itensMudadosDesde, linkDoItem, opcoesDaCentral, pessoasDoSite } from "./central-server";
+import { itensMudadosDesde, linkDoItem, opcoesDaCentral, pessoasDoSite } from "./central-server";
 import {
   STATUS_DA_ACAO,
   acoesPermitidas,
@@ -10,7 +10,6 @@ import {
   ehDoSolicitante,
   lerFormulario,
   linkDoVios,
-  paraCentral,
   usuarioDoEmail,
   type DaCentral,
   type ErrosDoFormulario,
@@ -82,7 +81,6 @@ export function paraSolicitacao(l: Linha): Solicitacao {
     sharepointId: s(l.sharepoint_id),
     sharepointStatus: s(l.sharepoint_status),
     sharepointErro: s(l.sharepoint_erro),
-    sharepointPendente: Boolean(l.sharepoint_pendente_desde),
     sharepointAnexos: Boolean(l.sharepoint_anexos),
   };
 }
@@ -119,22 +117,9 @@ async function registrar(solicitacaoId: string | string[], por: string | null, a
 /* ------------------------------------------------------------------ estado da ponte com a lista */
 
 export async function estadoDaCentral(): Promise<EstadoDaCentral> {
-  const [{ data, error }, pendentes] = await Promise.all([
-    db().from("pastas_central").select("lida_em, erro, gravar").eq("id", 1).maybeSingle(),
-    db().from("pastas_solicitacoes").select("id", { count: "exact", head: true }).not("sharepoint_pendente_desde", "is", null),
-  ]);
+  const { data, error } = await db().from("pastas_central").select("lida_em, erro").eq("id", 1).maybeSingle();
   if (error) falhou("ler o estado da Central", error);
-  return { lidaEm: s(data?.lida_em), erro: s(data?.erro), gravar: data?.gravar === true, pendentes: pendentes.count ?? 0 };
-}
-
-export async function mudarGravacao(ligar: boolean, ator: AtorPastas): Promise<EstadoDaCentral> {
-  if (!ator.admin) throw new PastasError("Só administradores ligam ou desligam a gravação na Central.", 403);
-  const { error } = await db()
-    .from("pastas_central")
-    .update({ gravar: ligar, gravar_mudado_por: ator.nome, gravar_mudado_em: new Date().toISOString() })
-    .eq("id", 1);
-  if (error) falhou("mudar a gravação na Central", error);
-  return estadoDaCentral();
+  return { lidaEm: s(data?.lida_em), erro: s(data?.erro) };
 }
 
 /* ------------------------------------------------------------------ usuários do Orquestra */
@@ -178,7 +163,6 @@ export interface ResultadoDaLeitura {
   lidos: number;
   novos: number;
   atualizados: number;
-  enviados: number;
   pulou: boolean;
   erro: string | null;
 }
@@ -217,10 +201,9 @@ function colunasDaCentral(x: DaCentral): Linha {
 /**
  * Lê da lista o que mudou desde a última leitura: pedido novo (Power Apps, fluxos do Power Automate, Vistagem) entra na
  * esteira; pedido que já está aqui recebe o que mudou por lá, a não ser que tenha mudança daqui ainda não gravada.
- * Depois, grava na lista o que estiver pendente (se a gravação estiver ligada).
  */
 export async function sincronizarComCentral({ forcar = false }: { forcar?: boolean } = {}): Promise<ResultadoDaLeitura> {
-  const vazio: ResultadoDaLeitura = { lidos: 0, novos: 0, atualizados: 0, enviados: 0, pulou: true, erro: null };
+  const vazio: ResultadoDaLeitura = { lidos: 0, novos: 0, atualizados: 0, pulou: true, erro: null };
   const agora = new Date();
   const { data: estado, error: erroEstado } = await db().from("pastas_central").select("lida_ate, lida_em").eq("id", 1).maybeSingle();
   if (erroEstado) falhou("ler o estado da Central", erroEstado);
@@ -335,69 +318,13 @@ export async function sincronizarComCentral({ forcar = false }: { forcar?: boole
     }
 
     await db().from("pastas_central").update({ lida_ate: lidaAte, erro: null }).eq("id", 1);
-    const enviados = await enviarParaCentral();
-    return { lidos: daLista.length, novos, atualizados, enviados, pulou: false, erro: null };
+    return { lidos: daLista.length, novos, atualizados, pulou: false, erro: null };
   } catch (erro) {
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     await db().from("pastas_central").update({ erro: mensagem.slice(0, 500) }).eq("id", 1);
     console.error("[pastas] leitura da Central:", mensagem);
     return { ...vazio, pulou: false, erro: mensagem };
   }
-}
-
-/* ------------------------------------------------------------------ gravação na lista */
-
-/**
- * Grava na lista o que mudou aqui (`ids`, ou todos os pendentes): cria o item do pedido feito no Orquestra e devolve o
- * andamento (status, quem assumiu, link, devolução). Com a gravação desligada, os pendentes esperam. Devolve quantos foram.
- */
-export async function enviarParaCentral(ids?: string[]): Promise<number> {
-  const { data: estado } = await db().from("pastas_central").select("gravar").eq("id", 1).maybeSingle();
-  if (estado?.gravar !== true) return 0;
-  let consulta = db().from("pastas_solicitacoes").select(COLUNAS).not("sharepoint_pendente_desde", "is", null).order("sharepoint_pendente_desde").limit(25);
-  if (ids?.length) consulta = consulta.in("id", ids);
-  const { data, error } = await consulta;
-  if (error) falhou("ler o que falta gravar na Central", error);
-  if (!data?.length) return 0;
-  const [pessoas, opcoes] = await Promise.all([pessoasDoSite(), opcoesDaCentral().catch(() => null)]);
-  const tiposDeAcao = opcoes?.tiposDeAcao.length ? new Set(opcoes.tiposDeAcao) : null;
-  let enviados = 0;
-  for (const linha of data) {
-    const agora = new Date();
-    // Reserva: duas gravações ao mesmo tempo criariam o item duas vezes na lista.
-    const { data: reservada } = await db()
-      .from("pastas_solicitacoes")
-      .update({ sharepoint_enviando_em: agora.toISOString() })
-      .eq("id", linha.id)
-      .or(`sharepoint_enviando_em.is.null,sharepoint_enviando_em.lt.${new Date(agora.getTime() - 2 * 60 * 1000).toISOString()}`)
-      .select("id");
-    if (!reservada?.length) continue;
-    const pedido = paraSolicitacao(linha);
-    const campos = paraCentral(pedido, { lookupId: (nome) => pessoas.idDe(nome), tiposDeAcao, agora: agora.toISOString() });
-    try {
-      const gravado = pedido.sharepointId ? { id: pedido.sharepointId, ...(await atualizarItem(pedido.sharepointId, campos)) } : await criarItem(campos);
-      const { error: erroFim } = await db()
-        .from("pastas_solicitacoes")
-        .update({
-          sharepoint_id: gravado.id,
-          sharepoint_status: typeof campos.Status === "string" ? campos.Status : pedido.sharepointStatus,
-          sharepoint_modificado_em: gravado.modificadoEm ?? agora.toISOString(),
-          sharepoint_erro: null,
-          sharepoint_enviando_em: null,
-        })
-        .eq("id", linha.id);
-      if (erroFim) throw new Error(erroFim.message);
-      // Outra mudança feita no meio da gravação continua pendente (o marcador dela é mais novo).
-      await db().from("pastas_solicitacoes").update({ sharepoint_pendente_desde: null }).eq("id", linha.id).eq("sharepoint_pendente_desde", linha.sharepoint_pendente_desde);
-      if (!pedido.sharepointId) await registrar(pedido.id, null, "Gravado na Central do SharePoint", `Item ${gravado.id} da lista`);
-      enviados++;
-    } catch (erro) {
-      const mensagem = erro instanceof Error ? erro.message : String(erro);
-      console.error(`[pastas] gravar ${pedido.id} na Central:`, mensagem);
-      await db().from("pastas_solicitacoes").update({ sharepoint_erro: mensagem.slice(0, 500), sharepoint_enviando_em: null }).eq("id", linha.id);
-    }
-  }
-  return enviados;
 }
 
 /* ------------------------------------------------------------------ telas */
@@ -485,7 +412,6 @@ export async function criarSolicitacao(corpo: unknown, ator: AtorPastas): Promis
       origem: "orquestra",
       solicitante: ator.nome,
       solicitante_user_id: ator.userId,
-      sharepoint_pendente_desde: agora,
       criado_em: agora,
       atualizado_em: agora,
     })
