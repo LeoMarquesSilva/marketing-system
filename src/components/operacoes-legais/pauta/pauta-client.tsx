@@ -14,7 +14,7 @@ import { IconeOpcao, Seletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, Selo, Vazio, campoClasse } from "../vistagem/ui";
 import { AcessoPauta, Avatar, Dupla, LinkDaSala, LinkDoVios, Local, Modalidade, ResumoDoFiltro, SeloOrigem, SeloTipo, TextoComCi, TrocaDialog, cliente, diaPorExtenso, hora, mensagemDeErro, pautaApi, quando, textoDaOrigem, type DadosDaPauta } from "./comum";
 
-const COLUNAS = "lg:grid lg:grid-cols-[4.5rem_minmax(0,1.5fr)_minmax(0,1.1fr)_7.5rem_minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-4";
+const COLUNAS = "lg:grid lg:grid-cols-[4.5rem_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_7.5rem_minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-4";
 const PERIODOS = [
   { value: "7", label: "7 dias" },
   { value: "15", label: "15 dias" },
@@ -133,7 +133,7 @@ function Pauta() {
       if (tipo && a.tipo !== tipo) return false;
       if (!termo) return true;
       const texto = semAcento(
-        [a.cnj, cliente(a), a.orgao, a.viosTarefaCi, a.correspondente, a.titularId && pessoas.get(a.titularId)?.nomeVios, a.backupId && pessoas.get(a.backupId)?.nomeVios].filter(Boolean).join(" ")
+        [a.cnj, cliente(a), a.parteContraria, a.orgao, a.viosTarefaCi, a.correspondente, a.titularId && pessoas.get(a.titularId)?.nomeVios, a.backupId && pessoas.get(a.backupId)?.nomeVios].filter(Boolean).join(" ")
       );
       return texto.includes(termo);
     });
@@ -194,7 +194,7 @@ function Pauta() {
     const linhas: (string | null)[][] = [];
     for (const [dia, itens] of porDia) {
       linhas.push([diaPorExtenso(dia).toUpperCase()]);
-      linhas.push(["CLIENTE", "HORÁRIO", "EVENTO", "LOCAL", "MODALIDADE", "PROCESSO", "RECLAMANTE", "RESPONSÁVEL", "LINK", "OBSERVAÇÃO"]);
+      linhas.push(["CLIENTE", "HORÁRIO", "EVENTO", "LOCAL", "MODALIDADE", "PROCESSO", "PARTE CONTRÁRIA", "RESPONSÁVEL", "LINK", "OBSERVAÇÃO"]);
       for (const { aud: a } of itens) {
         const titularTexto = a.correspondente?.trim() ? `${a.correspondente.trim()} (correspondente)` : a.titularId && pessoas.get(a.titularId)?.nomeCurto.split(" ")[0];
         const dupla = [titularTexto, a.backupId && pessoas.get(a.backupId)?.nomeCurto.split(" ")[0]].filter(Boolean).join("-");
@@ -205,7 +205,7 @@ function Pauta() {
           a.orgao,
           a.modalidadeTribunal === "presencial" ? "Presencial" : a.modalidadeTribunal === "hibrida" ? "Híbrida" : "Online",
           a.cnj,
-          a.reclamanteIniciais,
+          a.parteContraria ?? a.reclamanteIniciais,
           dupla,
           a.linkSala,
           [a.situacao === "cancelada" ? "CANCELADA NO PJE" : null, a.observacao].filter(Boolean).join(" · ") || null,
@@ -324,6 +324,7 @@ function Pauta() {
           <div className={cn("hidden border-b border-[#e6eef0] px-4 py-2 text-xs font-medium text-muted-foreground", COLUNAS)}>
             <span>Hora</span>
             <span>Audiência</span>
+            <span>Parte contrária</span>
             <span>Local</span>
             <span>Modalidade</span>
             <span>Titular e backup</span>
@@ -355,6 +356,10 @@ function Pauta() {
                       </span>
                       <span className="mt-0.5 block font-mono text-xs text-muted-foreground">{a.cnj}</span>
                       <LinkDoVios aud={a} className="mt-0.5" />
+                    </span>
+                    <span className="block min-w-0 text-sm" title={a.parteContraria ?? undefined}>
+                      <span className="text-xs text-muted-foreground lg:hidden">Parte contrária: </span>
+                      <span className="line-clamp-2">{a.parteContraria ?? a.reclamanteIniciais ?? "—"}</span>
                     </span>
                     <Local aud={a} />
                     <Modalidade aud={a} />
@@ -503,8 +508,8 @@ function Detalhe({
               <LinkDaSala aud={aud} />
               {aud.linkAnterior ? <p className="truncate font-mono text-xs text-muted-foreground line-through">{aud.linkAnterior}</p> : null}
             </dd>
-            <dt className="text-muted-foreground">Reclamante</dt>
-            <dd>{aud.reclamanteIniciais ?? "—"}</dd>
+            <dt className="text-muted-foreground">Parte contrária</dt>
+            <dd>{aud.parteContraria ?? aud.reclamanteIniciais ?? "—"}</dd>
             <dt className="text-muted-foreground">DJEN</dt>
             <dd>{aud.djenConferidoEm ? (aud.djenData ? `Intimação de ${aud.djenData.slice(8, 10)}/${aud.djenData.slice(5, 7)}${aud.djenInicio ? ` · ${quando(aud.djenInicio)}` : ""}` : "Sem intimação com esta data") : "Ainda não conferido"}</dd>
             <dt className="text-muted-foreground">VIOS</dt>

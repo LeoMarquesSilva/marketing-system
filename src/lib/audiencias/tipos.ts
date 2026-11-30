@@ -89,6 +89,8 @@ export interface Audiencia {
   grupoCliente: string | null;
   ciProcesso: string | null;
   reclamanteIniciais: string | null;
+  /** Nome da parte contrária, pelas partes do processo no VIOS (30/11/2026). */
+  parteContraria: string | null;
   titularId: string | null;
   backupId: string | null;
   substituiId: string | null;

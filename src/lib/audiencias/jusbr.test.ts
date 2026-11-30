@@ -30,6 +30,7 @@ function aud(p: Partial<Audiencia> = {}): Audiencia {
     grupoCliente: null,
     ciProcesso: null,
     reclamanteIniciais: null,
+    parteContraria: null,
     titularId: null,
     backupId: null,
     substituiId: null,

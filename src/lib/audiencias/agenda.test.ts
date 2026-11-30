@@ -34,6 +34,7 @@ function aud(p: Partial<Audiencia>): Audiencia {
     grupoCliente: "Grupo Exemplo",
     ciProcesso: null,
     reclamanteIniciais: null,
+    parteContraria: null,
     titularId: "carla",
     backupId: "vera",
     substituiId: null,
