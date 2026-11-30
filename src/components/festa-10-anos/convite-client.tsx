@@ -338,6 +338,20 @@ function Summary({
   );
 }
 
+/** Enquanto o convite carrega (e na página pronta, antes de ler o código no endereço). */
+export function ConviteCarregando() {
+  return (
+    <Shell>
+      <FestaCard>
+        <div className="flex items-center justify-center gap-2 py-6 text-sm text-[#5c6168]" role="status">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          Carregando o seu convite…
+        </div>
+      </FestaCard>
+    </Shell>
+  );
+}
+
 export function ConviteClient({ token, preview }: { token: string; preview: boolean }) {
   const api = `/api/convite/${encodeURIComponent(token)}`;
   const fieldId = useId();
@@ -433,18 +447,7 @@ export function ConviteClient({ token, preview }: { token: string; preview: bool
     );
   }
 
-  if (!view) {
-    return (
-      <Shell>
-        <FestaCard>
-          <div className="flex items-center justify-center gap-2 py-6 text-sm text-[#5c6168]" role="status">
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-            Carregando o seu convite…
-          </div>
-        </FestaCard>
-      </Shell>
-    );
-  }
+  if (!view) return <ConviteCarregando />;
 
   const saved: GuestAnswer | null = view.sample
     ? sampleAnswer

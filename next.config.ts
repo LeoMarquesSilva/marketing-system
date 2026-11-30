@@ -28,6 +28,16 @@ const nextConfig: NextConfig = {
     "/conteudo/estudio": ["./src/lib/estudio/assets/fonts/**/*"],
     "/conteudo/estudio/*": ["./src/lib/estudio/assets/fonts/**/*"],
   },
+  // Links dos convites da festa: sempre a mesma página pronta (estática), servida do cache. A página lê o
+  // código no endereço do navegador. Assim a prévia do WhatsApp não depende de servidor "frio" (logo depois
+  // de publicar, o WhatsApp desistia de esperar e mandava o link sem prévia). Outros códigos (ex.: /convite/exemplo)
+  // seguem para as rotas dinâmicas.
+  async rewrites() {
+    return [
+      { source: "/convite/aberto/:token([A-Za-z0-9_-]{16})", destination: "/convite/aberto/pagina" },
+      { source: "/convite/:token([A-Za-z0-9_-]{16})", destination: "/convite/pagina" },
+    ];
+  },
   async redirects() {
     return [
       // Nome antigo da página de aprovação de reels.

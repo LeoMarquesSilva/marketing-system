@@ -52,7 +52,8 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!api/|_next/|.*\\..*).*)",
+      // /convite/...: público e servido pronto do cache (convites da festa); o proxy não tem o que fazer lá.
+      source: "/((?!api/|_next/|convite/|.*\\..*).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

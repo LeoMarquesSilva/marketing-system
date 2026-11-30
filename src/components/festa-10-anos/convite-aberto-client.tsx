@@ -29,6 +29,20 @@ function Shell({ view, children }: { view: OpenLinkView | null; children: React.
   );
 }
 
+/** Enquanto o link carrega (e na página pronta, antes de ler o código no endereço). */
+export function ConviteAbertoCarregando() {
+  return (
+    <Shell view={null}>
+      <FestaCard>
+        <div className="flex items-center justify-center gap-2 py-6 text-sm text-[#5c6168]" role="status">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          Carregando o seu convite…
+        </div>
+      </FestaCard>
+    </Shell>
+  );
+}
+
 /** Link aberto (sem login e sem acompanhante): a pessoa se identifica e responde; a origem fica gravada. */
 export function ConviteAbertoClient({ token }: { token: string }) {
   const api = `/api/convite-aberto/${encodeURIComponent(token)}`;
@@ -94,18 +108,7 @@ export function ConviteAbertoClient({ token }: { token: string }) {
     );
   }
 
-  if (!view) {
-    return (
-      <Shell view={null}>
-        <FestaCard>
-          <div className="flex items-center justify-center gap-2 py-6 text-sm text-[#5c6168]" role="status">
-            <Loader2 className="size-4 animate-spin" aria-hidden />
-            Carregando o seu convite…
-          </div>
-        </FestaCard>
-      </Shell>
-    );
-  }
+  if (!view) return <ConviteAbertoCarregando />;
 
   const link = typeof window === "undefined" ? null : `${window.location.origin}${openLinkPath(token)}`;
   let body: React.ReactNode;
