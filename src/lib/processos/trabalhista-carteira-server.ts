@@ -34,7 +34,7 @@ export async function carregarCarteiraTrabalhista(ids: string[] | null = null): 
         doProcesso,
         calcularPreenchimento(valores, partes, naoAplicaveis, { pedidos: doProcesso.pedidos.length }),
         autos.get(id) ?? SEM_ATUALIZACAO,
-        { status: negociacao?.status ?? "a_enviar", valorMaximoCliente: negociacao?.valorMaximoCliente ?? null }
+        { status: negociacao?.status ?? "a_enviar", valorMaximoCliente: negociacao?.valorMaximoCliente ?? null, emAcordos: negociacao?.emAcordos ?? false }
       );
     })
     .sort((a, b) => (b.ci ?? "").localeCompare(a.ci ?? "", "pt-BR", { numeric: true }));

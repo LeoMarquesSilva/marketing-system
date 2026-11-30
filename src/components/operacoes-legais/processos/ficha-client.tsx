@@ -44,6 +44,7 @@ import { BarraPreenchimento } from "./preenchimento-ui";
 import { formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
 import { ValorAtualizado, identificacaoDoProcesso } from "./memoria-calculo";
 import { PainelRecCredito } from "./rec-credito-painel";
+import { AcordoNaFicha } from "./acordo-na-ficha";
 import { PainelTrabalhista } from "./trabalhista-painel";
 import { ehTrabalhista } from "@/lib/processos/trabalhista";
 import { PainelSugestoes } from "./sugestoes-painel";
@@ -401,6 +402,9 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
           }}
         />
       </Painel>
+
+      {/* Processo trabalhista: se está em acordos (e em que etapa), com o atalho para a negociação. */}
+      {trabalhista ? <AcordoNaFicha processoId={processo.id} onFeito={setFeito} onErro={setErro} /> : null}
 
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
       {erro ? <Aviso tom="erro">{erro}</Aviso> : null}

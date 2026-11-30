@@ -12,6 +12,7 @@ import {
   conversaDosEventos,
   copiasDaMesmaMensagem,
   destinatariosDaResposta,
+  etapaDoAcordo,
   extrairAssinaturaDoHtml,
   gerarEml,
   htmlDoEmail,
@@ -372,5 +373,19 @@ describe("assinatura do Outlook em outros formatos", () => {
   it("sem marcação: as imagens depois do fecho; imagem antes do fecho não é assinatura", () => {
     expect(extrairAssinaturaDoHtml(`<p>Segue.</p><p>Atenciosamente,</p><p><img src="cid:image002.png@x"></p>`)?.cids).toEqual(["image002.png@x"]);
     expect(extrairAssinaturaDoHtml(`<p><img src="cid:print@x"></p><p>Obrigado</p>`)).toBeNull();
+  });
+});
+
+describe("esteira de acordos", () => {
+  it("cada status cai numa etapa", () => {
+    expect(etapaDoAcordo("a_enviar")).toBe("preparar");
+    expect(etapaDoAcordo("enviado")).toBe("aguardando");
+    expect(["respondido", "proposta_recebida", "contraproposta"].map((status) => etapaDoAcordo(status as "respondido"))).toEqual(["negociando", "negociando", "negociando"]);
+    expect(etapaDoAcordo("acordo_fechado")).toBe("encerrado");
+    expect(etapaDoAcordo("sem_interesse")).toBe("encerrado");
+  });
+
+  it("negociação nova não está em acordos", () => {
+    expect(negociacaoNova().emAcordos).toBe(false);
   });
 });
