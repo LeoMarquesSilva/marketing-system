@@ -59,6 +59,11 @@ const CAPITAL: Record<string, string> = {
   PR: "Curitiba", PE: "Recife", PI: "Teresina", RJ: "Rio de Janeiro", RN: "Natal", RS: "Porto Alegre", RO: "Porto Velho",
   RR: "Boa Vista", SC: "Florianópolis", SE: "Aracaju", SP: "São Paulo", TO: "Palmas",
 };
+/**
+ * Tribunal de 2º grau com sede fora da capital. O VIOS lista os órgãos por cidade: o TRT15 fica em Campinas, e com
+ * "São Paulo" a lista só tem o TJSP e o TRT2 (30/11/2026, 0022885-58 parado em "Comarcas / Tribunais").
+ */
+const SEDE_FORA_DA_CAPITAL: Record<string, string> = { TRT15: "Campinas" };
 const JUSTICA: Record<string, string> = {
   "1": "Supremo Tribunal Federal",
   "2": "Conselho Nacional de Justiça",
@@ -321,7 +326,12 @@ export function faseDoVios(cnj: Cnj | null, classe: string | null | undefined, a
  *    1ª / "Vara Regional de Competência Empresarial e de Conflitos Relacionados à Arbitragem".
  */
 export function separarVara(orgao: string | null | undefined, cidade?: string | null): { vara: string | null; tipo: string | null } {
-  const texto = orgao?.trim().replace(/^Gab(?:inete)?\.?\s*\d+\s*-\s*/i, "");
+  // 30/11/2026: o PJe dos TRTs no 2º grau manda "Gabinete da Desembargadora Fulana - 2ª SDI" (ou "- 5ª Turma"): o que
+  // vale é a seção ou a turma depois do traço.
+  const texto = orgao
+    ?.trim()
+    .replace(/^Gab(?:inete)?\.?\s*\d+\s*-\s*/i, "")
+    .replace(/^Gabinete\s+d[oa]\s+(?:Desembargador|Desembargadora|Ju[ií]za?)\b[^-]*-\s*(?=\S)/i, "");
   if (!texto) return { vara: null, tipo: null };
   const juizo = texto.match(/^([A-Z]{2,5})(\d{1,2})\s*-\s*\S/);
   if (juizo) return { vara: `${Number(juizo[2])}ª`, tipo: juizo[1] };
@@ -332,6 +342,12 @@ export function separarVara(orgao: string | null | undefined, cidade?: string | 
 
 /** Nomes do DJEN que a lista de tipos de vara do VIOS escreve de outro jeito (comparados sem acento e pontuação). */
 const TIPO_DE_VARA_DO_VIOS: { orgao: RegExp; tipo: string }[] = [
+  // 30/11/2026: as UPJs da capital ("UPJ da 41ª a 45ª Varas Cíveis") que o VIOS não tem uma a uma vão pela genérica;
+  // seção e gabinete do TRT no 2º grau, pelo nome da lista.
+  { orgao: /^UPJ\b.*VARAS? CIVE/, tipo: "UPJ DAS VARAS CÍVEIS" },
+  { orgao: /^SDI$/, tipo: "Seção de Dissídios Individuais" },
+  { orgao: /^SDC$/, tipo: "Seção de Dissídios Coletivos" },
+  { orgao: /^GABINETE D[OA] DESEMBARGADOR/, tipo: "Gabinete do(a) Desembargador(a)" },
   {
     orgao: /^VARA REG(?:IONAL)? (?:DE )?COMP(?:ETENCIA)? EMPRESARIAL/,
     tipo: "Vara Regional de Competência Empresarial e de Conflitos Relacionados à Arbitragem",
@@ -701,14 +717,24 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
   por("cnj", dados.numero, "cnj");
   por("jurisdicao", cnj?.grau, "cnj");
   por("justica", cnj?.justica, "cnj");
-  const orgaoConferido = cnj?.tribunal === "TJSP";
-  por("orgao", orgaoDoVios(cnj) ?? djen?.tribunal, cnj?.tribunal ? "cnj" : "djen", !orgaoConferido, orgaoConferido ? undefined : "nome como no VIOS: conferir");
-  por("uf", cnj?.uf, "cnj");
-
   const orgao = esaj?.orgaoJulgador ?? esaj?.vara ?? djen?.orgao ?? null;
   const fonteOrgao: FonteDaCapa = esaj?.orgaoJulgador || esaj?.vara ? "esaj" : "djen";
-  const cidade = segundoGrau && cnj?.uf ? CAPITAL[cnj.uf] ?? null : cidadeDoOrgao(esaj?.foro ?? djen?.orgao) ?? cidadeDoOrgao(orgao);
-  por("cidade", cidade, segundoGrau ? "regra" : fonteOrgao, !segundoGrau, segundoGrau ? "2º grau: a capital do estado" : undefined);
+  const sede = cnj?.uf ? SEDE_FORA_DA_CAPITAL[cnj.tribunal ?? ""] ?? CAPITAL[cnj.uf] ?? null : null;
+  const cidade = segundoGrau ? sede : cidadeDoOrgao(esaj?.foro ?? djen?.orgao) ?? cidadeDoOrgao(orgao);
+
+  // Na capital de SP o VIOS trata cada foro como cidade ("FORO CENTRAL CIVEL.") e o órgão é o próprio foro, não o TJSP
+  // (30/11/2026, 4235479-85 parado em "Comarcas / Tribunais").
+  const orgaoDoForo = cnj?.tribunal === "TJSP" && !segundoGrau && /^foro\b/i.test(cidade ?? "") ? cidade : null;
+  const orgaoConferido = cnj?.tribunal === "TJSP" && !orgaoDoForo;
+  por(
+    "orgao",
+    orgaoDoForo ?? orgaoDoVios(cnj) ?? djen?.tribunal,
+    orgaoDoForo ? "regra" : cnj?.tribunal ? "cnj" : "djen",
+    !orgaoConferido,
+    orgaoDoForo ? "foro da capital: no VIOS o órgão é o foro" : orgaoConferido ? undefined : "nome como no VIOS: conferir"
+  );
+  por("uf", cnj?.uf, "cnj");
+  por("cidade", cidade, segundoGrau ? "regra" : fonteOrgao, !segundoGrau, segundoGrau ? "2º grau: a sede do tribunal" : undefined);
   const { vara, tipo } = separarVara(orgao, cidade);
   por("vara", vara, fonteOrgao, true);
   por("tipoVara", tipo, fonteOrgao, true);

@@ -133,6 +133,12 @@ describe("regras", () => {
       tipo: "Vara Regional de Competência Empresarial e de Conflitos Relacionados à Arbitragem",
     });
     expect(separarVara("17ª Câmara Cível em Composição Isolada", "Curitiba")).toEqual({ vara: "17ª", tipo: "Câmara Cível em Composição Isolada" });
+    // 30/11/2026: gabinete do TRT no 2º grau e UPJ da capital de SP.
+    expect(separarVara("Gabinete da Desembargadora Maria Exemplo - 2ª SDI", "Campinas")).toEqual({ vara: "2ª", tipo: "Seção de Dissídios Individuais" });
+    expect(separarVara("Gabinete do Desembargador João Exemplo - 5ª Turma", "Campinas")).toEqual({ vara: "5ª", tipo: "Turma" });
+    expect(separarVara("Gabinete do Desembargador João Exemplo")).toEqual({ vara: null, tipo: "Gabinete do(a) Desembargador(a)" });
+    expect(separarVara("UPJ da 41ª a 45ª Varas Cíveis", "Foro Central Cível")).toEqual({ vara: null, tipo: "UPJ DAS VARAS CÍVEIS" });
+    expect(separarVara("UPJ da 41ª a 45ª Varas Cíveis - Foro Central Cível", "Foro Central Cível")).toEqual({ vara: null, tipo: "UPJ DAS VARAS CÍVEIS" });
     expect(cidadeDoOrgao("1ª Vara do Trabalho de Carapicuíba")).toBe("Carapicuíba");
     expect(cidadeDoOrgao("UPJ da 5ª a 8ª Varas Cíveis da Comarca de Campinas")).toBe("Campinas");
     expect(cidadeDoOrgao("EXE3 - Jundiaí")).toBe("Jundiaí");
@@ -196,6 +202,28 @@ describe("montarCapa", () => {
     par: { responsavel: "Manuela Lutke", auxiliar: "Pedro Vittale Rossi", pastas: 4 },
   };
   const listas = { materias: ["FALENCIA", "RECUPERACAO JUDICIAL E FALENCIA"], sistemas: ["E-saj", "E-PROC", "pje"], usuarios: [] };
+
+  it("TRT15 no 2º grau: a cidade é a sede (Campinas), não a capital", () => {
+    const djen = { ...capaDoDjen(DJEN_AGRAVO), orgao: "Gabinete da Desembargadora Maria Exemplo - 2ª SDI" };
+    const campos = montarCapa({ ...base, numero: "0022885-58.2026.5.15.0000", esaj: null, djen }, { listas });
+    expect(valorDe(campos, "orgao")?.valor).toBe("TRT15 - Tribunal Regional do Trabalho da 15ª Região");
+    expect(valorDe(campos, "cidade")?.valor).toBe("Campinas");
+    expect(valorDe(campos, "vara")?.valor).toBe("2ª");
+    expect(valorDe(campos, "tipoVara")?.valor).toBe("Seção de Dissídios Individuais");
+    expect(valorDe(montarCapa(base, { listas }), "cidade")?.valor).toBe("São Paulo");
+  });
+
+  it("foro da capital de SP: o órgão no VIOS é o próprio foro", () => {
+    const djen = { ...capaDoDjen(DJEN_AGRAVO), orgao: "UPJ da 41ª a 45ª Varas Cíveis - Foro Central Cível" };
+    const campos = montarCapa({ ...base, numero: "4235479-85.2026.8.26.0100", esaj: null, djen }, { listas });
+    expect(valorDe(campos, "cidade")?.valor).toBe("Foro Central Cível");
+    expect(valorDe(campos, "orgao")?.valor).toBe("Foro Central Cível");
+    expect(valorDe(campos, "tipoVara")?.valor).toBe("UPJ DAS VARAS CÍVEIS");
+    const campinas = { ...capaDoDjen(DJEN_AGRAVO), orgao: "2ª Vara Cível da Comarca de Campinas" };
+    expect(valorDe(montarCapa({ ...base, numero: "4051524-09.2026.8.26.0114", esaj: null, djen: campinas }, { listas }), "orgao")?.valor).toBe(
+      "Tribunal de Justiça do Estado de São Paulo"
+    );
+  });
 
   it("bate com a capa que a Central abriu no VIOS (CI 61365)", () => {
     const campos = montarCapa(base, { listas });
