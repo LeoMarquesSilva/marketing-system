@@ -8,7 +8,7 @@ import type { AlertaAudiencia, Audiencia, Papel } from "@/lib/audiencias/tipos";
 import { cn } from "@/lib/utils";
 import { IconeOpcao, Seletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio } from "../vistagem/ui";
-import { AcessoPauta, Avatar, Dupla, LinkDoVios, ResumoDoFiltro, SeloOrigem, SeloTipo, TextoComCi, TrocaDialog, cliente, diaCurto, diaPorExtenso, hora, mensagemDeErro, pautaApi, type DadosDaPauta } from "./comum";
+import { AcessoPauta, Avatar, CnjNoTribunal, Dupla, LinkDoVios, ResumoDoFiltro, SeloOrigem, SeloTipo, TextoComCi, TrocaDialog, cliente, diaCurto, diaPorExtenso, hora, mensagemDeErro, pautaApi, type DadosDaPauta } from "./comum";
 
 type Dados = DadosDaPauta & { hoje: string; dias: string[] };
 
@@ -234,7 +234,7 @@ function Distribuicao() {
                         <span className={cn("truncate text-sm font-semibold", aud.situacao === "cancelada" && "line-through")}>{cliente(aud)}</span>
                       </div>
                       <p className="font-mono text-xs text-muted-foreground">
-                        {aud.cnj} · {aud.orgao}
+                        <CnjNoTribunal cnj={aud.cnj} tribunal={aud.tribunal} /> · {aud.orgao}
                       </p>
                       <LinkDoVios aud={aud} />
                       {graves.map((a) => (

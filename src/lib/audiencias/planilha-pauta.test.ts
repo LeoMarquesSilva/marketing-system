@@ -42,6 +42,7 @@ describe("Excel da pauta para o cliente", () => {
     expect(ws[XLSX.utils.encode_cell({ r: 4, c: 0 })]!.s).toMatchObject({ fill: { fgColor: { rgb: "E7F9A5" } } });
     expect([texto(ws, 5, 0), texto(ws, 5, 4), texto(ws, 5, 7)]).toEqual(["14:00", "Maria Souza Alves", "Ana Lima / Bruno Reis"]);
     expect(ws[XLSX.utils.encode_cell({ r: 5, c: 8 })]!.l?.Target).toBe("https://sala.exemplo/1");
+    expect(ws[XLSX.utils.encode_cell({ r: 5, c: 3 })]!.l?.Target).toBe("https://pje.trt15.jus.br/consultaprocessual/detalhe-processo/0001111-22.2026.5.15.0001");
     const tudo = Object.values(ws).map((celula) => String((celula as { v?: unknown })?.v ?? "")).join(" ");
     expect(tudo).not.toContain("nota interna");
   });

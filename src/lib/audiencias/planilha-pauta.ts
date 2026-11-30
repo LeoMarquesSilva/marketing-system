@@ -1,11 +1,12 @@
 import type { CellObject, CellStyle, WorkBook, WorkSheet } from "xlsx-js-style";
 import * as XLSX from "xlsx-js-style";
+import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
 import { local } from "./agenda";
 import { ROTULO_TIPO, type Audiencia, type PessoaPauta } from "./tipos";
 
 /**
  * Excel da pauta para mandar ao cliente (30/11/2026), no padrão das exportações do sistema: título navy, cabeçalho,
- * uma faixa por dia, zebra, a prévia em amarelo-claro (como na tela) e o link da sala clicável. Fica de fora o que é
+ * uma faixa por dia, zebra, a prévia em amarelo-claro (como na tela) e o link da sala clicável (e o número do processo, que abre a consulta do tribunal). Fica de fora o que é
  * interno: observação, alertas, Ex-Cliente (é de outro cliente) e as canceladas (na remarcação, a metade antiga sai
  * cancelada e só confundiria quem recebe).
  */
@@ -19,6 +20,7 @@ const PREVIA = "E7F9A5";
 const BORDA = "D0D7DE";
 const CINZA = "8A99A6";
 const BRANCO = "FFFFFF";
+const LINK = "1F6FB2";
 
 const fina = (cor = BORDA) => ({ style: "thin" as const, color: { rgb: cor } });
 const caixa = (cor = BORDA): CellStyle["border"] => ({ top: fina(cor), bottom: fina(cor), left: fina(cor), right: fina(cor) });
@@ -56,6 +58,7 @@ const COLUNAS: Coluna[] = [
   { rotulo: "LINK DA SALA", largura: 15, centro: true },
 ];
 const ULTIMA = COLUNAS.length - 1;
+const COLUNA_PROCESSO = COLUNAS.findIndex((coluna) => coluna.rotulo === "PROCESSO");
 
 const MODALIDADE: Record<string, string> = { presencial: "Presencial", video: "Online", hibrida: "Híbrida" };
 
@@ -162,8 +165,20 @@ export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, Pe
         modalidade(aud),
         responsavel(aud, pessoas),
       ];
+      // O número abre o processo na consulta pública do tribunal (só onde o endereço já leva ao processo).
+      const consulta = consultaProcessual(aud.tribunal, aud.cnj);
+      const processoNoTribunal = consulta && !consulta.copiar && !cancelada ? consulta : null;
       valores.forEach((valor, c) => {
         const coluna = COLUNAS[c]!;
+        if (c === COLUNA_PROCESSO && processoNoTribunal) {
+          por(r, c, {
+            t: "s",
+            v: valor,
+            l: { Target: processoNoTribunal.url, Tooltip: `Abrir o processo ${processoNoTribunal.onde}` },
+            s: base(coluna, { font: { name: FONT, sz: 10, color: { rgb: LINK }, underline: true } }),
+          });
+          return;
+        }
         const negrito = c === 0 || c === 1;
         por(r, c, { t: "s", v: valor, s: base(coluna, negrito ? { font: { name: FONT, sz: 10, bold: true, color: { rgb: cancelada ? CINZA : NAVY }, strike: cancelada } } : {}) });
       });
@@ -173,7 +188,7 @@ export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, Pe
           t: "s",
           v: "Entrar na sala",
           l: { Target: aud.linkSala, Tooltip: aud.linkSala },
-          s: base(coluna, { font: { name: FONT, sz: 10, color: { rgb: "1F6FB2" }, underline: true } }),
+          s: base(coluna, { font: { name: FONT, sz: 10, color: { rgb: LINK }, underline: true } }),
         });
       else por(r, ULTIMA, { t: "s", v: "—", s: base(coluna) });
       const linhas = Math.max(...valores.map((valor, c) => linhasDoTexto(valor, COLUNAS[c]!.largura)));

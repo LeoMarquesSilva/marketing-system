@@ -11,7 +11,7 @@ import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import { IconeTribunal } from "../vistagem/marcas";
 import { IconeOpcao, Seletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio } from "../vistagem/ui";
-import { AcessoPauta, CiDoVios, LinkDaSala, LinkDoVios, ResumoDoFiltro, SeloOrigem, TextoComCi, cliente, diaCurto, hora, mensagemDeErro, pautaApi, quando, type DadosDaPauta } from "./comum";
+import { AcessoPauta, CiDoVios, CnjNoTribunal, LinkDaSala, LinkDoVios, ResumoDoFiltro, SeloOrigem, TextoComCi, cliente, diaCurto, hora, mensagemDeErro, pautaApi, quando, type DadosDaPauta } from "./comum";
 
 const COLUNAS = "lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1.3fr)_10rem] lg:items-center lg:gap-4";
 const COLUNAS_SO_NO_VIOS = "lg:grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1.6fr)_8rem] lg:items-center lg:gap-4";
@@ -316,7 +316,7 @@ function Tribunal() {
                             <Selo tom="ia">{ROTULO_TIPO[a.tipo]}</Selo>
                             <span className="truncate text-sm font-semibold">{cliente(a)}</span>
                           </span>
-                          <span className="mt-0.5 block font-mono text-xs text-muted-foreground">{a.cnj}</span>
+                          <span className="mt-0.5 block text-xs text-muted-foreground"><CnjNoTribunal cnj={a.cnj} tribunal={a.tribunal} /></span>
                           <LinkDoVios aud={a} className="mt-0.5" />
                         </span>
                       </span>
@@ -376,7 +376,7 @@ function Tribunal() {
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-semibold">{t.tarefa}</span>
                       <span className="mt-0.5 block font-mono text-xs text-muted-foreground">
-                        {t.cnj}
+                        <CnjNoTribunal cnj={t.cnj} />
                         {t.ciProcesso ? (
                           <>
                             {" · processo "}

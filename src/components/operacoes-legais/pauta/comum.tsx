@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CircleCheck, CircleHelp, CircleX, Clock, ExternalLink, ListFilter, LoaderCircle, MapPin, MessageCircle, Mail, Video, X } from "lucide-react";
+import { CircleCheck, CircleHelp, CircleX, Clock, ExternalLink, ListFilter, LoaderCircle, MapPin, MessageCircle, Mail, Search, Video, X } from "lucide-react";
 import { Avatar as AvatarUi, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,6 +13,7 @@ import { cidadeDoOrgao, local, opcoesDeTroca, type Contexto } from "@/lib/audien
 import { ROTULO_MODALIDADE, ROTULO_TIPO, type Audiencia, type Papel, type PessoaPauta, type RespostaConvite } from "@/lib/audiencias/tipos";
 import type { DadosDaPauta } from "@/lib/audiencias/pauta-server";
 import { cn } from "@/lib/utils";
+import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
 import { linkPastaVios, linkTarefaVios } from "@/lib/vistagem/vios-links";
 import { Aviso, Selo, campoClasse } from "../vistagem/ui";
 
@@ -368,6 +369,40 @@ export function LinkDoVios({ aud, className }: { aud: Audiencia; className?: str
       </a>
     );
   return null;
+}
+
+/**
+ * O número do processo que abre a consulta pública do tribunal em nova aba, como na Vistagem (lupa + número). Onde
+ * a consulta é só por formulário, o clique também copia o número para colar. Dentro de linha clicável: não abre a
+ * audiência. Sem endereço conhecido, fica só o número.
+ */
+export function CnjNoTribunal({ cnj, tribunal = null, className }: { cnj: string; tribunal?: string | null; className?: string }) {
+  const consulta = consultaProcessual(tribunal, cnj);
+  if (!consulta) return <span className={cn("font-mono tabular-nums", className)}>{cnj}</span>;
+  const dica = consulta.copiar
+    ? `Abrir ${consulta.onde}: o número (${consulta.copiar}) vai copiado, é só colar no campo do processo`
+    : `Abrir o processo ${consulta.onde}`;
+  return (
+    <a
+      href={consulta.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={dica}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (consulta.copiar) void navigator.clipboard?.writeText(consulta.copiar);
+      }}
+      onKeyDown={(e) => e.stopPropagation()}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-sm font-mono tabular-nums underline decoration-current/40 underline-offset-2 hover:text-[#0f5f9e] hover:decoration-[#0f5f9e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]",
+        className
+      )}
+    >
+      <Search className="size-3 shrink-0" aria-hidden />
+      {cnj}
+      <span className="sr-only"> ({consulta.copiar ? `abre ${consulta.onde} em nova aba e copia o número` : `abre ${consulta.onde} em nova aba`})</span>
+    </a>
+  );
 }
 
 /* ------------------------------------------------------------------ troca */
