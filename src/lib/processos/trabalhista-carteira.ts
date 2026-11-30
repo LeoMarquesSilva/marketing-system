@@ -2,7 +2,7 @@ import type { Valores } from "./campos";
 import type { StatusNegociacao } from "./negociacao";
 import { processoEncerrado, type AtualizacaoDosAutos } from "./rec-credito";
 import { AGENTES_LAUDO, DECISOES, GRAUS, SITUACOES_PRESCRICAO, TIPOS_TERMINO } from "./trabalhista-opcoes";
-import { advogadosDoReclamante, emailsDaParte, poloDoReclamante, resultadoFinal, type ItensTrabalhistas } from "./trabalhista";
+import { advogadosDoReclamante, conferirValorDaCausa, emailsDaParte, poloDoReclamante, resultadoFinal, type ItensTrabalhistas } from "./trabalhista";
 import type { Parte, Preenchimento } from "./types";
 
 /**
@@ -35,6 +35,12 @@ export interface LinhaCarteiraTrabalhista {
   pedidos: number;
   /** Pedidos com condenação na última decisão que os julgou (deferido ou em parte). */
   pedidosDeferidos: number;
+  /** Soma dos valores pedidos x valor da causa (só aviso). */
+  somaDosPedidos: number | null;
+  valorDaCausa: number | null;
+  /** Valor da causa − soma dos pedidos; nulo quando não dá para comparar. */
+  diferencaDaCausa: number | null;
+  pedidosConferemComACausa: boolean | null;
   riscoValor: number | null;
   riscoReflexos: number | null;
   riscoTotal: number | null;
@@ -101,6 +107,15 @@ export function linhaDaCarteiraTrabalhista(
     afastamentos: itens.afastamentos.length,
     pedidos: itens.pedidos.length,
     pedidosDeferidos: itens.pedidos.filter((pedido) => ["deferido", "em_parte"].includes(resultadoFinal(pedido) ?? "")).length,
+    ...(() => {
+      const conferencia = conferirValorDaCausa(itens.pedidos, valores.valor_acao);
+      return {
+        somaDosPedidos: conferencia.pedidosComValor ? conferencia.somaDosPedidos : null,
+        valorDaCausa: conferencia.valorDaCausa,
+        diferencaDaCausa: conferencia.diferenca,
+        pedidosConferemComACausa: conferencia.confere,
+      };
+    })(),
     riscoValor: numero(valores.risco_valor),
     riscoReflexos: numero(valores.risco_reflexos),
     riscoTotal: numero(valores.risco_total),

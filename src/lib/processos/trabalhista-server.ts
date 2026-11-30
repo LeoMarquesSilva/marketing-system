@@ -17,6 +17,7 @@ import {
   type ResultadoDoAdicional,
   type TipoItemTrabalhista,
 } from "./trabalhista";
+import { chaveDoPedidoDaLista } from "./trabalhista-opcoes";
 import type { ProcessoDetalhe } from "./types";
 
 type Linha = Record<string, unknown>;
@@ -128,6 +129,14 @@ export async function incluirItemTrabalhista(
 ): Promise<TrabalhistaDoProcesso> {
   const colunas = colunasDoItemTrabalhista(tipo, dados);
   await exigirProcessoTrabalhista(processoId);
+  if (tipo === "pedido") {
+    const repetido = await pedidoJaLancado(processoId, String(colunas.pedido));
+    if (repetido) {
+      // Da leitura dos autos: o mesmo pedido com outro nome completa o que já está lançado, sem duplicar.
+      if (dosAutos) return completarPedido(repetido, colunas, ator);
+      throw new ProcessosError(`Este processo já tem o pedido "${repetido.pedido}": edite o que já está lançado.`, 409);
+    }
+  }
   const { error } = await db()
     .from(TABELA_DO_ITEM_TRABALHISTA[tipo])
     .insert({
@@ -144,6 +153,30 @@ export async function incluirItemTrabalhista(
   return carregarTrabalhista(processoId);
 }
 
+/** O pedido igual (mesmo item da lista) já lançado no processo, fora `ignorarId` (o que está sendo editado). */
+async function pedidoJaLancado(processoId: string, pedido: string, ignorarId?: string): Promise<Linha | null> {
+  const { data, error } = await db().from(TABELA_DO_ITEM_TRABALHISTA.pedido).select(SELECAO.pedido).eq("processo_id", processoId);
+  if (error) falhou("conferir os pedidos do processo", error);
+  const chave = chaveDoPedidoDaLista(pedido);
+  return ((data ?? []) as unknown as Linha[]).find((linha) => linha.id !== ignorarId && chaveDoPedidoDaLista(linha.pedido as string) === chave) ?? null;
+}
+
+/** Junta ao pedido já lançado o que a leitura trouxe e ele não tinha (valor, resultado de uma decisão, prescrição). */
+async function completarPedido(atual: Linha, novo: Record<string, unknown>, ator: Ator): Promise<TrabalhistaDoProcesso> {
+  const vazio = (valor: unknown) => valor === null || valor === undefined || valor === "";
+  const acrescimo = Object.fromEntries(
+    ["valor_pedido", "resultado_sentenca", "resultado_acordao", "resultado_rr", "detalhe", "prescricao", "prescricao_marco"]
+      .filter((coluna) => vazio(atual[coluna]) && !vazio(novo[coluna]))
+      .map((coluna) => [coluna, novo[coluna]])
+  );
+  if (Object.keys(acrescimo).length) {
+    const { error } = await db().from(TABELA_DO_ITEM_TRABALHISTA.pedido).update(acrescimo).eq("id", atual.id as string);
+    if (error) falhou("completar o pedido", error);
+    await registrarNoHistorico(atual.processo_id as string, ROTULO_HISTORICO, descreverItemTrabalhista("pedido", atual), `Completado pela leitura: ${descreverItemTrabalhista("pedido", { ...atual, ...acrescimo })}`, ator, "ia");
+  }
+  return carregarTrabalhista(atual.processo_id as string);
+}
+
 async function itemExistente(tipo: TipoItemTrabalhista, itemId: string): Promise<Linha> {
   if (!/^[0-9a-f-]{36}$/i.test(itemId)) throw new ProcessosError("Item não encontrado.", 404);
   const { data, error } = await db().from(TABELA_DO_ITEM_TRABALHISTA[tipo]).select(SELECAO[tipo]).eq("id", itemId).maybeSingle();
@@ -155,6 +188,10 @@ async function itemExistente(tipo: TipoItemTrabalhista, itemId: string): Promise
 export async function alterarItemTrabalhista(tipo: TipoItemTrabalhista, itemId: string, dados: Record<string, unknown>, ator: Ator): Promise<TrabalhistaDoProcesso> {
   const atual = await itemExistente(tipo, itemId);
   const colunas = colunasDoItemTrabalhista(tipo, dados);
+  if (tipo === "pedido") {
+    const repetido = await pedidoJaLancado(atual.processo_id as string, String(colunas.pedido), itemId);
+    if (repetido) throw new ProcessosError(`Este processo já tem o pedido "${repetido.pedido}": edite o que já está lançado.`, 409);
+  }
   const { error } = await db().from(TABELA_DO_ITEM_TRABALHISTA[tipo]).update(colunas).eq("id", itemId);
   if (error) falhou("salvar o item", error);
   await registrarNoHistorico(atual.processo_id as string, ROTULO_HISTORICO, descreverItemTrabalhista(tipo, atual), `Alterado: ${descreverItemTrabalhista(tipo, colunas)}`, ator);

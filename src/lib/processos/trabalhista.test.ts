@@ -3,11 +3,14 @@ import { calcularPreenchimento } from "./preenchimento";
 import {
   advogadosDoReclamante,
   calcularAdicional,
+  chaveDoPedidoDaLista,
   calcularRiscoDoProcesso,
   colunasDoItemTrabalhista,
+  conferirValorDaCausa,
   descreverItemTrabalhista,
   ehTrabalhista,
   marcoQuinquenal,
+  normalizarPedido,
   parametrosDoAdicional,
   prescricaoDoProcesso,
   resultadoFinal,
@@ -230,5 +233,48 @@ describe("saneamento trabalhista", () => {
 
     const credito = calcularPreenchimento({ ...valores, area: "Recuperação de Crédito" }, [reclamante, empresa]);
     expect(credito.itens.map((item) => item.chave)).toContain("executado_enderecos");
+  });
+});
+
+describe("lista fechada de pedidos", () => {
+  it("leva cada nome para o item da lista; vale o termo que aparece primeiro", () => {
+    expect(normalizarPedido("Honorários advocatícios de sucumbência")).toBe("Honorários advocatícios");
+    expect(normalizarPedido("Reflexos do adicional de insalubridade no FGTS")).toBe("Adicional de insalubridade");
+    expect(normalizarPedido("Danos morais por supressão do adicional de insalubridade")).toBe("Danos morais");
+    expect(normalizarPedido("Domingos laborados em dobro")).toBe("Domingos e feriados em dobro");
+    expect(normalizarPedido("Multa do art. 477, § 8º, da CLT")).toBe("Multa do art. 477 da CLT");
+    expect(normalizarPedido("Verbas rescisórias decorrentes da rescisão indireta")).toBe("Verbas rescisórias");
+  });
+
+  it("fora da lista vira \"Outro: …\"; \"Outro\" sozinho não vale", () => {
+    expect(normalizarPedido("Reflexos das verbas pleiteadas")).toBe("Outro: Reflexos das verbas pleiteadas");
+    expect(normalizarPedido("Outro: Plano de carreira")).toBe("Outro: Plano de carreira");
+    expect(normalizarPedido("Outro")).toBeNull();
+    expect(normalizarPedido("Outro: horas extras")).toBe("Horas extras");
+  });
+
+  it("o mesmo pedido com nomes diferentes tem a mesma chave", () => {
+    expect(chaveDoPedidoDaLista("Pagamento em dobro de domingos trabalhados")).toBe(chaveDoPedidoDaLista("Domingos e feriados em dobro"));
+    expect(chaveDoPedidoDaLista("Danos morais")).not.toBe(chaveDoPedidoDaLista("Danos materiais"));
+  });
+
+  it("o pedido gravado é sempre o da lista", () => {
+    expect(colunasDoItemTrabalhista("pedido", { pedido: "Honorários sucumbenciais" })).toMatchObject({ pedido: "Honorários advocatícios" });
+    expect(() => colunasDoItemTrabalhista("pedido", { pedido: "Outro" })).toThrow(/Escolha o pedido/);
+  });
+});
+
+describe("soma dos pedidos x valor da causa", () => {
+  it("bate dentro da tolerância de arredondamento", () => {
+    expect(conferirValorDaCausa([{ valorPedido: 10000 }, { valorPedido: 5000.4 }], 15000)).toMatchObject({ somaDosPedidos: 15000.4, diferenca: -0.4, confere: true });
+  });
+
+  it("não bate: diz a diferença, sem impedir nada", () => {
+    expect(conferirValorDaCausa([{ valorPedido: 10000 }, { valorPedido: null }], 25000)).toMatchObject({ somaDosPedidos: 10000, pedidosComValor: 1, pedidosSemValor: 1, diferenca: 15000, confere: false });
+  });
+
+  it("sem valor da causa ou sem pedido com valor, não compara", () => {
+    expect(conferirValorDaCausa([{ valorPedido: 10000 }], null).confere).toBeNull();
+    expect(conferirValorDaCausa([{ valorPedido: null }], 10000).confere).toBeNull();
   });
 });

@@ -78,6 +78,7 @@ const SANEAMENTO: OpcaoSeletor[] = [
   { valor: "completo", rotulo: "Saneamento completo" },
   { valor: "incompleto", rotulo: "Saneamento incompleto" },
   { valor: "sem_email", rotulo: "Sem e-mail do advogado" },
+  { valor: "causa_diverge", rotulo: "Soma dos pedidos ≠ valor da causa" },
 ];
 const TOM_STATUS: Record<StatusNegociacao, TomSelo> = {
   a_enviar: "neutro",
@@ -180,6 +181,7 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
       if (saneamento === "completo" && linha.saneamento.percentual < 100) return false;
       if (saneamento === "incompleto" && linha.saneamento.percentual >= 100) return false;
       if (saneamento === "sem_email" && linha.advogadosReclamante.some((item) => item.emails.length)) return false;
+      if (saneamento === "causa_diverge" && linha.pedidosConferemComACausa !== false) return false;
       if (!termo) return true;
       if (digitos.length >= 4 && ((linha.cnj ?? "").replace(/\D/g, "").includes(digitos) || (linha.ci ?? "").includes(digitos))) return true;
       return [linha.reclamante, linha.cliente, linha.advogadoResponsavel, ...linha.advogadosReclamante.map((item) => item.nome)].some((campo) => campo?.toLowerCase().includes(termo));
@@ -448,6 +450,14 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
                         <>
                           {linha.pedidos} pedido{linha.pedidos === 1 ? "" : "s"}
                           <p className={linha.pedidosDeferidos ? "text-red-700" : "text-muted-foreground"}>{linha.pedidosDeferidos} com condenação</p>
+                          {linha.pedidosConferemComACausa === false && linha.diferencaDaCausa !== null ? (
+                            <p
+                              className="flex items-center gap-1 text-amber-800"
+                              title={`Soma dos pedidos ${real(linha.somaDosPedidos)} x valor da causa ${real(linha.valorDaCausa)} (só aviso)`}
+                            >
+                              <TriangleAlert className="size-3" aria-hidden /> ≠ causa ({real(Math.abs(linha.diferencaDaCausa))})
+                            </p>
+                          ) : null}
                         </>
                       ) : (
                         <span className="text-muted-foreground">—</span>

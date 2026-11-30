@@ -69,11 +69,13 @@ function TextoLongo({ texto }: { texto: string }) {
 
 const CHAVE_PAGINA = "processos:capa-pagina";
 
-interface PaginaDaCapa {
+export interface PaginaDaCapa {
   chave: string;
   titulo: string;
   /** Campos que o "Editar" da página abre (sem campos, a página não tem Editar). */
   grupos?: GrupoCampo[];
+  /** Botão da página no lugar do "Editar" (ex.: "Incluir" em Partes e contatos). */
+  acao?: ReactNode;
   conteudo: ReactNode;
 }
 
@@ -146,6 +148,7 @@ function PaginasDaCapa({ paginas, onEditar }: { paginas: PaginaDaCapa[]; onEdita
           <Button type="button" size="icon-sm" variant="ghost" className="text-[#347796]" onClick={() => ir(indice + 1)} aria-label="Próxima página da capa">
             <ChevronRight />
           </Button>
+          {paginas[indice].acao ? <div className="ml-1">{paginas[indice].acao}</div> : null}
           {paginas[indice].grupos?.length ? (
             <Button
               type="button"
@@ -241,8 +244,11 @@ export function CabecalhoDoProcesso({
   processo,
   onEditar,
   onCapaConsultada,
+  paginaDePartes,
 }: {
   processo: ProcessoDetalhe;
+  /** A página "Partes e contatos" da capa (a lista e o "Incluir" ficam com a ficha). */
+  paginaDePartes?: Omit<PaginaDaCapa, "chave">;
   onEditar: (grupos: GrupoCampo[], titulo: string) => void;
   /** "Atualizar pelo DataJud" na linha do tempo também refaz as sugestões de capa: a ficha atualiza o painel. */
   onCapaConsultada?: (resultado: CapaConsultada) => void;
@@ -495,6 +501,7 @@ export function CabecalhoDoProcesso({
                   </div>
                 ),
               },
+              ...(paginaDePartes ? [{ chave: "partes", ...paginaDePartes }] : []),
               {
                 chave: "sintese",
                 titulo: "Síntese e andamento",

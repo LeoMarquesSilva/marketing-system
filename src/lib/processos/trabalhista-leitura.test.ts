@@ -95,7 +95,7 @@ describe("sugestoesTrabalhistas", () => {
     expect(insalubridade?.valor).toEqual({
       item: "pedido",
       dados: {
-        pedido: "Adicional de Insalubridade",
+        pedido: "Adicional de insalubridade",
         valor_pedido: 20000,
         resultado_sentenca: "deferido",
         resultado_acordao: "em_parte",
@@ -122,5 +122,24 @@ describe("sugestoesTrabalhistas", () => {
   it("chave do pedido ignora caixa, acento e artigos", () => {
     expect(chaveDoPedido("Adicional de Insalubridade.")).toBe(chaveDoPedido("adicional insalubridade"));
     expect(chaveDoPedido("Multa do art. 477")).toBe("multa art 477");
+  });
+});
+
+describe("pedidos na lista fechada", () => {
+  it("variações do mesmo pedido viram uma sugestão só, com o nome da lista", () => {
+    const sugestoes = sugestoesTrabalhistas(
+      lido({
+        pedidos: [
+          { pedido: "Honorários advocatícios sucumbenciais", decisao: "inicial", valor_pedido: 3000, resultado: null, detalhe: null, prescricao: null, prescricao_marco: null, ...de },
+          { pedido: "Honorários de sucumbência", decisao: "sentenca", valor_pedido: null, resultado: "deferido", detalhe: null, prescricao: null, prescricao_marco: null, ...de },
+          { pedido: "Reflexos do adicional de insalubridade no FGTS", decisao: "inicial", valor_pedido: null, resultado: null, detalhe: null, prescricao: null, prescricao_marco: null, ...de },
+          { pedido: "Adicional de insalubridade", decisao: "inicial", valor_pedido: 5000, resultado: null, detalhe: null, prescricao: null, prescricao_marco: null, ...de },
+        ],
+      }),
+      vazio,
+      conferidor
+    );
+    const nomes = sugestoes.map((item) => (item.valor as unknown as { dados: { pedido: string } }).dados.pedido).sort();
+    expect(nomes).toEqual(["Adicional de insalubridade", "Honorários advocatícios"]);
   });
 });

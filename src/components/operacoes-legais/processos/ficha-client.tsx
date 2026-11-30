@@ -362,6 +362,22 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
   // Processo da área Trabalhista: o cliente é a reclamada; a ficha mostra o saneamento trabalhista no lugar da Rec. Crédito.
   const trabalhista = ehTrabalhista(valores.area);
   const semDevedor = !trabalhista && !partes.some((parte) => parte.devedor);
+  const tituloDoGrupo = (grupo: GrupoCampo) => GRUPOS_CAMPO.find((item) => item.id === grupo)?.rotulo ?? grupo;
+  // As sugestões da leitura: no topo na Rec. Crédito; na Trabalhista, depois de contrato, pedidos e riscos.
+  const sugestoesDaFicha = autos ? (
+    <PainelSugestoes
+      processo={processo}
+      autos={autos}
+      onErro={setErro}
+      onDecidido={(decisao, mensagem) => {
+        setVersaoRec((atual) => atual + 1);
+        setProcesso(decisao.processo);
+        setAutos(decisao.autos);
+        setErro("");
+        setFeito(mensagem);
+      }}
+    />
+  ) : null;
 
   return (
     <div className="space-y-4">
@@ -395,6 +411,50 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
         </FaixaDoProcesso>
         <CabecalhoDoProcesso
           processo={processo}
+          paginaDePartes={{
+            titulo: `Partes e contatos (${partes.length})`,
+            acao: (
+              <Button size="sm" variant="outline" onClick={() => setDialogo({ tipo: "parte", parte: null, polo: "passivo" })}>
+                <Plus /> Incluir
+              </Button>
+            ),
+            conteudo: (
+              <div className="overflow-hidden rounded-md border border-[#dce9eb] bg-white">
+                <p className="border-b border-[#e6eef0] bg-[#f7fbfc] px-4 py-2 text-xs text-muted-foreground">
+                  Quem participa do processo. Documento, endereços e contatos são do cadastro de Pessoas e valem em todos os processos de cada uma.
+                </p>
+                {semDevedor && partes.length ? (
+                  <div className="border-b border-[#e6eef0] p-3">
+                    <Aviso tom="alerta" titulo="Indique o devedor">
+                      Nenhuma parte está marcada como devedor. Edite a parte certa e marque “É o devedor” para o saneamento cobrar os contatos dela.
+                    </Aviso>
+                  </div>
+                ) : null}
+                {partes.length ? (
+                  POLOS.map((polo) => {
+                    const doPolo = partes.filter((parte) => parte.polo === polo.valor);
+                    if (!doPolo.length) return null;
+                    return (
+                      <section key={polo.valor}>
+                        <h3 className="border-b border-[#e6eef0] bg-[#f7fbfc] px-4 py-2 text-xs font-semibold uppercase text-[#285f7a]">
+                          {polo.rotulo} <span className="font-normal tabular-nums text-muted-foreground">({doPolo.length})</span>
+                        </h3>
+                        <ul className="divide-y divide-[#e6eef0] border-b border-[#e6eef0] last:border-b-0">
+                          {doPolo.map((parte) => (
+                            <CartaoDaParte key={parte.id} parte={parte} partes={partes} onEditar={() => setDialogo({ tipo: "parte", parte, polo: parte.polo })} onExcluir={() => setDialogo({ tipo: "excluir", parte })} />
+                          ))}
+                        </ul>
+                      </section>
+                    );
+                  })
+                ) : (
+                  <Vazio icone={Users} titulo="Nenhuma parte cadastrada">
+                    Inclua o devedor, os sócios, os fiadores e os advogados.
+                  </Vazio>
+                )}
+              </div>
+            ),
+          }}
           onEditar={(grupos, titulo) => setDialogo({ tipo: "campos", grupos, titulo })}
           onCapaConsultada={(resultado) => {
             setAutos(resultado.autos);
@@ -411,62 +471,18 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
         <div className="min-w-0 space-y-4">
-          {autos ? (
-            <PainelSugestoes
-              processo={processo}
-              autos={autos}
-              onErro={setErro}
-              onDecidido={(decisao, mensagem) => {
-                setVersaoRec((atual) => atual + 1);
-                setProcesso(decisao.processo);
-                setAutos(decisao.autos);
-                setErro("");
-                setFeito(mensagem);
-              }}
-            />
-          ) : null}
+          {!trabalhista ? sugestoesDaFicha : null}
 
-          <Painel>
-            <PainelTopo titulo="Partes e contatos" descricao="Quem participa do processo. Documento, endereços e contatos são do cadastro de Pessoas e valem em todos os processos de cada uma.">
-              <Button size="sm" variant="outline" onClick={() => setDialogo({ tipo: "parte", parte: null, polo: "passivo" })}>
-                <Plus /> Incluir
-              </Button>
-            </PainelTopo>
-            {semDevedor && partes.length ? (
-              <div className="border-b border-[#e6eef0] p-3">
-                <Aviso tom="alerta" titulo="Indique o devedor">
-                  Nenhuma parte está marcada como devedor. Edite a parte certa e marque “É o devedor” para o saneamento cobrar os contatos dela.
-                </Aviso>
-              </div>
-            ) : null}
-            {partes.length ? (
-              POLOS.map((polo) => {
-                const doPolo = partes.filter((parte) => parte.polo === polo.valor);
-                if (!doPolo.length) return null;
-                return (
-                  <section key={polo.valor}>
-                    <h3 className="border-b border-[#e6eef0] bg-[#f7fbfc] px-4 py-2 text-xs font-semibold uppercase text-[#285f7a]">
-                      {polo.rotulo} <span className="font-normal tabular-nums text-muted-foreground">({doPolo.length})</span>
-                    </h3>
-                    <ul className="divide-y divide-[#e6eef0] border-b border-[#e6eef0] last:border-b-0">
-                      {doPolo.map((parte) => (
-                        <CartaoDaParte key={parte.id} parte={parte} partes={partes} onEditar={() => setDialogo({ tipo: "parte", parte, polo: parte.polo })} onExcluir={() => setDialogo({ tipo: "excluir", parte })} />
-                      ))}
-                    </ul>
-                  </section>
-                );
-              })
-            ) : (
-              <Vazio icone={Users} titulo="Nenhuma parte cadastrada">
-                Inclua o devedor, os sócios, os fiadores e os advogados.
-              </Vazio>
-            )}
-          </Painel>
 
           {trabalhista ? (
             <>
+              {/* Ordem da equipe trabalhista: contrato de trabalho, pedidos, riscos; depois o resto. */}
+              <GrupoDeCampos grupo="contrato" titulo={tituloDoGrupo("contrato")} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: ["contrato"], titulo: tituloDoGrupo("contrato") })} />
               <PainelTrabalhista
                 processo={processo}
+                depoisDoRisco={
+                  <GrupoDeCampos grupo="risco" titulo={tituloDoGrupo("risco")} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: ["risco"], titulo: tituloDoGrupo("risco") })} />
+                }
                 atualizacao={versaoRec}
                 onErro={setErro}
                 onProcesso={setProcesso}
@@ -477,7 +493,8 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
                   void carregar();
                 }}
               />
-              {(["contrato", "decisoes", "prescricao", "risco"] as const).map((grupo) => {
+              {sugestoesDaFicha}
+              {(["decisoes", "prescricao"] as const).map((grupo) => {
                 const titulo = GRUPOS_CAMPO.find((item) => item.id === grupo)?.rotulo ?? grupo;
                 return <GrupoDeCampos key={grupo} grupo={grupo} titulo={titulo} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: [grupo], titulo })} />;
               })}

@@ -21,7 +21,15 @@ export function ehTrabalhista(area: unknown): boolean {
 }
 
 export * from "./trabalhista-opcoes";
-import { ESPECIES_AFASTAMENTO, RESULTADOS_PEDIDO, SITUACOES_PRESCRICAO, type EspecieAfastamento, type ResultadoPedido, type SituacaoPrescricao } from "./trabalhista-opcoes";
+import {
+  ESPECIES_AFASTAMENTO,
+  normalizarPedido,
+  RESULTADOS_PEDIDO,
+  SITUACOES_PRESCRICAO,
+  type EspecieAfastamento,
+  type ResultadoPedido,
+  type SituacaoPrescricao,
+} from "./trabalhista-opcoes";
 
 /** Percentual de reflexos padrão sobre o adicional (13º, férias + 1/3, FGTS…), como a equipe usa. */
 export const REFLEXOS_PADRAO = 15;
@@ -82,6 +90,12 @@ function resultadoOpcional(bruto: unknown, rotulo: string): ResultadoPedido | nu
   return umaDas(bruto, RESULTADOS_PEDIDO, rotulo);
 }
 
+function pedidoDaFicha(bruto: unknown): string {
+  const pedido = normalizarPedido(textoObrigatorio(bruto, "o pedido", 300));
+  if (!pedido) throw new ProcessosError("Escolha o pedido na lista (em \"Outro\", descreva o pedido).", 400);
+  return pedido;
+}
+
 /** Converte o corpo da tela (ou de uma sugestão) nas colunas da tabela; erro de validação vira 400. */
 export function colunasDoItemTrabalhista(tipo: TipoItemTrabalhista, dados: Record<string, unknown>): Record<string, unknown> {
   if (tipo === "afastamento") {
@@ -98,7 +112,8 @@ export function colunasDoItemTrabalhista(tipo: TipoItemTrabalhista, dados: Recor
   const valor = lerValor(dados.valor_pedido);
   if (valor !== null && (!Number.isFinite(valor) || valor < 0)) throw new ProcessosError("Valor inválido no valor pedido.", 400);
   return {
-    pedido: textoObrigatorio(dados.pedido, "o pedido", 300),
+    // Sempre o nome da lista fechada (o nome livre da leitura ou de um lançamento antigo vira o item que casa, ou "Outro: …").
+    pedido: pedidoDaFicha(dados.pedido),
     valor_pedido: valor === null ? null : Math.round(valor * 100) / 100,
     resultado_sentenca: resultadoOpcional(dados.resultado_sentenca, "o resultado na sentença"),
     resultado_acordao: resultadoOpcional(dados.resultado_acordao, "o resultado no acórdão"),
@@ -531,4 +546,43 @@ export function itensDoSaneamentoTrabalhista(valores: Valores, partes: Parte[], 
     if (!ok && item.opcional?.(valores)) return { ...base, estado: "nao_se_aplica" as const, automatico: true };
     return { ...base, estado: ok ? ("ok" as const) : ("falta" as const) };
   });
+}
+
+/* ------------------------------------------------- soma dos pedidos x valor da causa */
+
+export interface ConferenciaDoValorDaCausa {
+  /** Soma dos valores atribuídos aos pedidos (os que têm valor). */
+  somaDosPedidos: number;
+  pedidosComValor: number;
+  pedidosSemValor: number;
+  valorDaCausa: number | null;
+  /** Valor da causa − soma dos pedidos (positivo: a causa é maior). Nulo sem valor da causa ou sem pedido com valor. */
+  diferenca: number | null;
+  /** A soma bate com o valor da causa (até a tolerância); nulo quando não dá para comparar. */
+  confere: boolean | null;
+}
+
+/** Diferença aceita como arredondamento: R$ 1,00 ou 0,1% do valor da causa, o que for maior. */
+export function toleranciaDoValorDaCausa(valorDaCausa: number): number {
+  return Math.max(1, Math.abs(valorDaCausa) * 0.001);
+}
+
+/**
+ * A soma dos valores pedidos na inicial comparada com o valor da causa do cadastro. Só avisa: a inicial pode ter
+ * conta errada do advogado do reclamante, e nada deixa de gravar por isso.
+ */
+export function conferirValorDaCausa(pedidos: Pick<PedidoTrabalhista, "valorPedido">[], valorDaCausa: unknown): ConferenciaDoValorDaCausa {
+  const comValor = pedidos.filter((pedido) => typeof pedido.valorPedido === "number" && Number.isFinite(pedido.valorPedido));
+  const soma = Math.round(comValor.reduce((total, pedido) => total + (pedido.valorPedido as number), 0) * 100) / 100;
+  const causa = typeof valorDaCausa === "number" && Number.isFinite(valorDaCausa) && valorDaCausa > 0 ? valorDaCausa : null;
+  const comparavel = causa !== null && comValor.length > 0;
+  const diferenca = comparavel ? Math.round((causa - soma) * 100) / 100 : null;
+  return {
+    somaDosPedidos: soma,
+    pedidosComValor: comValor.length,
+    pedidosSemValor: pedidos.length - comValor.length,
+    valorDaCausa: causa,
+    diferenca,
+    confere: diferenca === null ? null : Math.abs(diferenca) <= toleranciaDoValorDaCausa(causa as number),
+  };
 }
