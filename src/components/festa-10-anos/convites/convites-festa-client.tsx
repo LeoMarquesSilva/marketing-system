@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   Briefcase,
   Building2,
@@ -23,6 +23,7 @@ import {
   Send,
   UserRoundCog,
   UserRoundX,
+  UserPlus,
   UsersRound,
   type LucideIcon,
 } from "lucide-react";
@@ -48,10 +49,10 @@ import {
   type BoardPerson,
   type ConvitesBoard,
   type Headcount,
-  type HeadcountGroup,
+  type HeadcountCategory,
   type InviteStage,
 } from "@/lib/festa-convite";
-import { DeadlineDialog, HeadcountDialog, InviteDialog, SenderDialog, type HeadcountView } from "./convites-dialogs";
+import { DeadlineDialog, FilterChip, HeadcountDialog, InviteDialog, SenderDialog, type HeadcountView } from "./convites-dialogs";
 
 const API = "/api/festa-10-anos/convites";
 
@@ -105,23 +106,27 @@ export function ConsultantBadge() {
   );
 }
 
-export const GROUP_ICON: Record<HeadcountGroup["key"], LucideIcon> = {
-  colaborador: Briefcase,
-  cliente: Building2,
-  parceiro: Handshake,
-  outros: Heart,
+export const GROUP_ICON: Record<HeadcountCategory, LucideIcon> = {
+  equipe: Briefcase,
+  consultores: Handshake,
+  clientes: Building2,
+  familia: Heart,
+  convidados: UsersRound,
+  acompanhantes: UserPlus,
 };
 
-/** Lugares da festa inteira (só para quem gerencia): previstos contra o contratado e quantos já confirmaram. */
+/** Lugares da festa inteira (só para quem gerencia). Cada pessoa é um lugar; clicar em qualquer número abre a lista. */
 function HeadcountCard({ headcount }: { headcount: Headcount }) {
   const { capacity, expected, confirmed, groups } = headcount;
   const [view, setView] = useState<HeadcountView | null>(null);
-  const tile = "rounded-md text-left outline-none transition-colors hover:bg-[#47cdd0]/8 focus-visible:ring-[3px] focus-visible:ring-[#47cdd0]/40";
+  const waiting = expected - confirmed;
+  const declined = headcount.people.filter((person) => person.status === "recusado").length;
   const over = capacity ? expected - capacity : 0;
   const scale = Math.max(expected, capacity ?? 0, 1);
   const width = (value: number) => `${Math.min(100, (value / scale) * 100)}%`;
+  const metric = "-m-2 rounded-md p-2 text-left outline-none transition-colors hover:bg-[#47cdd0]/8 focus-visible:ring-[3px] focus-visible:ring-[#47cdd0]/40";
   return (
-    <Card className="gap-0 py-0">
+    <Card className="gap-0 overflow-hidden py-0">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
         <span className="grid size-11 shrink-0 place-items-center rounded-md bg-[#eaf2f5] text-[#285f7a]" aria-hidden>
           <UsersRound className="size-5" />
@@ -129,34 +134,36 @@ function HeadcountCard({ headcount }: { headcount: Headcount }) {
         <div className="min-w-56 flex-1">
           <h2 className="text-base font-semibold text-foreground">Lugares da festa</h2>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            Toda a festa: equipe, clientes, consultores e família. Quem ainda não respondeu entra com o acompanhante reservado.
+            Cada pessoa ocupa um lugar, e o acompanhante conta à parte. Quem ainda não respondeu e pode levar alguém já tem o lugar do
+            acompanhante reservado. Clique em um número para ver as pessoas.
           </p>
         </div>
       </div>
-      <div className="grid gap-x-8 gap-y-4 border-t border-[#e6eef0] px-4 py-4 sm:grid-cols-[auto_auto_minmax(0,1fr)] sm:items-center sm:px-5">
-        <button type="button" className={cn(tile, "-m-2 p-2")} onClick={() => setView({ status: "previstos", group: null })} title="Ver quem está previsto">
-          <p className="text-xs font-semibold uppercase text-muted-foreground">Previstos</p>
-          <p className="mt-1 text-3xl font-semibold leading-none tabular-nums text-foreground">
+      <div className="grid gap-x-8 gap-y-4 border-t border-[#e6eef0] px-4 py-4 sm:grid-cols-[auto_auto_auto_minmax(0,1fr)] sm:items-center sm:px-5">
+        <button type="button" className={metric} onClick={() => setView({ status: "previstos", group: null })} title="Ver todas as pessoas previstas">
+          <span className="block text-xs font-semibold uppercase text-muted-foreground">Previstos</span>
+          <span className="mt-1 block text-3xl font-semibold leading-none tabular-nums text-foreground">
             {expected}
-            {capacity ? <span className="text-base font-medium text-muted-foreground"> de {capacity}</span> : null}
-          </p>
+            {capacity ? <span className="text-base font-medium text-muted-foreground"> de {capacity} lugares</span> : null}
+          </span>
           {capacity ? (
-            <p className={cn("mt-1.5 text-xs", over > 0 ? "font-medium text-rose-700" : "text-muted-foreground")}>
+            <span className={cn("mt-1.5 block text-xs", over > 0 ? "font-medium text-rose-700" : "text-muted-foreground")}>
               {over > 0 ? `${over} acima do contratado` : over === 0 ? "Exatamente o contratado" : `${-over} lugares livres`}
-            </p>
+            </span>
           ) : null}
         </button>
-        <button type="button" className={cn(tile, "-m-2 p-2")} onClick={() => setView({ status: "confirmados", group: null })} title="Ver quem confirmou">
-          <p className="text-xs font-semibold uppercase text-muted-foreground">Confirmados</p>
-          <p className="mt-1 text-3xl font-semibold leading-none tabular-nums text-emerald-700">{confirmed}</p>
-          <p className="mt-1.5 text-xs text-muted-foreground">{expected ? `${Math.round((confirmed / expected) * 100)}% dos previstos` : ""}</p>
+        <button type="button" className={metric} onClick={() => setView({ status: "confirmados", group: null })} title="Ver quem confirmou">
+          <span className="block text-xs font-semibold uppercase text-muted-foreground">Confirmados</span>
+          <span className="mt-1 block text-3xl font-semibold leading-none tabular-nums text-emerald-700">{confirmed}</span>
+          <span className="mt-1.5 block text-xs text-muted-foreground">{expected ? `${Math.round((confirmed / expected) * 100)}% dos previstos` : ""}</span>
+        </button>
+        <button type="button" className={metric} onClick={() => setView({ status: "aguardando", group: null })} title="Ver quem ainda não respondeu">
+          <span className="block text-xs font-semibold uppercase text-muted-foreground">Aguardando resposta</span>
+          <span className="mt-1 block text-3xl font-semibold leading-none tabular-nums text-foreground">{waiting}</span>
+          <span className="mt-1.5 block text-xs text-muted-foreground">{declined ? `${declined} ${declined === 1 ? "não vai" : "não vão"}` : "Ninguém recusou"}</span>
         </button>
         <div className="min-w-0">
-          <div
-            className="relative h-3 rounded-full bg-slate-100"
-            role="img"
-            aria-label={`${confirmed} confirmados e ${expected} previstos${capacity ? ` para ${capacity} lugares` : ""}`}
-          >
+          <div className="relative h-3 rounded-full bg-slate-100" role="img" aria-label={`${confirmed} confirmados e ${expected} previstos${capacity ? ` para ${capacity} lugares` : ""}`}>
             <span className="absolute inset-y-0 left-0 rounded-full bg-[#bfdde8]" style={{ width: width(expected) }} />
             <span className="absolute inset-y-0 left-0 rounded-full bg-emerald-500" style={{ width: width(confirmed) }} />
             {capacity ? <span className="absolute -inset-y-1 w-0.5 rounded-full bg-[#0d1e2e]" style={{ left: width(capacity) }} aria-hidden /> : null}
@@ -179,31 +186,40 @@ function HeadcountCard({ headcount }: { headcount: Headcount }) {
           </div>
         </div>
       </div>
-      <ul className="grid grid-cols-2 gap-px border-t border-[#e6eef0] bg-[#e6eef0] lg:grid-cols-4">
-        {groups.map((group) => {
-          const Icon = GROUP_ICON[group.key];
-          return (
-            <li key={group.key} className="bg-white">
-              <button
-                type="button"
-                onClick={() => setView({ status: "previstos", group: group.key })}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-[#47cdd0]/8 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-[#47cdd0]/40"
-                title={`Ver ${group.label.toLowerCase()}`}
-              >
-                <span className="grid size-9 shrink-0 place-items-center rounded-md bg-[#f3f6f7] text-[#3e84a8]" aria-hidden>
-                  <Icon className="size-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-xs text-muted-foreground">{group.label}</span>
-                  <span className="block text-sm font-semibold tabular-nums text-foreground">
-                    {group.confirmed} <span className="font-normal text-muted-foreground">confirmados de {group.expected}</span>
+      <div className="overflow-hidden border-t border-[#e6eef0]">
+        <ul
+          className="-mb-px -mr-px grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-[repeat(var(--cols),minmax(0,1fr))]"
+          style={{ "--cols": groups.length } as CSSProperties}
+        >
+          {groups.map((group) => {
+            const Icon = GROUP_ICON[group.key];
+            const share = group.expected ? Math.round((group.confirmed / group.expected) * 100) : 0;
+            return (
+              <li key={group.key} className="border-b border-r border-[#e6eef0] bg-white">
+                <button
+                  type="button"
+                  onClick={() => setView({ status: "previstos", group: group.key })}
+                  className="flex h-full w-full items-center gap-3 px-4 py-3 text-left outline-none transition-colors hover:bg-[#47cdd0]/8 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-[#47cdd0]/40"
+                  title={`Ver ${group.label.toLowerCase()}`}
+                >
+                  <span className="grid size-9 shrink-0 place-items-center rounded-md bg-[#f3f6f7] text-[#3e84a8]" aria-hidden>
+                    <Icon className="size-4" />
                   </span>
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs text-muted-foreground">{group.label}</span>
+                    <span className="block text-sm font-semibold tabular-nums text-foreground">
+                      {group.confirmed} <span className="font-normal text-muted-foreground">de {group.expected} confirmados</span>
+                    </span>
+                    <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+                      <span className="block h-full rounded-full bg-emerald-500" style={{ width: `${share}%` }} />
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
       {view && <HeadcountDialog headcount={headcount} initial={view} onClose={() => setView(null)} />}
     </Card>
   );
@@ -604,6 +620,14 @@ export function ConvitesFestaClient() {
 
   const opened = openId ? (invites.find((invite) => invite.id === openId) ?? null) : null;
   const poolTotal = invites.filter((invite) => (showingWaiting ? isWaitingData(invite) : !isWaitingData(invite))).length;
+  const stageCount = (...stages: InviteStage[]) => scoped.filter((invite) => stages.includes(stageOf(invite))).length;
+  const listFilters: { key: Filter; label: string; count: number }[] = [
+    { key: "todos", label: "Todos", count: scoped.length },
+    { key: "a_enviar", label: showingWaiting ? "A enviar" : "Prontos para enviar", count: stageCount("a_enviar", "sem_remetente") },
+    { key: "aguardando", label: "Enviados, sem resposta", count: stageCount("enviado", "abriu") },
+    { key: "confirmado", label: "Vão", count: stageCount("confirmado") },
+    { key: "recusado", label: "Não vão", count: stageCount("recusado") },
+  ];
   const toSend = counts.total - counts.sent;
   const waiting = scoped.filter((invite) => invite.sentAt && invite.attending === null).length;
   const senderOptions = board.people.filter((person) => invites.some((invite) => invite.senderUserId === person.userId));
@@ -747,6 +771,15 @@ export function ConvitesFestaClient() {
                 <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
                 <Input aria-label="Buscar cliente ou empresa" placeholder="Buscar cliente ou empresa" value={search} onChange={(event) => setSearch(event.target.value)} className="h-9 pl-9" />
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 border-b border-[#e6eef0] px-4 py-2.5" role="group" aria-label="Situação do convite">
+              {listFilters.map((item) => (
+                <FilterChip key={item.key} active={filter === item.key} onClick={() => setFilter(item.key)}>
+                  {item.label}
+                  <span className={cn("tabular-nums", filter === item.key ? "text-white/80" : "text-muted-foreground")}>{item.count}</span>
+                </FilterChip>
+              ))}
             </div>
 
             {visible.length === 0 ? (

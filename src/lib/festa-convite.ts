@@ -229,42 +229,54 @@ export interface BoardInvite {
   consultant: boolean;
 }
 
-/** Linha da lista do evento usada na conta de lugares (todos os tipos de convidado). */
-export interface HeadcountRow {
-  guestType: string;
-  status: string;
-  plusOne: boolean | null;
-  plusOneAllowed: boolean;
-}
+/** Categorias do quadro de lugares. Cada pessoa ocupa um lugar; o acompanhante é uma pessoa à parte. */
+export type HeadcountCategory = "equipe" | "consultores" | "clientes" | "familia" | "convidados" | "acompanhantes";
 
 export interface HeadcountGroup {
-  key: "colaborador" | "cliente" | "parceiro" | "outros";
+  key: HeadcountCategory;
   label: string;
+  /** Pessoas previstas (quem não vai fica de fora) e confirmadas. */
   expected: number;
   confirmed: number;
 }
 
 export type HeadcountStatus = "confirmado" | "recusado" | "sem_resposta";
 
-/** Uma pessoa da lista da festa, para abrir o quadro de lugares (só para quem gerencia). */
-export interface HeadcountPerson {
+/** Convite da lista do evento, como entra na conta de lugares (todos os tipos de convidado). */
+export interface HeadcountInvite {
   id: string;
   name: string;
-  group: HeadcountGroup["key"];
-  status: HeadcountStatus;
+  guestType: string;
+  status: string;
+  notes: string | null;
+  plusOne: boolean | null;
+  plusOneName: string | null;
+  plusOneAllowed: boolean;
   /** Área (equipe), empresa (cliente) ou vínculo (família). */
   detail: string | null;
   /** Foto da pessoa (equipe) ou logo da empresa (cliente). */
   imageUrl: string | null;
   imageIsLogo: boolean;
-  plusOne: boolean;
-  plusOneName: string | null;
-  /** Lugares previstos e confirmados desta pessoa (com o acompanhante). */
-  seats: number;
-  confirmedSeats: number;
 }
 
-/** Lugares da festa: previstos (quem não respondeu já reserva o acompanhante) e confirmados. */
+/** Uma pessoa da festa (convidado ou acompanhante), para abrir o quadro de lugares (só para quem gerencia). */
+export interface HeadcountPerson {
+  id: string;
+  name: string;
+  group: HeadcountCategory;
+  status: HeadcountStatus;
+  detail: string | null;
+  imageUrl: string | null;
+  imageIsLogo: boolean;
+  /** Acompanhante: nome de quem o leva. */
+  companionOf: string | null;
+  /** Acompanhante ainda sem nome: o lugar está reservado porque o convite permite levar alguém. */
+  reserved: boolean;
+  /** Convidado: o acompanhante dele ("com Fulano" ou "acompanhante reservado"). */
+  companionLabel: string | null;
+}
+
+/** Lugares da festa: cada pessoa conta 1; quem não respondeu e pode levar alguém já reserva o acompanhante. */
 export interface Headcount {
   capacity: number | null;
   expected: number;
@@ -273,47 +285,90 @@ export interface Headcount {
   people: HeadcountPerson[];
 }
 
-export function headcountGroupOf(guestType: string): HeadcountGroup["key"] {
-  return guestType === "colaborador" || guestType === "cliente" || guestType === "parceiro" ? guestType : "outros";
+export const HEADCOUNT_LABEL: Record<HeadcountCategory, string> = {
+  equipe: "Equipe",
+  consultores: "Consultores",
+  clientes: "Clientes",
+  familia: "Família dos sócios",
+  convidados: "Outros convidados",
+  acompanhantes: "Acompanhantes",
+};
+
+const HEADCOUNT_ORDER: HeadcountCategory[] = ["equipe", "consultores", "clientes", "familia", "convidados", "acompanhantes"];
+
+const FAMILY_NOTE = /fam[ií]lia d[oa] |familiar de s[óo]cio|noiva do /i;
+
+/**
+ * Categoria de quem foi convidado. Consultor da casa (Zamboni, Camila, Marcos) e consultor parceiro ficam em
+ * "Consultores"; família dos sócios vale também para quem entra pelo grupo de um cliente (os Serafim).
+ */
+export function headcountCategoryOf(guestType: string, notes: string | null): Exclude<HeadcountCategory, "acompanhantes"> {
+  if (guestType === "colaborador") return /consultor/i.test(notes ?? "") ? "consultores" : "equipe";
+  if (guestType === "parceiro") return "consultores";
+  if (FAMILY_NOTE.test(notes ?? "")) return "familia";
+  if (guestType === "cliente") return "clientes";
+  return "convidados";
 }
 
 export function headcountStatusOf(status: string): HeadcountStatus {
   return status === "confirmado" || status === "recusado" ? status : "sem_resposta";
 }
 
-const HEADCOUNT_GROUPS: { key: HeadcountGroup["key"]; label: string }[] = [
-  { key: "colaborador", label: "Equipe" },
-  { key: "cliente", label: "Clientes" },
-  { key: "parceiro", label: "Consultores parceiros" },
-  { key: "outros", label: "Família e convidados" },
-];
-
 /**
- * Lugares de um convite. Quem não vai não ocupa nada; quem confirmou ocupa 1 + o convidado que
- * informou. Sem resposta, cliente e consultor parceiro reservam o acompanhante (o convite permite 1);
- * os demais só quando o convite libera.
+ * Pessoas da festa: cada convidado e, logo depois, o acompanhante dele quando existe. Quem confirmou leva o
+ * acompanhante que informou; quem ainda não respondeu e pode levar alguém (cliente, consultor parceiro ou convite
+ * que libera) já tem o lugar do acompanhante reservado. Quem não vai não leva ninguém.
  */
-export function seatsOf(row: HeadcountRow): { expected: number; confirmed: number } {
-  if (row.status === "recusado") return { expected: 0, confirmed: 0 };
-  const companion = row.plusOne === true ? 1 : 0;
-  if (row.status === "confirmado") return { expected: 1 + companion, confirmed: 1 + companion };
-  const reserves = row.guestType === "cliente" || row.guestType === "parceiro" || row.plusOneAllowed;
-  return { expected: 1 + (reserves ? 1 : companion), confirmed: 0 };
+export function buildHeadcountPeople(invites: HeadcountInvite[]): HeadcountPerson[] {
+  const people: HeadcountPerson[] = [];
+  for (const invite of invites) {
+    const status = headcountStatusOf(invite.status);
+    const named = invite.plusOne === true ? invite.plusOneName?.trim() || null : null;
+    const reserves = status === "sem_resposta" && (invite.guestType === "cliente" || invite.guestType === "parceiro" || invite.plusOneAllowed);
+    const hasCompanion = status !== "recusado" && (invite.plusOne === true || reserves);
+    people.push({
+      id: invite.id,
+      name: invite.name,
+      group: headcountCategoryOf(invite.guestType, invite.notes),
+      status,
+      detail: invite.detail,
+      imageUrl: invite.imageUrl,
+      imageIsLogo: invite.imageIsLogo,
+      companionOf: null,
+      reserved: false,
+      companionLabel: !hasCompanion ? null : named ? `com ${named}` : invite.plusOne === true ? "com acompanhante (sem nome)" : "acompanhante reservado",
+    });
+    if (hasCompanion) {
+      people.push({
+        id: `${invite.id}:acompanhante`,
+        name: named ?? (invite.plusOne === true ? "Acompanhante sem nome" : "Acompanhante reservado"),
+        group: "acompanhantes",
+        status,
+        detail: `Acompanhante de ${invite.name}`,
+        imageUrl: null,
+        imageIsLogo: false,
+        companionOf: invite.name,
+        reserved: !named && invite.plusOne !== true,
+        companionLabel: null,
+      });
+    }
+  }
+  return people;
 }
 
-export function computeHeadcount(rows: HeadcountRow[], capacity: number | null, people: HeadcountPerson[] = []): Headcount {
-  const groups: HeadcountGroup[] = HEADCOUNT_GROUPS.map((group) => ({ ...group, expected: 0, confirmed: 0 }));
-  for (const row of rows) {
-    const group = groups.find((item) => item.key === headcountGroupOf(row.guestType)) as HeadcountGroup;
-    const seats = seatsOf(row);
-    group.expected += seats.expected;
-    group.confirmed += seats.confirmed;
+export function computeHeadcount(people: HeadcountPerson[], capacity: number | null): Headcount {
+  const groups: HeadcountGroup[] = HEADCOUNT_ORDER.map((key) => ({ key, label: HEADCOUNT_LABEL[key], expected: 0, confirmed: 0 }));
+  for (const person of people) {
+    if (person.status === "recusado") continue;
+    const group = groups.find((item) => item.key === person.group) as HeadcountGroup;
+    group.expected += 1;
+    if (person.status === "confirmado") group.confirmed += 1;
   }
   return {
     capacity,
     expected: groups.reduce((sum, group) => sum + group.expected, 0),
     confirmed: groups.reduce((sum, group) => sum + group.confirmed, 0),
-    groups: groups.filter((group) => group.expected > 0 || group.confirmed > 0),
+    groups: groups.filter((group) => group.expected > 0),
     people,
   };
 }

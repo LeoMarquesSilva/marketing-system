@@ -35,8 +35,9 @@ import {
   type BoardInvite,
   type BoardPerson,
   type ConvitesBoard,
+  HEADCOUNT_LABEL,
   type Headcount,
-  type HeadcountGroup,
+  type HeadcountCategory,
   type HeadcountPerson,
 } from "@/lib/festa-convite";
 import { getInitials } from "@/lib/ferias/filters";
@@ -391,7 +392,7 @@ export function SenderDialog({
 export type HeadcountFilter = "previstos" | "confirmados" | "aguardando" | "recusados";
 export interface HeadcountView {
   status: HeadcountFilter;
-  group: HeadcountGroup["key"] | null;
+  group: HeadcountCategory | null;
 }
 
 const STATUS_FILTERS: { key: HeadcountFilter; label: string }[] = [
@@ -401,16 +402,13 @@ const STATUS_FILTERS: { key: HeadcountFilter; label: string }[] = [
   { key: "recusados", label: "Não vão" },
 ];
 
+const CATEGORY_ORDER: HeadcountCategory[] = ["equipe", "consultores", "clientes", "familia", "convidados", "acompanhantes"];
+
 function matchesStatus(person: HeadcountPerson, filter: HeadcountFilter): boolean {
   if (filter === "previstos") return person.status !== "recusado";
   if (filter === "confirmados") return person.status === "confirmado";
   if (filter === "aguardando") return person.status === "sem_resposta";
   return person.status === "recusado";
-}
-
-/** Lugares de quem está no recorte: confirmados contam o que já confirmou; o resto, o previsto. */
-function seatsIn(people: HeadcountPerson[], filter: HeadcountFilter): number {
-  return people.reduce((sum, person) => sum + (filter === "confirmados" ? person.confirmedSeats : person.seats), 0);
 }
 
 const PERSON_STATUS: Record<HeadcountPerson["status"], { label: string; className: string }> = {
@@ -419,7 +417,8 @@ const PERSON_STATUS: Record<HeadcountPerson["status"], { label: string; classNam
   recusado: { label: "Não vai", className: "bg-rose-50 text-rose-800 ring-rose-200" },
 };
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+/** Botão de filtro em formato de chip (situação, grupo). */
+export function FilterChip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
       type="button"
@@ -436,6 +435,13 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 }
 
 function HeadcountFace({ person }: { person: HeadcountPerson }) {
+  if (person.companionOf) {
+    return (
+      <span className={cn("grid size-8 shrink-0 place-items-center rounded-full", person.reserved ? "border border-dashed border-slate-300 text-slate-400" : "bg-[#f3f6f7] text-[#3e84a8]")} aria-hidden>
+        <UserPlus className="size-4" />
+      </span>
+    );
+  }
   if (person.imageUrl && person.imageIsLogo) {
     // eslint-disable-next-line @next/next/no-img-element
     return <img src={person.imageUrl} alt="" className="size-10 shrink-0 rounded-md border border-[#dce9eb] bg-white object-contain" />;
@@ -448,10 +454,10 @@ function HeadcountFace({ person }: { person: HeadcountPerson }) {
   );
 }
 
-/** Quem está em cada número do quadro de lugares: filtro por situação, grupo e busca. */
+/** Quem está em cada número do quadro de lugares: cada linha é uma pessoa (um lugar), acompanhantes inclusive. */
 export function HeadcountDialog({ headcount, initial, onClose }: { headcount: Headcount; initial: HeadcountView; onClose: () => void }) {
   const [status, setStatus] = useState<HeadcountFilter>(initial.status);
-  const [group, setGroup] = useState<HeadcountGroup["key"] | null>(initial.group);
+  const [group, setGroup] = useState<HeadcountCategory | null>(initial.group);
   const [search, setSearch] = useState("");
 
   const byStatus = useMemo(() => headcount.people.filter((person) => matchesStatus(person, status)), [headcount.people, status]);
@@ -460,49 +466,55 @@ export function HeadcountDialog({ headcount, initial, onClose }: { headcount: He
     return byStatus.filter(
       (person) =>
         (!group || person.group === group) &&
-        (!term || person.name.toLowerCase().includes(term) || (person.detail ?? "").toLowerCase().includes(term) || (person.plusOneName ?? "").toLowerCase().includes(term))
+        (!term ||
+          person.name.toLowerCase().includes(term) ||
+          (person.detail ?? "").toLowerCase().includes(term) ||
+          (person.companionOf ?? "").toLowerCase().includes(term) ||
+          (person.companionLabel ?? "").toLowerCase().includes(term))
     );
   }, [byStatus, group, search]);
-  const sections = headcount.groups
-    .map((item) => ({ ...item, people: shown.filter((person) => person.group === item.key) }))
-    .filter((item) => item.people.length > 0);
+  const categories = CATEGORY_ORDER.filter((key) => headcount.people.some((person) => person.group === key));
+  const sections = categories.map((key) => ({ key, people: shown.filter((person) => person.group === key) })).filter((item) => item.people.length > 0);
   const statusLabel = STATUS_FILTERS.find((item) => item.key === status)?.label ?? "";
 
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent className={cn(DIALOG, "sm:max-w-2xl")}>
         <div className={HEADER}>
-          <DialogTitle className="text-base">Lugares da festa · {statusLabel}</DialogTitle>
+          <DialogTitle className="text-base">
+            {statusLabel}
+            {group ? ` · ${HEADCOUNT_LABEL[group]}` : ""}
+          </DialogTitle>
           <DialogDescription className="text-sm">
-            {shown.length} {shown.length === 1 ? "pessoa" : "pessoas"} · {seatsIn(shown, status)} {seatsIn(shown, status) === 1 ? "lugar" : "lugares"}
-            {status === "previstos" || status === "aguardando" ? " (quem não respondeu entra com o acompanhante reservado)" : ""}
+            {shown.length} {shown.length === 1 ? "pessoa" : "pessoas"}. Cada pessoa é um lugar, e o acompanhante aparece em linha própria.
           </DialogDescription>
         </div>
         <div className="space-y-2.5 border-b border-[#e6eef0] px-5 py-3">
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Situação">
             {STATUS_FILTERS.map((item) => (
-              <Chip key={item.key} active={status === item.key} onClick={() => setStatus(item.key)}>
+              <FilterChip key={item.key} active={status === item.key} onClick={() => setStatus(item.key)}>
                 {item.label}
                 <span className={cn("tabular-nums", status === item.key ? "text-white/80" : "text-muted-foreground")}>
-                  {headcount.people.filter((person) => matchesStatus(person, item.key)).length}
+                  {headcount.people.filter((person) => matchesStatus(person, item.key) && (!group || person.group === group)).length}
                 </span>
-              </Chip>
+              </FilterChip>
             ))}
           </div>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Grupo">
-            <Chip active={group === null} onClick={() => setGroup(null)}>
+            <FilterChip active={group === null} onClick={() => setGroup(null)}>
               Todos
-            </Chip>
-            {headcount.groups.map((item) => {
-              const Icon = GROUP_ICON[item.key];
+              <span className={cn("tabular-nums", group === null ? "text-white/80" : "text-muted-foreground")}>{byStatus.length}</span>
+            </FilterChip>
+            {categories.map((key) => {
+              const Icon = GROUP_ICON[key];
               return (
-                <Chip key={item.key} active={group === item.key} onClick={() => setGroup(item.key)}>
+                <FilterChip key={key} active={group === key} onClick={() => setGroup(key)}>
                   <Icon className="size-3.5" aria-hidden />
-                  {item.label}
-                  <span className={cn("tabular-nums", group === item.key ? "text-white/80" : "text-muted-foreground")}>
-                    {byStatus.filter((person) => person.group === item.key).length}
+                  {HEADCOUNT_LABEL[key]}
+                  <span className={cn("tabular-nums", group === key ? "text-white/80" : "text-muted-foreground")}>
+                    {byStatus.filter((person) => person.group === key).length}
                   </span>
-                </Chip>
+                </FilterChip>
               );
             })}
           </div>
@@ -516,40 +528,35 @@ export function HeadcountDialog({ headcount, initial, onClose }: { headcount: He
           {sections.map((section) => {
             const Icon = GROUP_ICON[section.key];
             return (
-              <section key={section.key} aria-label={section.label}>
+              <section key={section.key} aria-label={HEADCOUNT_LABEL[section.key]}>
                 <h3 className="sticky top-0 z-10 flex items-center gap-2 border-b border-[#e6eef0] bg-[#f7fbfc] px-5 py-2 text-xs font-semibold uppercase text-muted-foreground">
                   <Icon className="size-3.5" aria-hidden />
-                  {section.label}
+                  {HEADCOUNT_LABEL[section.key]}
                   <span className="ml-auto font-normal normal-case tabular-nums">
-                    {section.people.length} {section.people.length === 1 ? "pessoa" : "pessoas"} · {seatsIn(section.people, status)} lugares
+                    {section.people.length} {section.people.length === 1 ? "pessoa" : "pessoas"}
                   </span>
                 </h3>
                 <ul className="divide-y divide-[#e6eef0]">
                   {section.people.map((person) => {
-                    const badge = PERSON_STATUS[person.status];
-                    const seats = status === "confirmados" ? person.confirmedSeats : person.seats;
-                    const companion =
-                      person.plusOne && person.plusOneName
-                        ? `com ${person.plusOneName}`
-                        : person.status === "sem_resposta" && person.seats > 1
-                          ? "acompanhante reservado"
-                          : null;
+                    const badge = person.reserved
+                      ? { label: "Reservado", className: "bg-amber-50 text-amber-800 ring-amber-200" }
+                      : PERSON_STATUS[person.status];
                     return (
                       <li key={person.id} className="flex items-center gap-3 px-5 py-2.5">
                         <HeadcountFace person={person} />
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <span className="text-sm font-medium text-foreground">{person.name}</span>
+                            <span className={cn("text-sm font-medium", person.reserved ? "text-muted-foreground" : "text-foreground")}>{person.name}</span>
                             <span className={cn("inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset", badge.className)}>{badge.label}</span>
                           </span>
                           {person.detail && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{person.detail}</span>}
                         </span>
-                        <span className="shrink-0 text-right">
-                          <span className="block text-sm font-semibold tabular-nums text-foreground">
-                            {seats} {seats === 1 ? "lugar" : "lugares"}
+                        {person.companionLabel && (
+                          <span className="inline-flex max-w-48 shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            <UserPlus className="size-3.5 shrink-0" aria-hidden />
+                            <span className="truncate">{person.companionLabel}</span>
                           </span>
-                          {companion && <span className="block max-w-44 truncate text-xs text-muted-foreground">{companion}</span>}
-                        </span>
+                        )}
                       </li>
                     );
                   })}

@@ -3,15 +3,17 @@ import {
   DIETARY_NO_RESTRICTION,
   buildInviteMessage,
   classifyPhone,
+  buildHeadcountPeople,
   computeHeadcount,
+  headcountCategoryOf,
   countBoard,
   dietarySummary,
   isInviteToken,
   parseGuestAnswer,
-  seatsOf,
   stageOf,
   toggleDietary,
   type BoardInvite,
+  type HeadcountInvite,
 } from "./festa-convite";
 
 function invite(patch: Partial<BoardInvite> = {}): BoardInvite {
@@ -162,37 +164,58 @@ describe("isInviteToken", () => {
 });
 
 describe("lugares da festa", () => {
-  const row = (guestType: string, status: string, plusOne: boolean | null = null, plusOneAllowed = false) => ({ guestType, status, plusOne, plusOneAllowed });
-
-  it("cliente e consultor sem resposta reservam o acompanhante; quem não vai não ocupa", () => {
-    expect(seatsOf(row("cliente", "sem_resposta"))).toEqual({ expected: 2, confirmed: 0 });
-    expect(seatsOf(row("parceiro", "sem_resposta"))).toEqual({ expected: 2, confirmed: 0 });
-    expect(seatsOf(row("cliente", "recusado"))).toEqual({ expected: 0, confirmed: 0 });
+  const invite = (patch: Partial<HeadcountInvite>): HeadcountInvite => ({
+    id: patch.name ?? "x",
+    name: "Pessoa",
+    guestType: "cliente",
+    status: "sem_resposta",
+    notes: null,
+    plusOne: null,
+    plusOneName: null,
+    plusOneAllowed: false,
+    detail: null,
+    imageUrl: null,
+    imageIsLogo: false,
+    ...patch,
   });
 
-  it("quem confirmou ocupa 1 mais o convidado que informou", () => {
-    expect(seatsOf(row("cliente", "confirmado", false))).toEqual({ expected: 1, confirmed: 1 });
-    expect(seatsOf(row("cliente", "confirmado", true))).toEqual({ expected: 2, confirmed: 2 });
-    expect(seatsOf(row("colaborador", "confirmado", true))).toEqual({ expected: 2, confirmed: 2 });
+  it("separa equipe, consultores, clientes e família dos sócios (inclusive quem entra pelo grupo de um cliente)", () => {
+    expect(headcountCategoryOf("colaborador", "Cadastro do escritório · Trabalhista")).toBe("equipe");
+    expect(headcountCategoryOf("colaborador", "Consultoria Estratégica (consultor, sem ficha no RH)")).toBe("consultores");
+    expect(headcountCategoryOf("parceiro", null)).toBe("consultores");
+    expect(headcountCategoryOf("cliente", "Grupo Olivetto, família do Ricardo")).toBe("familia");
+    expect(headcountCategoryOf("convidado_externo", "Familiar de sócio · Família do Gustavo (mãe)")).toBe("familia");
+    expect(headcountCategoryOf("cliente", null)).toBe("clientes");
+    expect(headcountCategoryOf("convidado_externo", null)).toBe("convidados");
   });
 
-  it("equipe e família sem resposta só reservam acompanhante quando o convite permite", () => {
-    expect(seatsOf(row("colaborador", "sem_resposta"))).toEqual({ expected: 1, confirmed: 0 });
-    expect(seatsOf(row("colaborador", "sem_resposta", null, true))).toEqual({ expected: 2, confirmed: 0 });
-    expect(seatsOf(row("convidado_externo", "sem_resposta"))).toEqual({ expected: 1, confirmed: 0 });
-  });
+  it("cada pessoa é um lugar e o acompanhante vem em linha própria", () => {
+    const people = buildHeadcountPeople([
+      invite({ name: "Cliente sem resposta" }),
+      invite({ name: "Equipe com acompanhante", guestType: "colaborador", status: "confirmado", plusOne: true, plusOneName: "Fulana" }),
+      invite({ name: "Equipe sozinha", guestType: "colaborador", status: "confirmado", plusOne: false, plusOneAllowed: true }),
+      invite({ name: "Cliente que não vai", status: "recusado" }),
+      invite({ name: "Família", guestType: "convidado_externo", notes: "Familiar de sócio · Família do Ricardo (pai)" }),
+    ]);
+    expect(people.map((person) => [person.name, person.group, person.status])).toEqual([
+      ["Cliente sem resposta", "clientes", "sem_resposta"],
+      ["Acompanhante reservado", "acompanhantes", "sem_resposta"],
+      ["Equipe com acompanhante", "equipe", "confirmado"],
+      ["Fulana", "acompanhantes", "confirmado"],
+      ["Equipe sozinha", "equipe", "confirmado"],
+      ["Cliente que não vai", "clientes", "recusado"],
+      ["Família", "familia", "sem_resposta"],
+    ]);
+    expect(people[1]).toMatchObject({ reserved: true, companionOf: "Cliente sem resposta" });
+    expect(people[2].companionLabel).toBe("com Fulana");
 
-  it("soma por grupo e no total, contra o contratado", () => {
-    const headcount = computeHeadcount(
-      [row("colaborador", "confirmado", true), row("cliente", "sem_resposta"), row("parceiro", "confirmado", false), row("convidado_externo", "sem_resposta"), row("colaborador", "recusado")],
-      200
-    );
+    const headcount = computeHeadcount(people, 200);
     expect(headcount).toMatchObject({ capacity: 200, expected: 6, confirmed: 3 });
-    expect(headcount.groups.map((group) => [group.key, group.expected, group.confirmed])).toEqual([
-      ["colaborador", 2, 2],
-      ["cliente", 2, 0],
-      ["parceiro", 1, 1],
-      ["outros", 1, 0],
+    expect(headcount.groups.map((group) => [group.key, group.confirmed, group.expected])).toEqual([
+      ["equipe", 2, 2],
+      ["clientes", 0, 1],
+      ["familia", 0, 1],
+      ["acompanhantes", 1, 2],
     ]);
   });
 });
