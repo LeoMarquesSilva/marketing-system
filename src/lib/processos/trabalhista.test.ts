@@ -6,6 +6,7 @@ import {
   chaveDoPedidoDaLista,
   calcularRiscoDoProcesso,
   colunasDoItemTrabalhista,
+  conferirValorDaCausa,
   descreverItemTrabalhista,
   ehTrabalhista,
   marcoQuinquenal,
@@ -260,5 +261,20 @@ describe("lista fechada de pedidos", () => {
   it("o pedido gravado é sempre o da lista", () => {
     expect(colunasDoItemTrabalhista("pedido", { pedido: "Honorários sucumbenciais" })).toMatchObject({ pedido: "Honorários advocatícios" });
     expect(() => colunasDoItemTrabalhista("pedido", { pedido: "Outro" })).toThrow(/Escolha o pedido/);
+  });
+});
+
+describe("soma dos pedidos x valor da causa", () => {
+  it("bate dentro da tolerância de arredondamento", () => {
+    expect(conferirValorDaCausa([{ valorPedido: 10000 }, { valorPedido: 5000.4 }], 15000)).toMatchObject({ somaDosPedidos: 15000.4, diferenca: -0.4, confere: true });
+  });
+
+  it("não bate: diz a diferença, sem impedir nada", () => {
+    expect(conferirValorDaCausa([{ valorPedido: 10000 }, { valorPedido: null }], 25000)).toMatchObject({ somaDosPedidos: 10000, pedidosComValor: 1, pedidosSemValor: 1, diferenca: 15000, confere: false });
+  });
+
+  it("sem valor da causa ou sem pedido com valor, não compara", () => {
+    expect(conferirValorDaCausa([{ valorPedido: 10000 }], null).confere).toBeNull();
+    expect(conferirValorDaCausa([{ valorPedido: null }], 10000).confere).toBeNull();
   });
 });

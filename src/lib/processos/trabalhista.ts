@@ -547,3 +547,42 @@ export function itensDoSaneamentoTrabalhista(valores: Valores, partes: Parte[], 
     return { ...base, estado: ok ? ("ok" as const) : ("falta" as const) };
   });
 }
+
+/* ------------------------------------------------- soma dos pedidos x valor da causa */
+
+export interface ConferenciaDoValorDaCausa {
+  /** Soma dos valores atribuídos aos pedidos (os que têm valor). */
+  somaDosPedidos: number;
+  pedidosComValor: number;
+  pedidosSemValor: number;
+  valorDaCausa: number | null;
+  /** Valor da causa − soma dos pedidos (positivo: a causa é maior). Nulo sem valor da causa ou sem pedido com valor. */
+  diferenca: number | null;
+  /** A soma bate com o valor da causa (até a tolerância); nulo quando não dá para comparar. */
+  confere: boolean | null;
+}
+
+/** Diferença aceita como arredondamento: R$ 1,00 ou 0,1% do valor da causa, o que for maior. */
+export function toleranciaDoValorDaCausa(valorDaCausa: number): number {
+  return Math.max(1, Math.abs(valorDaCausa) * 0.001);
+}
+
+/**
+ * A soma dos valores pedidos na inicial comparada com o valor da causa do cadastro. Só avisa: a inicial pode ter
+ * conta errada do advogado do reclamante, e nada deixa de gravar por isso.
+ */
+export function conferirValorDaCausa(pedidos: Pick<PedidoTrabalhista, "valorPedido">[], valorDaCausa: unknown): ConferenciaDoValorDaCausa {
+  const comValor = pedidos.filter((pedido) => typeof pedido.valorPedido === "number" && Number.isFinite(pedido.valorPedido));
+  const soma = Math.round(comValor.reduce((total, pedido) => total + (pedido.valorPedido as number), 0) * 100) / 100;
+  const causa = typeof valorDaCausa === "number" && Number.isFinite(valorDaCausa) && valorDaCausa > 0 ? valorDaCausa : null;
+  const comparavel = causa !== null && comValor.length > 0;
+  const diferenca = comparavel ? Math.round((causa - soma) * 100) / 100 : null;
+  return {
+    somaDosPedidos: soma,
+    pedidosComValor: comValor.length,
+    pedidosSemValor: pedidos.length - comValor.length,
+    valorDaCausa: causa,
+    diferenca,
+    confere: diferenca === null ? null : Math.abs(diferenca) <= toleranciaDoValorDaCausa(causa as number),
+  };
+}

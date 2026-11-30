@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Calculator, CalendarOff, FileText, Gavel, LoaderCircle, PencilLine, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,8 +10,10 @@ import {
   RESULTADOS_PEDIDO,
   ROTULO_DO_ITEM_TRABALHISTA,
   SITUACOES_PRESCRICAO,
+  conferirValorDaCausa,
   formatarReais,
   resultadoFinal,
+  type ConferenciaDoValorDaCausa,
   type Afastamento,
   type PedidoTrabalhista,
   type ResultadoPedido,
@@ -67,8 +69,11 @@ export function PainelTrabalhista({
   onFeito,
   onErro,
   onProcesso,
+  depoisDoRisco,
 }: {
   processo: ProcessoDetalhe;
+  /** O que vem logo depois do cálculo do risco (o grupo "Risco trabalhista" da ficha). */
+  depoisDoRisco?: ReactNode;
   atualizacao?: number;
   onFeito: (mensagem: string) => void;
   onErro: (mensagem: string) => void;
@@ -146,7 +151,7 @@ export function PainelTrabalhista({
   if (falha && !dados) {
     return (
       <Painel>
-        <PainelTopo titulo="Saneamento trabalhista" />
+        <PainelTopo titulo="Pedidos e risco" />
         <div className="p-4">
           <Aviso tom="erro" acao={<Button size="sm" variant="outline" className="-my-1" onClick={() => void carregar()}>Tentar de novo</Button>}>
             {falha}
@@ -158,7 +163,7 @@ export function PainelTrabalhista({
   if (!dados) {
     return (
       <Painel>
-        <PainelTopo titulo="Saneamento trabalhista" />
+        <PainelTopo titulo="Pedidos e risco" />
         <Carregando />
       </Painel>
     );
@@ -169,8 +174,88 @@ export function PainelTrabalhista({
   const igualNaFicha = calculo && naFicha !== null && Math.abs(naFicha - calculo.total) < 0.01;
 
   return (
+    <>
     <Painel>
-      <PainelTopo titulo="Saneamento trabalhista" descricao="Cálculo do risco, afastamentos pelo INSS e pedidos com o resultado em cada decisão. O cliente é a reclamada." />
+      <PainelTopo titulo="Pedidos e risco" descricao="Os pedidos da inicial com o resultado em cada decisão e o cálculo do risco. O cliente é a reclamada." />
+
+      <Secao
+        titulo="Pedidos e decisões"
+        id="trab-pedidos"
+        acao={
+          <Button size="xs" variant="outline" onClick={() => abrir("pedido")}>
+            <Plus /> Incluir
+          </Button>
+        }
+      >
+        {dados.pedidos.length ? (
+          <div className="overflow-x-auto rounded-md border border-[#e6eef0]">
+            <table className="w-full min-w-[40rem] text-sm">
+              <thead className="bg-[#f7fbfc] text-left text-xs text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Pedido</th>
+                  <th className="px-3 py-2 text-right font-medium">Valor pedido</th>
+                  <th className="px-3 py-2 font-medium">Sentença</th>
+                  <th className="px-3 py-2 font-medium">Acórdão</th>
+                  <th className="px-3 py-2 font-medium">RR</th>
+                  <th className="px-3 py-2 font-medium">Prescrição</th>
+                  <th className="px-3 py-2">
+                    <span className="sr-only">Ações</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#eef3f5]">
+                {dados.pedidos.map((item) => {
+                  const final = resultadoFinal(item);
+                  return (
+                    <tr key={item.id} className="align-top">
+                      <td className="px-3 py-2">
+                        <p className="flex items-center gap-1.5 font-medium">
+                          <Gavel className="size-3.5 shrink-0 text-[#3e84a8]" aria-hidden />
+                          {item.pedido}
+                        </p>
+                        {item.detalhe ? <p className="text-xs text-muted-foreground">{item.detalhe}</p> : null}
+                        {item.origem === "autos" ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            <FileText className="mr-0.5 inline size-3" aria-hidden /> dos autos{item.pagina ? `, p. ${item.pagina}` : ""}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">{item.valorPedido !== null ? formatarReais(item.valorPedido) : "—"}</td>
+                      {([item.resultadoSentenca, item.resultadoAcordao, item.resultadoRr] as const).map((resultado, indice) => (
+                        <td key={indice} className="px-3 py-2">
+                          {resultado ? (
+                            <Selo tom={TOM_RESULTADO[resultado]} className={cn(final === resultado && "font-semibold")}>
+                              {rotulo(RESULTADOS_PEDIDO, resultado)}
+                            </Selo>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                      ))}
+                      <td className="px-3 py-2 text-xs">
+                        {item.prescricao ? (
+                          <>
+                            <Selo tom={item.prescricao === "acolhida" || item.prescricao === "acolhida_em_parte" ? "sucesso" : item.prescricao === "rejeitada" ? "perigo" : "neutro"}>{rotulo(SITUACOES_PRESCRICAO, item.prescricao)}</Selo>
+                            {item.prescricaoMarco ? <p className="mt-0.5 text-muted-foreground">antes de {br(item.prescricaoMarco)}</p> : null}
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <AcoesDoItem onEditar={() => abrir("pedido", item)} onExcluir={() => setEdicao({ tipo: "pedido", id: item.id, excluir: true, descricao: item.pedido })} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nenhum pedido lançado. A leitura dos autos pela IA propõe os pedidos da inicial e o resultado de cada decisão.</p>
+        )}
+        <SomaDosPedidos conferencia={conferirValorDaCausa(dados.pedidos, processo.valores.valor_acao)} />
+      </Secao>
 
       <Secao titulo="Cálculo do risco" id="trab-calculo">
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -268,6 +353,11 @@ export function PainelTrabalhista({
         ) : null}
       </Secao>
 
+    </Painel>
+
+    {depoisDoRisco}
+
+    <Painel>
       <Secao
         titulo="Afastamentos pelo INSS"
         id="trab-afastamentos"
@@ -298,84 +388,6 @@ export function PainelTrabalhista({
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">Nenhum afastamento lançado.</p>
-        )}
-      </Secao>
-
-      <Secao
-        titulo="Pedidos e decisões"
-        id="trab-pedidos"
-        acao={
-          <Button size="xs" variant="outline" onClick={() => abrir("pedido")}>
-            <Plus /> Incluir
-          </Button>
-        }
-      >
-        {dados.pedidos.length ? (
-          <div className="overflow-x-auto rounded-md border border-[#e6eef0]">
-            <table className="w-full min-w-[40rem] text-sm">
-              <thead className="bg-[#f7fbfc] text-left text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Pedido</th>
-                  <th className="px-3 py-2 text-right font-medium">Valor pedido</th>
-                  <th className="px-3 py-2 font-medium">Sentença</th>
-                  <th className="px-3 py-2 font-medium">Acórdão</th>
-                  <th className="px-3 py-2 font-medium">RR</th>
-                  <th className="px-3 py-2 font-medium">Prescrição</th>
-                  <th className="px-3 py-2">
-                    <span className="sr-only">Ações</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#eef3f5]">
-                {dados.pedidos.map((item) => {
-                  const final = resultadoFinal(item);
-                  return (
-                    <tr key={item.id} className="align-top">
-                      <td className="px-3 py-2">
-                        <p className="flex items-center gap-1.5 font-medium">
-                          <Gavel className="size-3.5 shrink-0 text-[#3e84a8]" aria-hidden />
-                          {item.pedido}
-                        </p>
-                        {item.detalhe ? <p className="text-xs text-muted-foreground">{item.detalhe}</p> : null}
-                        {item.origem === "autos" ? (
-                          <p className="text-[11px] text-muted-foreground">
-                            <FileText className="mr-0.5 inline size-3" aria-hidden /> dos autos{item.pagina ? `, p. ${item.pagina}` : ""}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-2 text-right tabular-nums">{item.valorPedido !== null ? formatarReais(item.valorPedido) : "—"}</td>
-                      {([item.resultadoSentenca, item.resultadoAcordao, item.resultadoRr] as const).map((resultado, indice) => (
-                        <td key={indice} className="px-3 py-2">
-                          {resultado ? (
-                            <Selo tom={TOM_RESULTADO[resultado]} className={cn(final === resultado && "font-semibold")}>
-                              {rotulo(RESULTADOS_PEDIDO, resultado)}
-                            </Selo>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </td>
-                      ))}
-                      <td className="px-3 py-2 text-xs">
-                        {item.prescricao ? (
-                          <>
-                            <Selo tom={item.prescricao === "acolhida" || item.prescricao === "acolhida_em_parte" ? "sucesso" : item.prescricao === "rejeitada" ? "perigo" : "neutro"}>{rotulo(SITUACOES_PRESCRICAO, item.prescricao)}</Selo>
-                            {item.prescricaoMarco ? <p className="mt-0.5 text-muted-foreground">antes de {br(item.prescricaoMarco)}</p> : null}
-                          </>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-2">
-                        <AcoesDoItem onEditar={() => abrir("pedido", item)} onExcluir={() => setEdicao({ tipo: "pedido", id: item.id, excluir: true, descricao: item.pedido })} />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">Nenhum pedido lançado. A leitura dos autos pela IA propõe os pedidos da inicial e o resultado de cada decisão.</p>
         )}
       </Secao>
 
@@ -415,6 +427,32 @@ export function PainelTrabalhista({
         )
       ) : null}
     </Painel>
+    </>
+  );
+}
+
+/** A soma dos valores pedidos ao lado do valor da causa; quando não batem, um aviso (só aviso: nada deixa de gravar). */
+function SomaDosPedidos({ conferencia }: { conferencia: ConferenciaDoValorDaCausa }) {
+  if (!conferencia.pedidosComValor && conferencia.valorDaCausa === null) return null;
+  const real = (valor: number | null) => (valor === null ? "—" : formatarReais(valor));
+  return (
+    <div className="mt-2 space-y-2">
+      <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>
+          Soma dos pedidos: <strong className="font-semibold tabular-nums text-[#10293a]">{real(conferencia.somaDosPedidos)}</strong>
+          {conferencia.pedidosSemValor ? ` (${conferencia.pedidosSemValor} sem valor)` : ""}
+        </span>
+        <span>
+          Valor da causa: <strong className="font-semibold tabular-nums text-[#10293a]">{real(conferencia.valorDaCausa)}</strong>
+        </span>
+        {conferencia.confere ? <span className="text-emerald-700">batem</span> : null}
+      </p>
+      {conferencia.confere === false && conferencia.diferenca !== null ? (
+        <Aviso tom="alerta" titulo="A soma dos pedidos não bate com o valor da causa">
+          Diferença de {real(Math.abs(conferencia.diferenca))} ({conferencia.diferenca > 0 ? "o valor da causa é maior" : "a soma dos pedidos é maior"}). É só um aviso: a conta da inicial pode estar errada; confira os valores dos pedidos e o valor da causa.
+        </Aviso>
+      ) : null}
+    </div>
   );
 }
 
