@@ -389,3 +389,18 @@ describe("esteira de acordos", () => {
     expect(negociacaoNova().emAcordos).toBe(false);
   });
 });
+
+describe("planilha devolvida pelo cliente", () => {
+  it("a legenda do topo, que cita as duas colunas numa frase, não vira o cabeçalho", () => {
+    const linhas = [
+      ["Acordos trabalhistas — Bismarchi | Pires"],
+      ['Gerada em 01/12/2026 · Preencha "Valor máximo para acordo" e devolva: a planilha volta ao sistema pelo número do processo.'],
+      ["Processo", "CI", "Cliente", "Pedidos", "Valor máximo para acordo", "Observações"],
+      [CNJ_A, "1", "Empresa", 3, "8.000,00", "ok"],
+      [CNJ_B, "2", "Empresa", 1, "", ""],
+    ];
+    const { itens, avisos } = lerPlanilhaDeValores(linhas);
+    expect(avisos).toEqual([]);
+    expect(itens).toEqual([{ cnj: CNJ_A.replace(/\D/g, ""), valorMaximo: 8000, observacao: "ok" }]);
+  });
+});
