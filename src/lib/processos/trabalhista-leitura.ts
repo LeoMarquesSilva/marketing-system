@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ESQUEMA_ACORDOS, instrucoesAcordos, juntarAcordos, leituraAcordosVazia } from "./acordos-leitura";
 import type { Confianca, SugestaoNova } from "./autos-types";
 import type { ConferidorDeTrecho } from "./rec-credito-leitura";
-import { ESQUEMA_LEITURA } from "./sugestoes";
+import { ESQUEMA_LEITURA, MAGISTRADO_NA_LEITURA } from "./sugestoes";
 import {
   AGENTES_LAUDO,
   BASES_ADICIONAL,
@@ -52,6 +52,7 @@ export const CAMPOS_DA_LEITURA_TRABALHISTA = [
   "valor_acao",
   "data_distribuicao",
   "outros_numeros",
+  "magistrado",
 ] as const;
 
 const origem = {
@@ -150,6 +151,7 @@ export function instrucoesDaLeituraTrabalhista(): string {
     "  - prescricao_intercorrente: prescrição intercorrente na execução (CLT, art. 11-A), se arguida ou declarada.",
     "  - prescricao_detalhe: uma ou duas frases com o que mais os autos dizem de prescrição (FGTS, Súmula 362 do TST; marco interrompido por ação anterior/protesto; pedido de adicional de insalubridade alcançado pela prescrição).",
     "- outros_numeros: número de OUTRO processo ligado a este, no formato 0000000-00.0000.0.00.0000. Nunca o número deste próprio processo.",
+    MAGISTRADO_NA_LEITURA,
     "",
     "pessoas:",
     "- As partes (reclamante e reclamadas, com CPF ou CNPJ quando aparecem) e os advogados DO RECLAMANTE (nome e OAB), que assinam a inicial, as manifestações e os recursos dele ou constam da procuração.",

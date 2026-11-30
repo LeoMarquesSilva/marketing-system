@@ -14,6 +14,7 @@ import {
   leituraVazia,
   mesmoNomeAbreviado,
   montarSugestoes,
+  nomeDoMagistrado,
   normalizarContato,
   normalizarNome,
   normalizarOab,
@@ -257,6 +258,27 @@ describe("montarSugestoes", () => {
     const sugestoes = montarSugestoes(lido, contexto(), paginas);
     expect(sugestoes.map((item) => (item.valor as { endereco: string }).endereco)).toEqual(["R JOAQUIM EXEMPLO RAMOS 3177, JARDIM", "Rodovia MT 999, Km 12, saída para Vila Distante"]);
     expect(sugestoes[0]).toMatchObject({ pagina: 2, valor: { cep: "13000-000", uf: "MT" } });
+  });
+
+  it("magistrado: fica o que assina a decisão mais adiante nos autos, só com o nome", () => {
+    const paginas = ["Despacho. Cite-se. Juiz de Direito Dr. Fulano de Tal Primeiro", "", "Sentença. Julgo procedente. Juíza de Direito Dra. Beltrana Exemplo Segunda"];
+    const lido = leitura({
+      campos: [
+        { campo: "magistrado", valor: "Juíza de Direito Dra. Beltrana Exemplo Segunda", pagina: 3, trecho: "Juíza de Direito Dra. Beltrana Exemplo Segunda", confianca: "alta" },
+        { campo: "magistrado", valor: "Dr. Fulano de Tal Primeiro", pagina: 1, trecho: "Juiz de Direito Dr. Fulano de Tal Primeiro", confianca: "alta" },
+      ],
+    });
+    const sugestoes = montarSugestoes(lido, contexto(), paginas).filter((item) => item.campo === "magistrado");
+    expect(sugestoes.map((item) => (item.valor as { valor: string }).valor)).toEqual(["Beltrana Exemplo Segunda"]);
+    expect(sugestoes[0].trechoConferido).toBe(true);
+    expect(montarSugestoes(lido, contexto({ magistrado: "Já Cadastrado" }), paginas).some((item) => item.campo === "magistrado")).toBe(false);
+  });
+
+  it("nomeDoMagistrado tira o cargo e o tratamento, sem cortar nome que começa igual", () => {
+    expect(nomeDoMagistrado("Desembargador Relator Fulano Exemplo")).toBe("Fulano Exemplo");
+    expect(nomeDoMagistrado("Juiz do Trabalho Substituto Ciclano Exemplo")).toBe("Ciclano Exemplo");
+    expect(nomeDoMagistrado("Drummond Exemplo")).toBe("Drummond Exemplo");
+    expect(nomeDoMagistrado("Federico Exemplo")).toBe("Federico Exemplo");
   });
 
   it("fica com uma proposta só por campo: a mais confiável e das primeiras páginas", () => {

@@ -35,8 +35,20 @@ export const CAMPOS_DA_LEITURA = [
   "data_arquivamento",
   "data_encerramento",
   "outros_numeros",
+  "magistrado",
 ] as const;
 
+
+/** Instrução do magistrado, igual na leitura geral e na trabalhista. */
+export const MAGISTRADO_NA_LEITURA =
+  "- magistrado: o nome do juiz ou da juíza (no tribunal, do desembargador relator) que assina a decisão, o despacho ou a sentença mais recente do pedaço, como está na assinatura. Só o nome, sem cargo nem \"Dr.\". Não é o servidor, o diretor de secretaria nem o escrivão que assina certidão ou ato ordinatório. Sem assinatura de magistrado no pedaço, não devolva.";
+
+/** "Juíza de Direito Dra. Fulana" → "Fulana": a ficha guarda só o nome. */
+export function nomeDoMagistrado(texto: string): string {
+  const titulo =
+    /^(?:(?:ju[ií]za|ju[ií]z|desembargadora|desembargador|relatora|relator|substituta|substituto|titular|federal|do\s+trabalho|de\s+direito|dra|dr|exma|exmo|merit[ií]ssima|merit[ií]ssimo)(?=[\s.,]|$)\.?\s*,?\s*)+/i;
+  return texto.replace(/\s+/g, " ").trim().replace(titulo, "").trim();
+}
 
 const PAPEIS_LIDOS = ["parte_ativa", "parte_passiva", "socio", "administrador", "representante", "fiador", "avalista", "corresponsavel", "advogado"] as const;
 type PapelLido = (typeof PAPEIS_LIDOS)[number];
@@ -415,6 +427,7 @@ export function instrucoesDaLeitura(): string {
     "- data_arquivamento: data em que os autos DESTE processo foram arquivados (certidão ou decisão de arquivamento, definitivo ou provisório).",
     "- data_encerramento: data em que ESTE processo terminou (trânsito em julgado da decisão que o extinguiu, ou baixa definitiva). Processo em andamento não tem. Num cumprimento de sentença, execução ou recurso, o trânsito em julgado da ação de origem NÃO é o encerramento deste processo: não devolva.",
     "- outros_numeros: número de OUTRO processo ligado a este (o processo de origem de um recurso, a execução ou o cumprimento de sentença vinculado, um incidente, a recuperação judicial do devedor), um por item, no formato 0000000-00.0000.0.00.0000. Nunca o número deste próprio processo.",
+    MAGISTRADO_NA_LEITURA,
     "- Formatos: datas em AAAA-MM-DD; valores em reais com ponto decimal e sem separador de milhar (12345.67).",
     "",
     "pessoas:",
@@ -825,9 +838,15 @@ export function montarSugestoes(leitura: LeituraBasica, contexto: ContextoDaLeit
   // julgado da ação de origem num cumprimento de sentença.
   const ativo = /^ativo/i.test(String(valores.situacao ?? ""));
 
+  // Magistrado: só o da página mais adiante (os autos são cronológicos e o juiz muda ao longo do processo).
+  const magistrados = leitura.campos.filter((lido) => lido.campo === "magistrado" && nomeDoMagistrado(lido.valor).length >= 5);
+  const ultimoMagistrado = magistrados.reduce<(typeof magistrados)[number] | null>((ultimo, lido) => (!ultimo || lido.pagina >= ultimo.pagina ? lido : ultimo), null);
+
   // Campos simples: só os que estão vazios.
-  for (const lido of leitura.campos) {
-    if (lido.campo === "outros_numeros") continue;
+  for (const original of leitura.campos) {
+    if (original.campo === "outros_numeros") continue;
+    if (original.campo === "magistrado" && original !== ultimoMagistrado) continue;
+    const lido = original.campo === "magistrado" ? { ...original, valor: nomeDoMagistrado(original.valor) } : original;
     if (ativo && (lido.campo === "data_arquivamento" || lido.campo === "data_encerramento")) continue;
     const item = campoPorChave(lido.campo);
     if (!item || estaPreenchido(valores[lido.campo])) continue;
