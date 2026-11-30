@@ -7,6 +7,7 @@ import { FESTA_10_ANOS_EVENT_ID, firstNameOf, formatRsvpDeadline } from "@/lib/e
 import { resolveRsvpViewer, rsvpAdminClient, type RsvpViewer } from "@/lib/event-rsvp-server";
 import { loadPeopleDirectory } from "@/lib/rh/people-directory";
 import { RhHttpError } from "@/lib/rh/qualifications/server";
+import { openLinkOrigin } from "@/lib/festa-convite-links-server";
 import {
   CONVITE_SAMPLE_TOKEN,
   classifyPhone,
@@ -145,6 +146,7 @@ function toGuestView(row: InviteRow, closesAt: string | null, sample: boolean, l
     dietary: answered ? dietary.guest : null,
     plusOneDietary: answered ? dietary.plusOne : null,
     respondedAt: row.responded_at,
+    plusOneAllowed: row.guest_type !== "parceiro",
     sample,
   };
 }
@@ -157,7 +159,7 @@ export async function getGuestInviteView(token: string, options: { track: boolea
   const db = rsvpAdminClient();
   const closesAt = await loadDeadline(db);
   if (token === CONVITE_SAMPLE_TOKEN) {
-    return { firstName: "", name: "", logoUrl: null, closesAt, open: true, attending: null, plusOne: null, plusOneName: null, dietary: null, plusOneDietary: null, respondedAt: null, sample: true };
+    return { firstName: "", name: "", logoUrl: null, closesAt, open: true, attending: null, plusOne: null, plusOneName: null, dietary: null, plusOneDietary: null, respondedAt: null, plusOneAllowed: true, sample: true };
   }
   const row = await findByToken(db, token);
   if (options.track && !options.preview) {
@@ -176,6 +178,8 @@ export async function saveGuestAnswer(token: string, answer: GuestAnswer): Promi
   if (token === CONVITE_SAMPLE_TOKEN) fail("Esta é uma página de demonstração: nada é gravado.", 409, "SAMPLE");
   const closesAt = await loadDeadline(db);
   const row = await findByToken(db, token);
+  // Consultor parceiro: convite individual, mesmo que a resposta venha com convidado.
+  if (row.guest_type === "parceiro") answer = { ...answer, plusOne: false, plusOneName: null, plusOneDietary: null };
   if (!isOpen(closesAt)) {
     const when = closesAt ? ` em ${formatRsvpDeadline(closesAt)}` : "";
     fail(`O prazo para responder terminou${when}. Fale com o seu contato no escritório.`, 409, "CLOSED");
@@ -293,6 +297,8 @@ function headcountDetail(row: { guest_type: string; company: string | null; note
     return /consultor/i.test(notes) ? "Consultor" : null;
   }
   if (row.guest_type === "parceiro") return "Consultor parceiro";
+  const origin = openLinkOrigin(notes);
+  if (origin) return origin;
   const family = notes.match(/Família d[oa] [^.(\n]+\([^)]+\)/i)?.[0] ?? (/noiva do gustavo/i.test(notes) ? "Família do Gustavo (noiva)" : null);
   if (row.guest_type === "cliente") {
     const company = row.company?.trim() || null;
@@ -456,6 +462,12 @@ export function parseBoardAction(body: unknown): BoardAction | null {
       const sender = input.senderUserId === null ? null : typeof input.senderUserId === "string" && UUID.test(input.senderUserId) ? input.senderUserId : undefined;
       return ids.length > 0 && ids.length <= 500 && sender !== undefined ? { action: "set_sender", inviteIds: ids, senderUserId: sender } : null;
     }
+    case "set_answer": {
+      const attending = input.attending === null ? null : typeof input.attending === "boolean" ? input.attending : undefined;
+      if (!inviteId || attending === undefined) return null;
+      const name = attending === true && typeof input.plusOneName === "string" ? input.plusOneName.trim().replace(/\s+/g, " ").slice(0, 80) : "";
+      return { action: "set_answer", inviteId, attending, plusOneName: name.length >= 2 ? name : null };
+    }
     case "set_deadline": {
       if (input.closesAt === null) return { action: "set_deadline", closesAt: null };
       const date = typeof input.closesAt === "string" ? new Date(input.closesAt) : null;
@@ -491,6 +503,25 @@ export async function applyBoardAction(action: BoardAction): Promise<ConvitesBoa
       fail("Informe um celular com DDD, como (19) 91234-5678.", 400, "INVALID_PHONE");
     }
     ({ error } = await db.from("event_invites").update({ phone: action.phone || null, updated_at: now }).eq("id", invite.id));
+  } else if (action.action === "set_answer") {
+    // Resposta que o cliente deu por fora (WhatsApp, telefone): quem envia ou quem gerencia registra.
+    const invite = await ownInvite(db, viewer, action.inviteId);
+    const { data: current } = await db.from("event_invites").select("notes").eq("id", invite.id).maybeSingle();
+    const day = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const label =
+      action.attending === null ? "Resposta desfeita" : action.attending ? `Vai${action.plusOneName ? ` com ${action.plusOneName}` : ""}` : "Não vai";
+    const note = `${label}: registrado por ${viewer.name || "alguém do escritório"} em ${day} (resposta fora do convite).`;
+    ({ error } = await db
+      .from("event_invites")
+      .update({
+        confirmation_status: action.attending === null ? "sem_resposta" : action.attending ? "confirmado" : "recusado",
+        responded_at: action.attending === null ? null : now,
+        plus_one: action.attending === true ? Boolean(action.plusOneName) : false,
+        plus_one_name: action.attending === true ? action.plusOneName : null,
+        notes: `${(current?.notes as string | null) ?? ""}\n${note}`.trim(),
+        updated_at: now,
+      })
+      .eq("id", invite.id));
   } else if (action.action === "set_logo") {
     const invite = await ownInvite(db, viewer, action.inviteId);
     ({ error } = await db.from("event_invites").update({ show_company_logo: action.show, updated_at: now }).eq("id", invite.id));

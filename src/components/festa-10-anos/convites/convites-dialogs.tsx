@@ -90,6 +90,8 @@ export function InviteDialog({
 }) {
   const [copied, setCopied] = useState<"msg" | "link" | null>(null);
   const [editingPhone, setEditingPhone] = useState(false);
+  const [answering, setAnswering] = useState(false);
+  const [companion, setCompanion] = useState("");
   const [phone, setPhone] = useState(invite.phone.kind === "celular" ? (invite.phone.display ?? "") : "");
   const message = messageFor(invite, board);
   const mine = invite.senderUserId === board.viewer.userId;
@@ -165,6 +167,69 @@ export function InviteDialog({
                     Restrição alimentar: {invite.dietary}
                   </p>
                 )}
+              </div>
+            )}
+          </section>
+
+          <section aria-label="Resposta por fora" className="rounded-md border border-[#dce9eb] bg-[#f7fbfc] px-3 py-3">
+            {answered ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <p className="mr-auto min-w-48 text-sm text-foreground">
+                  {invite.attending ? "Está como vai." : "Está como não vai."}{" "}
+                  <span className="text-muted-foreground">Se a resposta mudou por WhatsApp, desfaça e registre de novo.</span>
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void onAct({ action: "set_answer", inviteId: invite.id, attending: null, plusOneName: null }, "Resposta desfeita: voltou para sem resposta.")}
+                >
+                  Desfazer resposta
+                </Button>
+              </div>
+            ) : answering ? (
+              <form
+                className="grid gap-2"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  const ok = await onAct(
+                    { action: "set_answer", inviteId: invite.id, attending: true, plusOneName: companion.trim() || null },
+                    `${invite.firstName} marcado como vai${companion.trim() ? ` com ${companion.trim()}` : ""}.`
+                  );
+                  if (ok) setAnswering(false);
+                }}
+              >
+                <label htmlFor="convite-acompanhante" className={LABEL}>
+                  Nome do convidado dele (deixe em branco se for sozinho)
+                </label>
+                <Input id="convite-acompanhante" value={companion} onChange={(event) => setCompanion(event.target.value)} placeholder="Nome e sobrenome" className="h-9 bg-white" autoFocus />
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setAnswering(false)}>
+                    Cancelar
+                  </Button>
+                  <Button type="submit" size="sm" disabled={busy}>
+                    <CheckCheck className="size-4" aria-hidden />
+                    Confirmar que vai
+                  </Button>
+                </div>
+              </form>
+            ) : (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <p className="mr-auto min-w-48 text-sm text-muted-foreground">Respondeu pelo WhatsApp ou de outro jeito? Registre aqui.</p>
+                <Button variant="outline" size="sm" className="bg-white" disabled={busy} onClick={() => setAnswering(true)}>
+                  <CheckCheck className="size-4" aria-hidden />
+                  Vai
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="bg-white"
+                  disabled={busy}
+                  onClick={() => void onAct({ action: "set_answer", inviteId: invite.id, attending: false, plusOneName: null }, `${invite.firstName} marcado como não vai.`)}
+                >
+                  <UserRoundX className="size-4" aria-hidden />
+                  Não vai
+                </Button>
               </div>
             )}
           </section>

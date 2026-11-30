@@ -95,6 +95,8 @@ export interface GuestInviteView {
   dietary: DietaryChoice | null;
   plusOneDietary: DietaryChoice | null;
   respondedAt: string | null;
+  /** Pode levar 1 convidado (clientes). Consultor parceiro: convite individual. */
+  plusOneAllowed: boolean;
   /** Demonstração (ou prévia de alguém do escritório): nada é gravado. */
   sample: boolean;
 }
@@ -182,6 +184,8 @@ export function buildInviteMessage(input: {
   senderFirstName: string;
   closesAt: string | null;
   link: string;
+  /** false: convite individual (consultor parceiro). */
+  plusOne?: boolean;
 }): string {
   const greeting = input.guestFirstName ? `Olá, ${input.guestFirstName}!` : "Olá!";
   const sender = input.senderFirstName ? ` Aqui é ${input.senderFirstName}, do Bismarchi | Pires.` : "";
@@ -191,7 +195,7 @@ export function buildInviteMessage(input: {
   return [
     `${greeting}${sender}`,
     "Neste ano, o escritório completa 10 anos. Essa trajetória foi construída com a confiança de quem caminhou ao nosso lado, e você faz parte dela. Será uma honra ter a sua presença na nossa celebração.",
-    "A festa será no dia 17 de dezembro, às 18h, na Fazenda Santa Margarida, em Campinas. O convite vale para você e mais 1 convidado.",
+    `A festa será no dia 17 de dezembro, às 18h, na Fazenda Santa Margarida, em Campinas. ${input.plusOne === false ? "O convite é individual." : "O convite vale para você e mais 1 convidado."}`,
     `Preparamos um convite em seu nome, com o dress code e a confirmação de presença${deadline}:\n${input.link}`,
   ].join("\n\n");
 }
@@ -324,7 +328,7 @@ export function buildHeadcountPeople(invites: HeadcountInvite[]): HeadcountPerso
   for (const invite of invites) {
     const status = headcountStatusOf(invite.status);
     const named = invite.plusOne === true ? invite.plusOneName?.trim() || null : null;
-    const reserves = status === "sem_resposta" && (invite.guestType === "cliente" || invite.guestType === "parceiro" || invite.plusOneAllowed);
+    const reserves = status === "sem_resposta" && (invite.guestType === "cliente" || invite.plusOneAllowed);
     const hasCompanion = status !== "recusado" && (invite.plusOne === true || reserves);
     people.push({
       id: invite.id,
@@ -439,4 +443,6 @@ export type BoardAction =
   | { action: "set_phone"; inviteId: string; phone: string }
   | { action: "set_logo"; inviteId: string; show: boolean }
   | { action: "set_sender"; inviteIds: string[]; senderUserId: string | null }
-  | { action: "set_deadline"; closesAt: string | null };
+  | { action: "set_deadline"; closesAt: string | null }
+  /** Resposta que chegou fora do convite (WhatsApp, telefone): vai, não vai ou desfazer (null). */
+  | { action: "set_answer"; inviteId: string; attending: boolean | null; plusOneName: string | null };

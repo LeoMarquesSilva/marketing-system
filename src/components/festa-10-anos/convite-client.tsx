@@ -98,6 +98,16 @@ function Shell({ view, children }: { view?: GuestInviteView; children: ReactNode
   );
 }
 
+/** Convite sem acompanhante (consultor parceiro, link aberto). */
+export function IndividualNotice() {
+  return (
+    <p className="flex items-center justify-center gap-3 rounded-2xl bg-[#0d1e2e] px-5 py-4 text-center text-[14px] font-semibold leading-6 text-[#f3e7d3]">
+      <User className="size-5 shrink-0 text-[#d9b877]" aria-hidden />
+      O convite é individual.
+    </p>
+  );
+}
+
 function PlusOneNotice() {
   return (
     <p className="flex items-center justify-center gap-3 rounded-2xl bg-[#0d1e2e] px-5 py-4 text-center text-[14px] font-semibold leading-6 text-[#f3e7d3]">
@@ -107,7 +117,7 @@ function PlusOneNotice() {
   );
 }
 
-function DressCode() {
+export function DressCode() {
   return (
     <FestaCard className="text-center">
       <p className={EYEBROW}>Dress code</p>
@@ -267,7 +277,7 @@ function Summary({
             </Row>
           ) : (
             <Row icon={User} title="Apenas você">
-              {view.open ? "Se decidir trazer um convidado, é só alterar a resposta." : null}
+              {view.open && view.plusOneAllowed ? "Se decidir trazer um convidado, é só alterar a resposta." : null}
             </Row>
           )}
           <Row icon={UtensilsCrossed} title={own || companion ? "Restrição alimentar" : "Sem restrição alimentar"}>
@@ -368,10 +378,12 @@ export function ConviteClient({ token, preview }: { token: string; preview: bool
   }, [load]);
 
   const nameOk = plusOneName.trim().length >= 2;
+  // Consultor parceiro: convite individual, sem a pergunta do convidado.
+  const allowCompanion = view?.plusOneAllowed !== false;
   const ready =
     attending === false ||
     (attending === true &&
-      plusOne !== null &&
+      (!allowCompanion || plusOne !== null) &&
       (!plusOne || nameOk) &&
       dietaryReady(dietary) &&
       (!plusOne || dietaryReady(plusOneDietary)));
@@ -386,7 +398,7 @@ export function ConviteClient({ token, preview }: { token: string; preview: bool
     const answer: GuestAnswer = attending
       ? {
           attending: true,
-          plusOne: plusOne === true,
+          plusOne: allowCompanion && plusOne === true,
           plusOneName: plusOne ? plusOneName.replace(/\s+/g, " ").trim() : null,
           dietary: clean(dietary),
           plusOneDietary: plusOne ? clean(plusOneDietary) : null,
@@ -520,6 +532,8 @@ export function ConviteClient({ token, preview }: { token: string; preview: bool
                 transition={{ duration: 0.2 }}
                 className="space-y-7"
               >
+                {allowCompanion && (
+                <>
                 <Ornament />
                 <fieldset>
                   <legend className="w-full text-center">
@@ -567,8 +581,10 @@ export function ConviteClient({ token, preview }: { token: string; preview: bool
                     </div>
                   )}
                 </fieldset>
+                </>
+                )}
 
-                {plusOne !== null && (
+                {(!allowCompanion || plusOne !== null) && (
                   <>
                     <Ornament />
                     <div>
@@ -623,7 +639,7 @@ export function ConviteClient({ token, preview }: { token: string; preview: bool
   return (
     <Shell view={view}>
       <div className="space-y-5">
-        <PlusOneNotice />
+        {view.plusOneAllowed ? <PlusOneNotice /> : <IndividualNotice />}
         <DressCode />
         {body}
         <p className="text-center text-[12px] text-[#7b7f85]">Dúvidas? Fale com o seu contato no Bismarchi | Pires.</p>

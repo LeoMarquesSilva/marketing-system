@@ -288,6 +288,7 @@ export function messageFor(invite: BoardInvite, board: ConvitesBoard): string {
     senderFirstName: sender,
     closesAt: board.closesAt,
     link: inviteUrl(invite.token),
+    plusOne: !invite.consultant,
   });
 }
 
