@@ -141,28 +141,30 @@ export function ValorAtualizadoTrabalhista({
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
-            <section className="space-y-1.5">
-              <h3 className="text-sm font-semibold text-[#10293a]">Índices de cada fase</h3>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {memoria.fases.map((fase) => (
-                  <div key={fase.chave} className="rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2">
-                    <p className="text-xs font-semibold text-[#285f7a]">{fase.rotulo}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {formatarData(fase.de)} a {formatarData(fase.ate)}
-                    </p>
-                    <dl className="mt-1 space-y-0.5 text-xs">
-                      {fase.indices.map((indice) => (
-                        <div key={indice.nome} className="flex justify-between gap-2">
-                          <dt className="text-muted-foreground">{indice.nome}</dt>
-                          <dd className="tabular-nums text-foreground">{indice.tipo === "fator" ? fator(indice.valor) : percentual(indice.valor)}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </div>
-                ))}
-              </div>
-              <p className="text-[11px] text-muted-foreground">Acumulados no período inteiro de cada fase; cada parcela usa só o trecho dela, a partir da sua época própria.</p>
-            </section>
+            {memoria.fases.length ? (
+              <section className="space-y-1.5">
+                <h3 className="text-sm font-semibold text-[#10293a]">Índices de cada fase</h3>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {memoria.fases.map((fase) => (
+                    <div key={fase.chave} className="rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2">
+                      <p className="text-xs font-semibold text-[#285f7a]">{fase.rotulo}</p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {formatarData(fase.de)} a {formatarData(fase.ate)}
+                      </p>
+                      <dl className="mt-1 space-y-0.5 text-xs">
+                        {fase.indices.map((indice) => (
+                          <div key={indice.nome} className="flex justify-between gap-2">
+                            <dt className="text-muted-foreground">{indice.nome}</dt>
+                            <dd className="tabular-nums text-foreground">{indice.tipo === "fator" ? fator(indice.valor) : percentual(indice.valor)}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted-foreground">Acumulados no período inteiro de cada fase; cada parcela usa só o trecho dela, a partir da sua época própria.</p>
+              </section>
+            ) : null}
             {memoria.valorDaCausa ? <TabelaDaConta titulo="Valor da causa" descricao="Desde o ajuizamento." conta={memoria.valorDaCausa} ate={memoria.ate} /> : null}
             {memoria.risco ? <TabelaDaConta titulo="Risco do adicional, mês a mês" descricao={memoria.riscoDescricao} conta={memoria.risco} ate={memoria.ate} /> : null}
             {memoria.avisos.length ? <Aviso tom="alerta">{memoria.avisos.join("\n")}</Aviso> : null}

@@ -43,6 +43,7 @@ import { EditarParte } from "./editar-parte";
 import { BarraPreenchimento } from "./preenchimento-ui";
 import { formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
 import { ValorAtualizado, identificacaoDoProcesso } from "./memoria-calculo";
+import { ValorAtualizadoTrabalhista } from "./memoria-trabalhista";
 import { PainelRecCredito } from "./rec-credito-painel";
 import { AcordoNaFicha } from "./acordo-na-ficha";
 import { PainelTrabalhista } from "./trabalhista-painel";
@@ -78,6 +79,19 @@ export function FichaClient({ id, de = null }: { id: string; de?: string | null 
 function ValorDoCampo({ item, processo }: { item: CampoProcesso; processo: ProcessoDetalhe }) {
   const valor = processo.valores[item.chave];
   // Valor da ação atualizado: o cálculo do TJSP desde a distribuição; o número do VIOS fica embaixo, para comparar.
+  // Trabalhista: a regra da Justiça do Trabalho (ADC 58/59 e Lei 14.905/2024); clicar abre a memória.
+  if (item.chave === "valor_acao_atualizado" && processo.atualizacaoTrabalhista?.valorDaCausa) {
+    const vios = estaPreenchido(valor) ? formatarValor(item, valor) : null;
+    return (
+      <>
+        <ValorAtualizadoTrabalhista memoria={processo.atualizacaoTrabalhista} conta="valorDaCausa" className="text-sm font-medium text-foreground" />
+        <p className="text-xs text-muted-foreground">
+          Regra da Justiça do Trabalho
+          {vios ? <> · no VIOS: <span className="tabular-nums">{vios}</span></> : null}
+        </p>
+      </>
+    );
+  }
   if (item.chave === "valor_acao_atualizado" && processo.valorAcaoTjsp) {
     const vios = estaPreenchido(valor) ? formatarValor(item, valor) : null;
     return (
