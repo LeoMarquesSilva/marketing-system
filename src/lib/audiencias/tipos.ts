@@ -96,6 +96,8 @@ export interface Audiencia {
   substituiId: string | null;
   mudancas: Mudanca[];
   mudancaConferidaEm: string | null;
+  /** Quem marcou "Conferido no VIOS": o nome da pessoa ou "sistema: <motivo>" quando a rotina resolveu sozinha. */
+  mudancaConferidaPor?: string | null;
   viosInicio: string | null;
   viosSituacao: string | null;
   /** CI da tarefa de audiência do VIOS que corresponde a esta audiência (null = nenhuma). */

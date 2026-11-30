@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CircleCheck, CircleHelp, CircleX, Clock, ExternalLink, ListFilter, LoaderCircle, MapPin, MessageCircle, Mail, Search, Video, X } from "lucide-react";
 import { Avatar as AvatarUi, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -15,7 +15,8 @@ import type { DadosDaPauta } from "@/lib/audiencias/pauta-server";
 import { cn } from "@/lib/utils";
 import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
 import { linkPastaVios, linkTarefaVios } from "@/lib/vistagem/vios-links";
-import { Aviso, Selo, campoClasse } from "../vistagem/ui";
+import { LogoGrupo } from "../vistagem/marcas";
+import { Aviso, Selo } from "../vistagem/ui";
 
 /* ------------------------------------------------------------------ API */
 
@@ -159,7 +160,7 @@ export function Dupla({
   return (
     <div className={cn("flex min-w-0 gap-x-4 gap-y-1", compacto ? "flex-row flex-wrap" : "flex-col")}>
       <span className="flex min-w-0 items-center gap-1.5 text-sm">
-        <span className={cn("shrink-0 text-[11px] font-semibold text-muted-foreground", compacto ? undefined : "w-12")}>Titular</span>
+        <span className={cn("shrink-0 text-xs font-semibold text-muted-foreground", compacto ? undefined : "w-12")}>Titular</span>
         {correspondente ? (
           <>
             <span
@@ -172,7 +173,7 @@ export function Dupla({
             <span className="truncate" title={`Correspondente: ${correspondente}`}>
               {compacto ? correspondente.split(" ")[0] : correspondente}
             </span>
-            <span className="shrink-0 rounded-full bg-amber-50 px-1.5 text-[10px] font-semibold text-amber-800">Correspondente</span>
+            <span className="shrink-0 rounded-full bg-amber-50 px-1.5 text-xs font-semibold text-amber-800">Correspondente</span>
           </>
         ) : (
           <>
@@ -183,7 +184,7 @@ export function Dupla({
         )}
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-        <span className={cn("shrink-0 text-[11px] font-semibold", compacto ? undefined : "w-12")}>Backup</span>
+        <span className={cn("shrink-0 text-xs font-semibold", compacto ? undefined : "w-12")}>Backup</span>
         <Avatar pessoa={backup} className={backup ? undefined : "border-slate-300 text-slate-400"} />
         <span className="truncate">{backup ? nome(backup) : "—"}</span>
         {backup ? <IconeResposta resposta={respostas?.backup} /> : null}
@@ -196,6 +197,11 @@ export function Dupla({
 
 export function cliente(aud: Audiencia): string {
   return aud.grupoCliente?.replace(/^grupo\s+/i, "") || aud.cliente || "Cliente não identificado";
+}
+
+/** Logo do grupo do cliente (a mesma do ICP e da Vistagem); sem logo, as iniciais do grupo. */
+export function LogoCliente({ aud, tamanho = "sm", className }: { aud: Pick<Audiencia, "grupoCliente" | "cliente">; tamanho?: ComponentProps<typeof LogoGrupo>["tamanho"]; className?: string }) {
+  return <LogoGrupo grupo={aud.grupoCliente || aud.cliente} tamanho={tamanho} className={className} />;
 }
 
 export function SeloTipo({ aud }: { aud: Audiencia }) {
@@ -281,8 +287,47 @@ export function Modalidade({ aud }: { aud: Audiencia }) {
   );
 }
 
+const MINUSCULAS = new Set(["de", "do", "da", "dos", "das", "e"]);
+
+/**
+ * A cidade da vara para mostrar ("Fórum de São José dos Campos"): `cidadeDoOrgao` devolve sem acento e em minúscula
+ * (serve para comparar), então o nome é recortado do texto original da vara e posto em maiúsculas iniciais.
+ */
+export function cidadeParaExibir(orgao: string | null | undefined): string | null {
+  const cidade = cidadeDoOrgao(orgao);
+  if (!cidade || !orgao) return null;
+  // Normaliza letra a letra (cada uma continua com um caractere) para achar a cidade no texto original.
+  const normal = [...orgao].map((c) => c.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().slice(0, 1) || " ").join("");
+  const i = normal.indexOf(cidade);
+  const trecho = i >= 0 ? [...orgao].slice(i, i + cidade.length).join("") : cidade;
+  return trecho
+    .toLowerCase()
+    .split(/\s+/)
+    .map((p, n) => (n > 0 && MINUSCULAS.has(p) ? p : p.charAt(0).toUpperCase() + p.slice(1)))
+    .join(" ");
+}
+
+/** Liga/desliga no padrão do sistema (sem o checkbox do navegador). */
+export function Chave({ ligado, aoMudar, desabilitado, rotulo }: { ligado: boolean; aoMudar: (v: boolean) => void; desabilitado?: boolean; rotulo: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={ligado}
+      aria-label={rotulo}
+      title={rotulo}
+      disabled={desabilitado}
+      onClick={() => aoMudar(!ligado)}
+      className="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]/60 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <span className={cn("absolute inset-0 rounded-full transition-colors duration-150", ligado ? "bg-[#347796]" : "bg-slate-300")} aria-hidden />
+      <span className={cn("absolute left-0 top-0.5 size-5 rounded-full bg-white shadow transition-transform duration-150", ligado ? "translate-x-[22px]" : "translate-x-0.5")} aria-hidden />
+    </button>
+  );
+}
+
 export function Local({ aud }: { aud: Audiencia }) {
-  const cidade = cidadeDoOrgao(aud.orgao);
+  const cidade = cidadeParaExibir(aud.orgao);
   return (
     <div className="min-w-0">
       <p className="truncate text-sm">{aud.orgao ?? "—"}</p>
@@ -304,7 +349,15 @@ export function LinkDaSala({ aud }: { aud: Audiencia }) {
   const fonte = aud.linkFonte === "pje" ? "No PJe" : aud.linkFonte === "djen" ? `Da intimação${aud.linkFonteData ? ` de ${aud.linkFonteData.slice(8, 10)}/${aud.linkFonteData.slice(5, 7)}` : ""}` : "Colocado à mão";
   return (
     <div className="min-w-0">
-      <a href={aud.linkSala} target="_blank" rel="noreferrer" className="block truncate font-mono text-xs text-[#0f5f9e] hover:underline">
+      {/* Dentro de linhas clicáveis (Check): abrir a sala não abre a audiência junto. */}
+      <a
+        href={aud.linkSala}
+        target="_blank"
+        rel="noreferrer"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()}
+        className="block truncate font-mono text-xs text-[#0f5f9e] hover:underline"
+      >
         {curto}
       </a>
       <p className="text-xs text-muted-foreground">{fonte}</p>
@@ -470,36 +523,66 @@ export function TrocaDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <fieldset className="space-y-1.5">
-            <legend className="mb-1.5 text-xs font-semibold">Quem vai fazer a audiência</legend>
-            {opcoes.map((o) => (
-              <label
-                key={o.pessoa.id}
-                className={cn(
-                  "flex cursor-pointer items-center gap-3 rounded-md border border-[#dce9eb] bg-white px-3 py-2 hover:border-[#3e84a8]/40",
-                  escolhida === o.pessoa.id && "border-[#347796] bg-[#f7fcfd] ring-[3px] ring-[#47cdd0]/20",
-                  o.estado === "atual" && "cursor-default opacity-60"
-                )}
-              >
-                <input type="radio" name="pessoa" className="size-4 accent-[#347796]" disabled={o.estado === "atual"} checked={escolhida === o.pessoa.id} onChange={() => setEscolhida(o.pessoa.id)} />
-                <Avatar pessoa={o.pessoa} />
-                <span className="min-w-0">
-                  <span className="block text-sm font-semibold">{o.pessoa.nomeCurto}</span>
-                  <span className={cn("block text-xs", o.estado === "choque" ? "font-medium text-red-700" : o.estado === "atencao" ? "font-medium text-amber-800" : o.estado === "livre" ? "text-emerald-700" : "text-muted-foreground")}>{o.texto}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <div role="radiogroup" aria-label="Quem vai fazer a audiência" className="space-y-1.5">
+            <p className="mb-1.5 text-xs font-semibold">Quem vai fazer a audiência</p>
+            {opcoes.map((o) => {
+              const marcada = escolhida === o.pessoa.id;
+              const Estado = o.estado === "choque" ? CircleX : o.estado === "atencao" ? CircleHelp : o.estado === "livre" ? CircleCheck : Clock;
+              return (
+                <button
+                  key={o.pessoa.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={marcada}
+                  disabled={o.estado === "atual"}
+                  onClick={() => setEscolhida(o.pessoa.id)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-md border border-[#dce9eb] bg-white px-3 py-2 text-left transition-colors duration-150 hover:border-[#3e84a8]/40",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]/60",
+                    marcada && "border-[#347796] bg-[#f7fcfd] ring-[3px] ring-[#47cdd0]/20",
+                    o.estado === "atual" && "cursor-default opacity-60 hover:border-[#dce9eb]"
+                  )}
+                >
+                  <Avatar pessoa={o.pessoa} className="size-9" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold">{o.pessoa.nomeCurto}</span>
+                    <span className={cn("flex items-center gap-1 text-xs", o.estado === "choque" ? "font-medium text-red-700" : o.estado === "atencao" ? "font-medium text-amber-800" : o.estado === "livre" ? "text-emerald-700" : "text-muted-foreground")}>
+                      <Estado className="size-3.5 shrink-0" aria-hidden />
+                      {o.texto}
+                    </span>
+                  </span>
+                  <span className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", marcada ? "border-[#347796] bg-[#347796]" : "border-[#b9cdd3] bg-white")} aria-hidden>
+                    {marcada ? <span className="size-2 rounded-full bg-white" /> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
           {opcao?.estado === "choque" ? <Aviso tom="erro">{opcao.pessoa.nomeCurto} tem outra audiência nesse horário. Escolha outra pessoa.</Aviso> : null}
           {opcao?.estado === "atencao" ? <Aviso tom="alerta">{opcao.texto}. Dá para confirmar, mas vale olhar antes.</Aviso> : null}
-          <label className="block space-y-1.5">
-            <span className="text-xs font-semibold">Motivo</span>
-            <select className={cn(campoClasse, "h-9 w-full")} value={motivo} onChange={(e) => setMotivo(e.target.value)}>
-              {MOTIVOS.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
+          <div role="radiogroup" aria-label="Motivo da troca" className="space-y-1.5">
+            <p className="text-xs font-semibold">Motivo</p>
+            <div className="flex flex-wrap gap-1.5">
+              {MOTIVOS.map((m) => {
+                const ativo = motivo === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={ativo}
+                    onClick={() => setMotivo(m)}
+                    className={cn(
+                      "inline-flex min-h-9 items-center rounded-md border px-3 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]/50",
+                      ativo ? "border-[#347796] bg-[#347796] font-medium text-white" : "border-input bg-white text-muted-foreground hover:bg-[#47cdd0]/10 hover:text-foreground"
+                    )}
+                  >
+                    {m}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {opcao && opcao.estado !== "choque" ? (
             <div className="space-y-1.5 rounded-md border border-[#47cdd0]/30 bg-[#f2fbfb] px-3 py-2.5 text-xs text-[#285f7a]">
               <p className="font-semibold text-[#10293a]">Quem será avisado</p>

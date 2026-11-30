@@ -234,7 +234,33 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
 }
 
 /** Marca como conferidas no VIOS as mudanças e cancelamentos vistos no tribunal. */
-export async function conferirMudancas(entrada: unknown, ator: Ator): Promise<{ conferidas: number }> {
+const DesfazerConferencia = z
+  .array(z.object({ id: z.string().uuid(), em: z.string().datetime({ offset: true }).nullable(), por: z.string().max(300).nullable() }))
+  .min(1)
+  .max(200);
+
+export async function conferirMudancas(entrada: unknown, ator: Ator): Promise<{ conferidas: number; desfeitas?: number; em?: string }> {
+  // "Desfazer" do Check: volta cada audiência para a conferência que tinha antes (em geral, nenhuma). Só desfaz o que
+  // a própria pessoa acabou de conferir (o "por" ainda é dela) e nunca põe uma data no futuro.
+  const desfazer = z.object({ desfazer: DesfazerConferencia }).safeParse(entrada);
+  if (desfazer.success) {
+    const agora = Date.now();
+    let desfeitas = 0;
+    for (const item of desfazer.data.desfazer) {
+      if (item.em && new Date(item.em).getTime() > agora) throw new AudienciasError("Data de conferência inválida.", 400);
+      const { data, error } = await db()
+        .from("aud_audiencias")
+        .update({ mudanca_conferida_em: item.em, mudanca_conferida_por: item.por })
+        .eq("id", item.id)
+        .eq("mudanca_conferida_por", ator.nome)
+        .select("id");
+      if (error) falhou("desfazer a conferência", error);
+      if (!data?.length) continue;
+      await registrarHistorico(item.id, "conferência desfeita", { feitoPor: ator.nome });
+      desfeitas += 1;
+    }
+    return { conferidas: 0, desfeitas };
+  }
   const lido = z.object({ ids: z.array(z.string().uuid()).min(1).max(200) }).safeParse(entrada);
   if (!lido.success) throw new AudienciasError("Diga quais audiências foram conferidas.", 400);
   const agora = new Date().toISOString();
@@ -245,7 +271,8 @@ export async function conferirMudancas(entrada: unknown, ator: Ator): Promise<{ 
     .select("id");
   if (error) falhou("marcar como conferido", error);
   for (const l of (data ?? []) as { id: string }[]) await registrarHistorico(l.id, "conferida no VIOS", { feitoPor: ator.nome });
-  return { conferidas: data?.length ?? 0 };
+  // A hora do servidor (a tela usa esta, e não o relógio do computador, para comparar com a cópia do VIOS).
+  return { conferidas: data?.length ?? 0, em: agora };
 }
 
 export async function historicoDaAudiencia(id: string) {

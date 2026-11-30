@@ -1,27 +1,51 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, CircleSlash, Clock, Download, History, Landmark, LoaderCircle, RefreshCw, Repeat, Tags, Users, Video } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { LucideIcon } from "lucide-react";
+import {
+  CalendarDays,
+  Check,
+  CircleCheck,
+  CircleSlash,
+  Clock,
+  Download,
+  History,
+  Landmark,
+  Link2,
+  LoaderCircle,
+  MapPin,
+  RefreshCw,
+  Repeat,
+  Tags,
+  TriangleAlert,
+  UserRoundX,
+  Users,
+  Video,
+  VideoOff,
+} from "lucide-react";
 import { Segmented } from "@/components/facilities/form-parts";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { alertasDaAudiencia, estadoNoVios, hojeEmBrasilia, local, pendenteNoVios, respostasDosConvites, somarDias, type Contexto } from "@/lib/audiencias/agenda";
-import { ROTULO_MUDANCA, ROTULO_TIPO, type AlertaAudiencia, type Audiencia, type Papel, type TipoAudiencia } from "@/lib/audiencias/tipos";
+import { DatePickerField } from "@/components/ui/date-picker-field";
+import { alertasDaAudiencia, hojeEmBrasilia, local, pendenteNoVios, respostasDosConvites, somarDias, type Contexto } from "@/lib/audiencias/agenda";
+import { ultimaAtualizacao } from "@/lib/audiencias/check";
+import { ROTULO_MODALIDADE, ROTULO_MUDANCA, ROTULO_TIPO, type AlertaAudiencia, type Audiencia, type Papel, type PessoaPauta, type TipoAudiencia } from "@/lib/audiencias/tipos";
 import { cn } from "@/lib/utils";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import { IconeTribunal } from "../vistagem/marcas";
 import { IconeOpcao, Seletor } from "../vistagem/seletor";
-import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, Selo, Vazio, campoClasse } from "../vistagem/ui";
-import { AcessoPauta, Avatar, CnjNoTribunal, Dupla, LinkDaSala, LinkDoVios, Local, Modalidade, ResumoDoFiltro, SeloOrigem, SeloTipo, TextoComCi, TrocaDialog, cliente, diaPorExtenso, hora, mensagemDeErro, pautaApi, quando, textoDaOrigem, type DadosDaPauta } from "./comum";
+import { Aviso, BarraAba, Busca, Carregando, Painel, Selo, Vazio } from "../vistagem/ui";
+import { AcessoPauta, Avatar, CnjNoTribunal, cidadeParaExibir, Dupla, LinkDoVios, LogoCliente, ResumoDoFiltro, SeloOrigem, SeloTipo, TrocaDialog, cliente, diaPorExtenso, hora, mensagemDeErro, pautaApi, quando, type DadosDaPauta } from "./comum";
+import { CartaoDoDia, type ComAlertas } from "./cartao-do-dia";
+import { DetalheAudiencia, type NavegacaoNaLista } from "./detalhe-audiencia";
 
-const COLUNAS = "lg:grid lg:grid-cols-[4.5rem_minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1.1fr)_7.5rem_minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,1fr)] lg:items-center lg:gap-4";
+const COLUNAS = "lg:grid lg:grid-cols-[4.25rem_minmax(0,1.75fr)_minmax(0,1.25fr)_minmax(0,1.2fr)_8.5rem_minmax(0,1.05fr)] lg:items-center lg:gap-4";
 const PERIODOS = [
   { value: "7", label: "7 dias" },
   { value: "15", label: "15 dias" },
   { value: "30", label: "30 dias" },
 ];
 
-/** Os cartões do topo que filtram a lista ("" = todas do período). */
+/** Os filtros do painel "No período" ("" = todas do período). */
 type CartaoPauta = "" | "mudaram" | "canceladas" | "semLink" | "cedo";
 const ROTULO_CARTAO: Record<Exclude<CartaoPauta, "">, string> = {
   mudaram: "Mudaram no tribunal",
@@ -29,11 +53,8 @@ const ROTULO_CARTAO: Record<Exclude<CartaoPauta, "">, string> = {
   semLink: "Online sem link",
   cedo: "Antes das 10h",
 };
+const CARTOES = Object.keys(ROTULO_CARTAO) as Exclude<CartaoPauta, "">[];
 
-interface ComAlertas {
-  aud: Audiencia;
-  alertas: AlertaAudiencia[];
-}
 
 function noCartao(cartao: Exclude<CartaoPauta, "">, { aud, alertas }: ComAlertas): boolean {
   if (cartao === "canceladas") return aud.situacao === "cancelada";
@@ -54,17 +75,10 @@ function semAcento(texto: string): string {
   return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
-/** A tarefa do VIOS desta audiência, pela última conferência. */
-function textoDoVios(aud: Audiencia): string {
-  const estado = estadoNoVios(aud);
-  if (!aud.viosConferidoEm && !aud.viosInicio) return "Ainda não conferido";
-  if (!aud.viosTarefaCi && !aud.viosInicio) return aud.situacao === "cancelada" ? "Nenhuma tarefa aberta" : "Nenhuma tarefa de audiência no VIOS";
-  const v = aud.viosInicio ? local(aud.viosInicio) : null;
-  const dia = v ? (v.hora === "00:00" ? `${v.dia.slice(8, 10)}/${v.dia.slice(5, 7)} (sem horário)` : quando(aud.viosInicio)) : "—";
-  const situacao = aud.viosSituacao === "concluida" ? "concluída" : aud.viosSituacao ?? "";
-  const ci = aud.viosTarefaCi ? `CI ${aud.viosTarefaCi} · ` : "";
-  const nota = estado === "confere" ? " · confere" : "";
-  return `${ci}${dia} · ${situacao}${nota}${aud.viosConferidoEm ? ` (cópia de ${quando(aud.viosConferidoEm)})` : ""}`;
+/** Os filtros ficam no link (para mandar a pauta filtrada na reunião): lidos ao abrir e regravados a cada mudança. */
+function lerDoLink(): Record<string, string> {
+  if (typeof window === "undefined") return {};
+  return Object.fromEntries(new URLSearchParams(window.location.search).entries());
 }
 
 export function PautaClient() {
@@ -76,33 +90,54 @@ export function PautaClient() {
 }
 
 function Pauta() {
-  const [periodo, setPeriodo] = useState("7");
+  const doLink = useRef(lerDoLink()).current;
+  const hoje = hojeEmBrasilia();
+  const [periodo, setPeriodo] = useState(() => (PERIODOS.some((p) => p.value === doLink.dias) ? doLink.dias! : "7"));
   // Primeiro dia do período: hoje, ou um dia passado para ver pautas antigas (pedido da equipe, 26/11/2026).
-  const [inicio, setInicio] = useState(() => hojeEmBrasilia());
+  // Data do link só se for um dia que existe ("2026-13-01" derrubaria a tela).
+  const [inicio, setInicio] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(doLink.de ?? "") && !Number.isNaN(Date.parse(`${doLink.de}T12:00:00Z`)) ? doLink.de! : hoje));
   const [dados, setDados] = useState<DadosDaPauta | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
-  const [busca, setBusca] = useState("");
-  const [pessoa, setPessoa] = useState("");
-  const [tribunal, setTribunal] = useState("");
-  const [tipo, setTipo] = useState("");
-  const [cartao, setCartao] = useState<CartaoPauta>("");
+  const [busca, setBusca] = useState(doLink.q ?? "");
+  const [pessoa, setPessoa] = useState(doLink.pessoa ?? "");
+  const [tribunal, setTribunal] = useState(doLink.tribunal ?? "");
+  const [tipo, setTipo] = useState(() => (doLink.tipo && doLink.tipo in ROTULO_TIPO ? doLink.tipo : ""));
+  const [cartao, setCartao] = useState<CartaoPauta>(() => (CARTOES.includes(doLink.filtro as Exclude<CartaoPauta, "">) ? (doLink.filtro as CartaoPauta) : ""));
   const [aberta, setAberta] = useState<Audiencia | null>(null);
   const [troca, setTroca] = useState<{ aud: Audiencia; papel: Papel } | null>(null);
+  const [linkCopiado, setLinkCopiado] = useState(false);
   const dias = Number(periodo);
 
+  // Regrava o link com os filtros (sem criar uma entrada nova no histórico do navegador).
+  useEffect(() => {
+    const p = new URLSearchParams();
+    if (inicio !== hoje) p.set("de", inicio);
+    if (periodo !== "7") p.set("dias", periodo);
+    if (pessoa) p.set("pessoa", pessoa);
+    if (tribunal) p.set("tribunal", tribunal);
+    if (tipo) p.set("tipo", tipo);
+    if (cartao) p.set("filtro", cartao);
+    if (busca.trim()) p.set("q", busca.trim());
+    const texto = p.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${texto ? `?${texto}` : ""}`);
+  }, [inicio, hoje, periodo, pessoa, tribunal, tipo, cartao, busca]);
+
+  // Cada pedido ganha um número: trocando de período rápido, a resposta que chega atrasada é descartada.
+  const pedido = useRef(0);
   const carregar = useCallback(async () => {
+    const este = ++pedido.current;
     setCarregando(true);
     setErro(null);
     try {
-      setDados(await pautaApi.get<DadosDaPauta>(`?de=${inicio}&ate=${somarDias(inicio, dias)}`));
+      const resposta = await pautaApi.get<DadosDaPauta>(`?de=${inicio}&ate=${somarDias(inicio, dias)}`);
+      if (este === pedido.current) setDados(resposta);
     } catch (e) {
-      setErro(mensagemDeErro(e));
+      if (este === pedido.current) setErro(mensagemDeErro(e));
     } finally {
-      setCarregando(false);
+      if (este === pedido.current) setCarregando(false);
     }
   }, [inicio, dias]);
-  const hoje = hojeEmBrasilia();
   const rotuloPeriodo = inicio === hoje ? `Próximos ${dias} dias` : `${dias} dias desde ${inicio.slice(8, 10)}/${inicio.slice(5, 7)}`;
 
   useEffect(() => {
@@ -124,7 +159,7 @@ function Pauta() {
     [dados, contexto]
   );
 
-  // Busca, pessoa, tribunal e tipo. Os cartões contam o que sobra; o cartão escolhido filtra mais um passo.
+  // Busca, pessoa, tribunal e tipo. O painel "No período" conta o que sobra; o filtro escolhido estreita mais um passo.
   const semCartao = useMemo(() => {
     const termo = semAcento(busca.trim());
     return doPeriodo.filter(({ aud: a }) => {
@@ -149,6 +184,31 @@ function Pauta() {
     }
     return [...grupos.entries()];
   }, [filtradas]);
+
+  // Os dois cartões do topo: o primeiro dia do período (hoje, em geral) e o próximo dia com audiência.
+  const diasDoTopo = useMemo(() => {
+    const comDia = new Map<string, ComAlertas[]>();
+    for (const x of semCartao) {
+      const dia = local(x.aud.inicio).dia;
+      comDia.set(dia, [...(comDia.get(dia) ?? []), x]);
+    }
+    const seguinte = [...comDia.keys()].filter((d) => d > inicio).sort()[0] ?? somarDias(inicio, 1);
+    return [
+      { dia: inicio, itens: comDia.get(inicio) ?? [] },
+      { dia: seguinte, itens: comDia.get(seguinte) ?? [] },
+    ];
+  }, [semCartao, inicio]);
+
+  // Setas do modal: a ordem em que a lista aparece na tela (dia a dia, já com os filtros).
+  const navegacao = useMemo<NavegacaoNaLista | null>(() => {
+    if (!aberta) return null;
+    const ids = porDia.flatMap(([, itens]) => itens.map(({ aud }) => aud.id));
+    const i = ids.indexOf(aberta.id);
+    if (i < 0) return null;
+    return { posicao: i + 1, total: ids.length, anterior: ids[i - 1] ?? null, proxima: ids[i + 1] ?? null };
+  }, [aberta, porDia]);
+
+  const abrirPorId = (id: string) => setAberta(dados?.audiencias.find((a) => a.id === id) ?? null);
 
   const numeros = useMemo(
     () => ({
@@ -182,8 +242,6 @@ function Pauta() {
     setBusca("");
   }
 
-  const alternar = (c: Exclude<CartaoPauta, "">) => () => setCartao((atual) => (atual === c ? "" : c));
-
   function atualizar(aud: Audiencia) {
     setDados((d) => (d ? { ...d, audiencias: d.audiencias.map((a) => (a.id === aud.id ? aud : a)) } : d));
     setAberta((a) => (a?.id === aud.id ? aud : a));
@@ -198,41 +256,91 @@ function Pauta() {
     );
   }
 
+  function copiarLink() {
+    void navigator.clipboard?.writeText(window.location.href).then(() => {
+      setLinkCopiado(true);
+      window.setTimeout(() => setLinkCopiado(false), 1800);
+    });
+  }
+
+  // "Ir para o dia" para logo abaixo do cabeçalho do sistema (que gruda no topo e muda de altura conforme a tela).
+  const [alturaDoTopo, setAlturaDoTopo] = useState(56);
+  useEffect(() => {
+    const topo = document.querySelector("header");
+    if (!topo) return;
+    const medir = () => setAlturaDoTopo(topo.getBoundingClientRect().height);
+    medir();
+    const observador = new ResizeObserver(medir);
+    observador.observe(topo);
+    return () => observador.disconnect();
+  }, []);
+
+  function irParaODia(dia: string) {
+    document.getElementById(`dia-${dia}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  const atualizadoEm = ultimaAtualizacao(dados?.leituras ?? []);
+
   return (
     <div className="space-y-4">
       <BarraAba
         resumo={
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 text-xs font-semibold text-muted-foreground" title="Escolha um dia passado para ver pautas antigas">
-              A partir de
-              <input type="date" className={cn(campoClasse, "h-9 w-[9.5rem] font-normal text-foreground")} value={inicio} max={somarDias(hoje, 365)} onChange={(e) => e.target.value && setInicio(e.target.value)} />
-            </label>
+            <div className="flex items-center gap-2" title="Escolha um dia passado para ver pautas antigas">
+              <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground">A partir de</span>
+              <DatePickerField value={inicio} onChange={(v) => v && setInicio(v)} className="w-[10.5rem]" endYear={Number(hoje.slice(0, 4)) + 1} />
+            </div>
             {inicio !== hoje ? (
               <Button variant="ghost" size="sm" onClick={() => setInicio(hoje)}>
                 Hoje
               </Button>
             ) : null}
             <Segmented label="Período" value={periodo} options={PERIODOS} onChange={setPeriodo} />
-            <Button variant="outline" onClick={() => void carregar()} disabled={carregando} title="Relê a pauta (as leituras do PJe e a conferência com o VIOS)">
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" title="Hora da leitura mais recente do tribunal (PJe e DJEN) e do VIOS">
+              <History className="size-3.5 text-[#3e84a8]" aria-hidden />
+              {atualizadoEm ? (
+                <span>
+                  Atualizado em <b className="font-medium tabular-nums text-foreground">{quando(atualizadoEm)}</b>
+                </span>
+              ) : dados ? (
+                "Nenhuma leitura ainda"
+              ) : (
+                "Carregando…"
+              )}
+            </span>
+            <Button variant="ghost" size="sm" onClick={() => void carregar()} disabled={carregando} title="Relê a pauta (as leituras do PJe e a conferência com o VIOS)">
               {carregando ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
               Atualizar
             </Button>
           </div>
         }
       >
+        <Button variant="outline" onClick={copiarLink} title="Copia o link desta pauta com os filtros, para mandar a alguém">
+          {linkCopiado ? <Check /> : <Link2 />}
+          {linkCopiado ? "Link copiado" : "Copiar link"}
+        </Button>
         <Button variant="outline" onClick={() => void exportar()} disabled={!porDia.length} title="Planilha da pauta, com os filtros aplicados">
           <Download />
           Exportar Excel
         </Button>
       </BarraAba>
 
-      <Indicadores className="lg:grid-cols-5">
-        <Indicador icone={CalendarDays} rotulo={rotuloPeriodo} valor={dados ? numeros.total : "—"} ativo={!cartao} onClick={() => setCartao("")} dica="Todas as audiências do período" />
-        <Indicador icone={Repeat} rotulo={ROTULO_CARTAO.mudaram} valor={dados ? numeros.mudaram : "—"} tom={numeros.mudaram ? "perigo" : "neutro"} ativo={cartao === "mudaram"} onClick={alternar("mudaram")} dica="Mostrar só as que mudaram no PJe e ainda não foram conferidas" />
-        <Indicador icone={CircleSlash} rotulo={ROTULO_CARTAO.canceladas} valor={dados ? numeros.canceladas : "—"} tom={numeros.canceladas ? "perigo" : "neutro"} ativo={cartao === "canceladas"} onClick={alternar("canceladas")} dica="Mostrar só as canceladas no PJe que ainda pedem conferência no VIOS" />
-        <Indicador icone={Video} rotulo={ROTULO_CARTAO.semLink} valor={dados ? numeros.semLink : "—"} tom={numeros.semLink ? "alerta" : "neutro"} ativo={cartao === "semLink"} onClick={alternar("semLink")} dica="Mostrar só as online ainda sem link da sala" />
-        <Indicador icone={Clock} rotulo={ROTULO_CARTAO.cedo} valor={dados ? numeros.cedo : "—"} tom={numeros.cedo ? "alerta" : "neutro"} ativo={cartao === "cedo"} onClick={alternar("cedo")} dica="Mostrar só as que começam antes das 10h" />
-      </Indicadores>
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.05fr)]">
+        <CartaoDoDia dia={diasDoTopo[0]!.dia} itens={diasDoTopo[0]!.itens} hoje={hoje} pessoas={pessoas} destaque carregando={!dados} aoClicar={() => irParaODia(diasDoTopo[0]!.dia)} />
+        <CartaoDoDia dia={diasDoTopo[1]!.dia} itens={diasDoTopo[1]!.itens} hoje={hoje} pessoas={pessoas} carregando={!dados} aoClicar={() => irParaODia(diasDoTopo[1]!.dia)} />
+        <PainelDoPeriodo
+          rotulo={rotuloPeriodo}
+          total={dados ? numeros.total : null}
+          ativo={cartao}
+          aoEscolher={(c) => setCartao((atual) => (atual === c ? "" : c))}
+          filtros={[
+            { valor: "mudaram", icone: Repeat, contagem: numeros.mudaram, tom: "perigo", dica: "As que mudaram no PJe e ainda não foram conferidas" },
+            { valor: "canceladas", icone: CircleSlash, contagem: numeros.canceladas, tom: "perigo", dica: "As canceladas no PJe que ainda pedem conferência no VIOS" },
+            { valor: "semLink", icone: VideoOff, contagem: numeros.semLink, tom: "alerta", dica: "As online ainda sem link da sala" },
+            { valor: "cedo", icone: Clock, contagem: numeros.cedo, tom: "alerta", dica: "As que começam antes das 10h" },
+          ]}
+        />
+      </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <Busca placeholder="Buscar cliente, processo, pessoa ou CI" value={busca} onChange={(e) => setBusca(e.target.value)} onKeyDown={(e) => (e.key === "Escape" ? setBusca("") : null)} className="sm:w-72" aria-label="Buscar audiência" />
@@ -287,321 +395,274 @@ function Pauta() {
         </Painel>
       ) : null}
 
-      {porDia.map(([dia, itens]) => (
-        <Painel key={dia}>
-          <div className="flex items-center gap-2 border-b border-[#e6eef0] bg-[#f7fbfc] px-4 py-2.5 text-sm font-semibold">
-            {diaPorExtenso(dia)}
-            <span className="text-xs font-medium text-muted-foreground">
-              {[
-                itens.some((x) => x.aud.situacao === "designada") ? `${itens.filter((x) => x.aud.situacao === "designada").length} audiência(s)` : null,
-                itens.some((x) => x.aud.situacao === "cancelada") ? `${itens.filter((x) => x.aud.situacao === "cancelada").length} cancelada(s) no PJe` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          </div>
-          <div className={cn("hidden border-b border-[#e6eef0] px-4 py-2 text-xs font-medium text-muted-foreground", COLUNAS)}>
+      {porDia.length ? (
+        <Painel>
+          <div className={cn("hidden border-b border-[#e6eef0] bg-white px-4 py-2 text-xs font-medium text-muted-foreground", COLUNAS)}>
             <span>Hora</span>
             <span>Audiência</span>
-            <span>Parte contrária</span>
-            <span>Local</span>
-            <span>Modalidade</span>
-            <span>Titular e backup</span>
-            <span>Link da sala</span>
+            <span>Onde</span>
+            <span>Quem vai</span>
+            <span>Sala</span>
             <span>Situação</span>
           </div>
-          <ul>
-            {itens.map(({ aud: a, alertas }) => {
-              const cancelada = a.situacao === "cancelada";
-              // Prévia que veio da agenda do Outlook (convite do cliente): a linha em amarelo-claro, pedido de 30/11/2026.
-              const previa = a.tipo === "previa";
-              return (
-                <li key={a.id} className="border-b border-[#e6eef0] last:border-b-0">
-                  {/* Linha clicável (e não <button>) porque leva o link do VIOS dentro: link dentro de botão não é HTML válido. */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => setAberta(a)}
-                    onKeyDown={(e) => {
-                      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
-                      e.preventDefault();
-                      setAberta(a);
-                    }}
-                    className={cn("w-full cursor-pointer space-y-2 px-4 py-3 text-left hover:bg-[#f6fafb] focus-visible:bg-[#f6fafb] focus-visible:outline-none lg:space-y-0", COLUNAS, cancelada && "bg-[#fafcfc]", previa && !cancelada && "bg-[#e7f9a5] hover:bg-[#dcf291] focus-visible:bg-[#dcf291]")}
-                  >
-                    <span className={cn("block font-mono text-sm font-medium tabular-nums", cancelada && "text-muted-foreground line-through")}>{hora(a.inicio)}</span>
-                    <span className="block min-w-0">
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <SeloTipo aud={a} />
-                        <span className={cn("truncate text-sm font-semibold", cancelada && "text-muted-foreground line-through")}>{cliente(a)}</span>
-                      </span>
-                      <span className="mt-0.5 block text-xs text-muted-foreground"><CnjNoTribunal cnj={a.cnj} tribunal={a.tribunal} /></span>
-                      <LinkDoVios aud={a} className="mt-0.5" />
-                    </span>
-                    <span className="block min-w-0 text-sm" title={a.parteContraria ?? "Sem a parte contrária no VIOS"}>
-                      <span className="text-xs text-muted-foreground lg:hidden">Parte contrária: </span>
-                      <span className="line-clamp-2">{a.parteContraria ?? "—"}</span>
-                    </span>
-                    <Local aud={a} />
-                    <Modalidade aud={a} />
-                    <Dupla aud={a} pessoas={pessoas} respostas={contexto.respostas?.get(a.id)} />
-                    <LinkDaSala aud={a} />
-                    <span className="flex flex-wrap gap-1">
-                      <SeloOrigem aud={a} />
-                      {cancelada ? <Selo tom="perigo">Cancelada no PJe</Selo> : null}
-                      {a.mudancas.length && !a.mudancaConferidaEm && !cancelada ? <Selo tom="perigo" icone={Repeat}>{a.mudancas.map((m) => ROTULO_MUDANCA[m]).join(", ")}</Selo> : null}
-                      {alertas.some((x) => x.tipo === "choque" || x.tipo === "deslocamento") ? <Selo tom="alerta">{alertas.find((x) => x.tipo === "choque") ? "Conflito de horário" : "Sem tempo de deslocamento"}</Selo> : null}
-                      {alertas.some((x) => x.tipo === "recusou") ? <Selo tom="perigo">Titular recusou o convite</Selo> : null}
-                      {alertas.some((x) => x.tipo === "cedo") ? <Selo tom="alerta" icone={Clock}>Antes das 10h</Selo> : null}
-                      {!cancelada && !alertas.some((x) => x.grave) ? <Selo tom="marca">Designada</Selo> : null}
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          {porDia.map(([dia, itens]) => {
+            const designadas = itens.filter((x) => x.aud.situacao === "designada").length;
+            const canceladas = itens.length - designadas;
+            return (
+              <section key={dia} id={`dia-${dia}`} aria-label={diaPorExtenso(dia)} style={{ scrollMarginTop: alturaDoTopo + 8 }}>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#e6eef0] bg-[#f2f8f9] px-4 py-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-semibold text-[#10293a]">
+                    <CalendarDays className="size-4 text-[#3e84a8]" aria-hidden />
+                    {diaPorExtenso(dia)}
+                  </span>
+                  {dia === hoje ? <Selo tom="escuro">Hoje</Selo> : dia === somarDias(hoje, 1) ? <Selo tom="marca">Amanhã</Selo> : null}
+                  <span className="text-xs text-muted-foreground">
+                    {[designadas ? `${designadas} ${designadas === 1 ? "audiência" : "audiências"}` : null, canceladas ? `${canceladas} ${canceladas === 1 ? "cancelada" : "canceladas"} no PJe` : null]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+                <ul>
+                  {itens.map((x) => (
+                    <LinhaDaAudiencia key={x.aud.id} item={x} pessoas={pessoas} contexto={contexto} aoAbrir={() => setAberta(x.aud)} />
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
         </Painel>
-      ))}
+      ) : null}
 
-      <Detalhe
+      <DetalheAudiencia
         aud={aberta}
         dados={dados}
         contexto={contexto}
         aoFechar={() => setAberta(null)}
         aoAtualizar={atualizar}
         aoTrocar={(aud, papel) => setTroca({ aud, papel })}
+        navegacao={navegacao}
+        aoNavegar={abrirPorId}
       />
       {dados ? <TrocaDialog aud={troca?.aud ?? null} papel={troca?.papel ?? "titular"} dados={dados} aberto={Boolean(troca)} aoFechar={() => setTroca(null)} aoTrocar={atualizar} /> : null}
     </div>
   );
 }
 
-function Detalhe({
-  aud,
-  dados,
-  contexto,
-  aoFechar,
-  aoAtualizar,
-  aoTrocar,
+/* ------------------------------------------------------------------ topo */
+
+/** O período inteiro e os filtros do que pede atenção nele (eram os cartões do topo). */
+function PainelDoPeriodo({
+  rotulo,
+  total,
+  filtros,
+  ativo,
+  aoEscolher,
 }: {
-  aud: Audiencia | null;
-  dados: DadosDaPauta | null;
-  contexto: Contexto;
-  aoFechar: () => void;
-  aoAtualizar: (aud: Audiencia) => void;
-  aoTrocar: (aud: Audiencia, papel: Papel) => void;
+  rotulo: string;
+  total: number | null;
+  filtros: { valor: Exclude<CartaoPauta, "">; icone: LucideIcon; contagem: number; tom: "perigo" | "alerta"; dica: string }[];
+  ativo: CartaoPauta;
+  aoEscolher: (c: Exclude<CartaoPauta, "">) => void;
 }) {
-  const [campos, setCampos] = useState({ modalidadeEquipe: "", correspondente: "", observacao: "", linkSala: "" });
-  const [historico, setHistorico] = useState<{ acao: string; de: string | null; para: string | null; motivo: string | null; feito_por: string | null; em: string }[] | null>(null);
-  const [salvando, setSalvando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!aud) return;
-    setCampos({ modalidadeEquipe: aud.modalidadeEquipe ?? "", correspondente: aud.correspondente ?? "", observacao: aud.observacao ?? "", linkSala: aud.linkFonte === "manual" ? aud.linkSala ?? "" : "" });
-    setErro(null);
-    setHistorico(null);
-    pautaApi
-      .get<{ historico: NonNullable<typeof historico> }>(`/${aud.id}`)
-      .then((r) => setHistorico(r.historico))
-      .catch(() => setHistorico([]));
-  }, [aud]);
-
-  if (!aud || !dados) return null;
-  const alertas = alertasDaAudiencia(aud, contexto);
-
-  async function salvar() {
-    if (!aud) return;
-    setSalvando(true);
-    setErro(null);
-    try {
-      const corpo: Record<string, unknown> = { correspondente: campos.correspondente || null, observacao: campos.observacao || null };
-      if (aud.modalidadeTribunal === "hibrida") corpo.modalidadeEquipe = campos.modalidadeEquipe || null;
-      if (!aud.linkSala || aud.linkFonte === "manual") corpo.linkSala = campos.linkSala || null;
-      const { audiencia } = await pautaApi.patch<{ audiencia: Audiencia }>(`/${aud.id}`, corpo);
-      aoAtualizar(audiencia);
-    } catch (e) {
-      setErro(mensagemDeErro(e));
-    } finally {
-      setSalvando(false);
-    }
-  }
-
-  /** "Não compareceremos (BP)": sai da distribuição, do WhatsApp e do Outlook; o convite já mandado é cancelado. */
-  async function marcarComparecimento(naoComparecer: boolean) {
-    if (!aud) return;
-    setSalvando(true);
-    setErro(null);
-    try {
-      const { audiencia } = await pautaApi.patch<{ audiencia: Audiencia }>(`/${aud.id}`, { naoComparecer });
-      aoAtualizar(audiencia);
-    } catch (e) {
-      setErro(mensagemDeErro(e));
-    } finally {
-      setSalvando(false);
-    }
-  }
-
-  async function conferir() {
-    if (!aud) return;
-    setSalvando(true);
-    try {
-      await pautaApi.post(`/conferir`, { ids: [aud.id] });
-      aoAtualizar({ ...aud, mudancaConferidaEm: new Date().toISOString() });
-    } catch (e) {
-      setErro(mensagemDeErro(e));
-    } finally {
-      setSalvando(false);
-    }
-  }
-
   return (
-    <Dialog open={Boolean(aud)} onOpenChange={(v) => (!v ? aoFechar() : null)}>
-      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="border-b border-[#e6eef0] px-5 py-4 text-left">
-          <DialogTitle>
-            {ROTULO_TIPO[aud.tipo]} · {cliente(aud)}
-          </DialogTitle>
-          <DialogDescription>
-            {diaPorExtenso(local(aud.inicio).dia)}, {hora(aud.inicio)} · <CnjNoTribunal cnj={aud.cnj} tribunal={aud.tribunal} />
-          </DialogDescription>
-          <LinkDoVios aud={aud} className="mt-1 text-sm" />
-          {textoDaOrigem(aud) ? <p className="mt-1 text-xs text-muted-foreground">{textoDaOrigem(aud)}</p> : null}
-          {aud.tipoDescricao && aud.origem === "vios" ? <p className="mt-1 text-xs text-muted-foreground">No VIOS: {aud.tipoDescricao}</p> : null}
-        </DialogHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          {alertas.filter((a) => a.tipo !== "cedo").map((a) => (
-            <Aviso key={a.tipo + a.texto} tom={a.grave ? "erro" : "alerta"}>
-              <TextoComCi texto={a.texto} />
-            </Aviso>
-          ))}
-          <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-            <dt className="text-muted-foreground">No tribunal</dt>
-            <dd>{aud.tipoDescricao ?? ROTULO_TIPO[aud.tipo]}</dd>
-            <dt className="text-muted-foreground">Vara</dt>
-            <dd>{[aud.orgao, aud.sala].filter(Boolean).join(" · ") || "—"}</dd>
-            <dt className="text-muted-foreground">Modalidade</dt>
-            <dd>
-              <Modalidade aud={aud} />
-            </dd>
-            <dt className="text-muted-foreground">Link da sala</dt>
-            <dd>
-              <LinkDaSala aud={aud} />
-              {aud.linkAnterior ? <p className="truncate font-mono text-xs text-muted-foreground line-through">{aud.linkAnterior}</p> : null}
-            </dd>
-            <dt className="text-muted-foreground">Parte contrária</dt>
-            <dd>{aud.parteContraria ?? "Sem a parte contrária no VIOS"}</dd>
-            <dt className="text-muted-foreground">DJEN</dt>
-            <dd>{aud.djenConferidoEm ? (aud.djenData ? `Intimação de ${aud.djenData.slice(8, 10)}/${aud.djenData.slice(5, 7)}${aud.djenInicio ? ` · ${quando(aud.djenInicio)}` : ""}` : "Sem intimação com esta data") : "Ainda não conferido"}</dd>
-            <dt className="text-muted-foreground">VIOS</dt>
-            <dd>
-              <TextoComCi texto={textoDoVios(aud)} />
-            </dd>
-          </dl>
-          <div className="space-y-2 rounded-md border border-[#dce9eb] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <Dupla aud={aud} pessoas={contexto.pessoas} respostas={contexto.respostas?.get(aud.id)} />
-              <div className="flex flex-col gap-1.5">
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  onClick={() => aoTrocar(aud, "titular")}
-                  disabled={aud.situacao !== "designada" || Boolean(aud.correspondente?.trim())}
-                  title={aud.correspondente?.trim() ? "O titular é o correspondente. Para pôr alguém do escritório, apague o correspondente e salve." : undefined}
-                >
-                  {aud.titularId || aud.correspondente?.trim() ? "Trocar titular" : "Definir titular"}
-                </Button>
-                <Button size="xs" variant="outline" onClick={() => aoTrocar(aud, "backup")} disabled={aud.situacao !== "designada"}>
-                  {aud.backupId ? "Trocar backup" : "Definir backup"}
-                </Button>
-              </div>
-            </div>
-          </div>
-          <div className={cn("flex items-center justify-between gap-3 rounded-md border p-3", aud.naoComparecer ? "border-slate-300 bg-slate-50" : "border-[#dce9eb]")}>
-            <div className="min-w-0 text-sm">
-              <p className="font-semibold">{aud.naoComparecer ? "Não compareceremos (BP)" : "O escritório vai a esta audiência"}</p>
-              <p className="text-xs text-muted-foreground">
-                {aud.naoComparecer
-                  ? "Fica na pauta com o selo, fora da distribuição, do WhatsApp e do Outlook. O convite já mandado foi cancelado."
-                  : "Se o escritório não vai, marque: a audiência sai da distribuição, do WhatsApp e do Outlook (o convite já mandado é cancelado)."}
-              </p>
-            </div>
-            <Button
-              size="xs"
-              variant={aud.naoComparecer ? "secondary" : "outline"}
-              className="shrink-0"
-              onClick={() => void marcarComparecimento(!aud.naoComparecer)}
-              disabled={salvando || aud.situacao !== "designada"}
+    <div className="flex min-w-0 flex-col rounded-lg border border-[#dce9eb] bg-white p-4 shadow-[0_1px_2px_rgba(16,41,58,0.05)]">
+      <div className="flex items-baseline justify-between gap-2">
+        <p className="text-xs font-semibold uppercase text-[#285f7a]">{rotulo}</p>
+        <p className="text-sm text-muted-foreground">
+          <b className="text-base font-semibold tabular-nums text-[#10293a]">{total ?? "—"}</b> {total === 1 ? "audiência" : "audiências"}
+        </p>
+      </div>
+      <div className="mt-2 grid flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+        {filtros.map((f) => {
+          const ligado = ativo === f.valor;
+          const temAlgo = f.contagem > 0;
+          return (
+            <button
+              key={f.valor}
+              type="button"
+              aria-pressed={ligado}
+              title={ligado ? "Clique de novo para mostrar todas" : f.dica}
+              onClick={() => aoEscolher(f.valor)}
+              className={cn(
+                "flex min-w-0 items-center gap-2 rounded-md border px-2.5 py-2 text-left text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]/60",
+                ligado ? "border-[#347796] bg-[#347796] text-white" : "border-[#e6eef0] bg-[#f9fbfc] hover:bg-[#f1f7f8]"
+              )}
             >
-              {aud.naoComparecer ? "Voltar a comparecer" : "Não compareceremos (BP)"}
-            </Button>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {aud.modalidadeTribunal === "hibrida" ? (
-              <label className="space-y-1.5">
-                <span className="text-xs font-semibold">Como a equipe vai</span>
-                <select className={cn(campoClasse, "h-9 w-full")} value={campos.modalidadeEquipe} onChange={(e) => setCampos({ ...campos, modalidadeEquipe: e.target.value })}>
-                  <option value="">Escolher</option>
-                  <option value="video">Online</option>
-                  <option value="presencial">Presencial</option>
-                </select>
-              </label>
-            ) : null}
-            {!aud.linkSala || aud.linkFonte === "manual" ? (
-              <label className="space-y-1.5 sm:col-span-2">
-                <span className="text-xs font-semibold">Link da sala (se veio por outro meio)</span>
-                <input className={cn(campoClasse, "h-9 w-full")} value={campos.linkSala} onChange={(e) => setCampos({ ...campos, linkSala: e.target.value })} placeholder="https://" />
-              </label>
-            ) : null}
-            <label className="space-y-1.5 sm:col-span-2">
-              <span className="text-xs font-semibold">Correspondente (contratação externa)</span>
-              <input className={cn(campoClasse, "h-9 w-full")} value={campos.correspondente} onChange={(e) => setCampos({ ...campos, correspondente: e.target.value })} placeholder="Nome ou escritório" />
-              <span className="block text-xs text-muted-foreground">
-                {aud.correspondente?.trim()
-                  ? "O correspondente é o titular e a pessoa do escritório é a backup. Apagando o nome, ela volta a ser a titular e a backup volta a ser a da dupla da pasta."
-                  : "Ao salvar, o correspondente vira o titular e a titular atual passa a backup. Ela recebe o convite como opcional."}
-              </span>
-            </label>
-            <label className="space-y-1.5 sm:col-span-2">
-              <span className="text-xs font-semibold">Observação</span>
-              <textarea className={cn(campoClasse, "min-h-16 w-full py-2")} value={campos.observacao} onChange={(e) => setCampos({ ...campos, observacao: e.target.value })} />
-            </label>
-          </div>
-          <div className="space-y-1.5">
-            <p className="flex items-center gap-1.5 text-xs font-semibold text-[#285f7a]">
-              <History className="size-3.5" aria-hidden /> Histórico
-            </p>
-            {historico === null ? (
-              <p className="text-xs text-muted-foreground">Carregando…</p>
-            ) : historico.length ? (
-              <ul className="space-y-1 text-xs">
-                {historico.map((h, i) => (
-                  <li key={i} className="text-muted-foreground">
-                    <span className="font-mono">{quando(h.em)}</span> · <b className="text-foreground">{h.acao}</b>
-                    {h.de || h.para ? ` · ${h.de ?? "—"} → ${h.para ?? "—"}` : ""}
-                    {h.motivo ? ` (${h.motivo})` : ""}
-                    {h.feito_por ? ` · ${h.feito_por}` : ""}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-muted-foreground">Nada registrado ainda.</p>
-            )}
-          </div>
-          {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
-        </div>
-        <DialogFooter className="border-t border-[#e6eef0] bg-[#f7fbfc] px-5 py-3">
-          {pendenteNoVios(aud) ? (
-            <Button variant="outline" onClick={() => void conferir()} disabled={salvando}>
-              Conferido no VIOS
-            </Button>
+              <f.icone className={cn("size-4 shrink-0", ligado ? "text-white" : temAlgo ? (f.tom === "perigo" ? "text-red-700" : "text-amber-700") : "text-[#9fb4bc]")} aria-hidden />
+              <span className={cn("min-w-0 flex-1 truncate", !ligado && !temAlgo && "text-muted-foreground")}>{ROTULO_CARTAO[f.valor]}</span>
+              <span className={cn("shrink-0 font-semibold tabular-nums", ligado ? "text-white" : temAlgo ? (f.tom === "perigo" ? "text-red-700" : "text-amber-700") : "text-muted-foreground")}>{f.contagem}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ linha */
+
+/** Onde: a vara e, embaixo, como (presencial ou online) e o que mais importa (rito, juízo digital, fórum). */
+function Onde({ aud }: { aud: Audiencia }) {
+  const m = aud.modalidadeTribunal;
+  const Icone = m === "presencial" ? MapPin : Video;
+  const cidade = cidadeParaExibir(aud.orgao);
+  const extra = [aud.ritoSumarissimo ? "Rito sumaríssimo" : null, aud.juizoDigital ? "Juízo 100% Digital" : null, !aud.ritoSumarissimo && !aud.juizoDigital && cidade ? `Fórum de ${cidade}` : null].filter(Boolean).join(" · ");
+  return (
+    <span className="block min-w-0">
+      <span className="block truncate text-sm" title={aud.orgao ?? undefined}>
+        {aud.orgao ?? "—"}
+      </span>
+      <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+        {m ? <Icone className="size-3.5 shrink-0 text-[#3e84a8]" aria-hidden /> : null}
+        {m ? (
+          <span className="shrink-0">
+            {ROTULO_MODALIDADE[m]}
+            {m === "hibrida" ? (aud.modalidadeEquipe ? ` · vamos ${aud.modalidadeEquipe === "video" ? "online" : "presencial"}` : " · escolher") : ""}
+          </span>
+        ) : (
+          <span className="font-medium text-amber-800">Modalidade a completar</span>
+        )}
+        {extra ? <span className="truncate">· {extra}</span> : null}
+      </span>
+    </span>
+  );
+}
+
+const pararClique = (e: { stopPropagation: () => void }) => e.stopPropagation();
+
+/** A sala: botão "Entrar" quando há link (abre em outra aba sem abrir a audiência), presencial ou "sem link ainda". */
+function Sala({ aud }: { aud: Audiencia }) {
+  // Presencial já aparece em "Onde": aqui só um traço discreto (e nada no celular, onde as colunas empilham).
+  if (aud.modalidadeTribunal === "presencial")
+    return (
+      <span className="hidden text-xs text-muted-foreground lg:inline" title="Presencial: sem sala online">
+        —
+      </span>
+    );
+  if (!aud.linkSala)
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800">
+        <VideoOff className="size-3.5" aria-hidden />
+        Sem link ainda
+      </span>
+    );
+  const fonte = aud.linkFonte === "pje" ? "Link do PJe" : aud.linkFonte === "djen" ? "Da intimação" : "Colocado à mão";
+  return (
+    <span className="block">
+      <Button asChild size="xs" variant="outline" className="border-[#bfe3e6] text-[#0f5f9e] hover:bg-[#e8f8f8]">
+        <a href={aud.linkSala} target="_blank" rel="noreferrer" onClick={pararClique} onKeyDown={pararClique} title={`Entrar na sala: ${aud.linkSala}`}>
+          <Video />
+          Entrar
+        </a>
+      </Button>
+      <span className="mt-0.5 block text-xs text-muted-foreground">{fonte}</span>
+    </span>
+  );
+}
+
+/** Situação: só o que foge do normal ganha cor; sem nada, um "Em ordem" discreto. */
+function Situacao({ aud, alertas }: { aud: Audiencia; alertas: AlertaAudiencia[] }) {
+  const cancelada = aud.situacao === "cancelada";
+  const selos = [
+    cancelada ? (
+      <Selo key="cancelada" tom="perigo" icone={CircleSlash}>
+        Cancelada no PJe
+      </Selo>
+    ) : null,
+    aud.mudancas.length && !aud.mudancaConferidaEm && !cancelada ? (
+      <Selo key="mudou" tom="perigo" icone={Repeat}>
+        {aud.mudancas.map((m) => ROTULO_MUDANCA[m]).join(", ")}
+      </Selo>
+    ) : null,
+    alertas.some((x) => x.tipo === "sem_titular") ? (
+      <Selo key="semTitular" tom="perigo" icone={UserRoundX}>
+        Sem titular
+      </Selo>
+    ) : null,
+    alertas.some((x) => x.tipo === "choque" || x.tipo === "deslocamento") ? (
+      <Selo key="conflito" tom="alerta" icone={TriangleAlert}>
+        {alertas.some((x) => x.tipo === "choque") ? "Conflito de horário" : "Sem tempo de deslocamento"}
+      </Selo>
+    ) : null,
+    alertas.some((x) => x.tipo === "recusou") ? (
+      <Selo key="recusou" tom="perigo" icone={UserRoundX}>
+        Titular recusou o convite
+      </Selo>
+    ) : null,
+  ].filter(Boolean);
+  // Os selos de origem (a confirmar, Jus.br, Outlook) e Ex-Cliente / Não compareceremos já dizem algo: sem "Em ordem".
+  const temSeloDeOrigem = aud.origem === "vios" || aud.origem === "jusbr" || aud.origem === "outlook" || aud.exCliente || aud.naoComparecer;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-1">
+      <SeloOrigem aud={aud} />
+      {selos}
+      {!selos.length && !cancelada && !temSeloDeOrigem && !alertas.some((x) => x.tipo !== "cedo") ? (
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <CircleCheck className="size-3.5 text-[#9fb4bc]" aria-hidden />
+          Em ordem
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function LinhaDaAudiencia({ item, pessoas, contexto, aoAbrir }: { item: ComAlertas; pessoas: Map<string, PessoaPauta>; contexto: Contexto; aoAbrir: () => void }) {
+  const { aud: a, alertas } = item;
+  const cancelada = a.situacao === "cancelada";
+  // Prévia que veio da agenda do Outlook (convite do cliente): a linha em amarelo-claro, pedido de 30/11/2026.
+  const previa = a.tipo === "previa";
+  const cedo = alertas.some((x) => x.tipo === "cedo");
+  return (
+    <li className="border-b border-[#e6eef0] last:border-b-0">
+      {/* Linha clicável (e não <button>) porque leva links dentro: link dentro de botão não é HTML válido. */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={aoAbrir}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+          e.preventDefault();
+          aoAbrir();
+        }}
+        className={cn(
+          "w-full cursor-pointer space-y-2 px-4 py-3 text-left transition-colors duration-150 hover:bg-[#f6fafb] focus-visible:bg-[#f6fafb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#47cdd0] lg:space-y-0",
+          COLUNAS,
+          cancelada && "bg-[#fafcfc]",
+          previa && !cancelada && "bg-[#e7f9a5] hover:bg-[#dcf291] focus-visible:bg-[#dcf291]"
+        )}
+      >
+        <span className="flex items-center gap-1.5 lg:block">
+          <span className={cn("text-base font-semibold tabular-nums text-[#10293a]", cancelada && "text-muted-foreground line-through")}>{hora(a.inicio)}</span>
+          {cedo ? (
+            <span className="inline-flex items-center gap-0.5 text-xs font-medium text-amber-800 lg:mt-0.5 lg:flex" title="Começa antes das 10h">
+              <Clock className="size-3" aria-hidden />
+              cedo
+            </span>
           ) : null}
-          <Button onClick={() => void salvar()} disabled={salvando}>
-            {salvando ? <LoaderCircle className="animate-spin" /> : null}
-            Salvar
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </span>
+        <span className="flex min-w-0 items-start gap-2.5">
+          <LogoCliente aud={a} tamanho="md" className={cn("mt-0.5", cancelada && "opacity-60")} />
+          <span className="block min-w-0">
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className={cn("truncate text-sm font-semibold", cancelada && "text-muted-foreground line-through")}>{cliente(a)}</span>
+              <SeloTipo aud={a} />
+            </span>
+            {a.parteContraria ? (
+              <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={`Parte contrária: ${a.parteContraria}`}>
+                × {a.parteContraria}
+              </span>
+            ) : null}
+            <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+              <CnjNoTribunal cnj={a.cnj} tribunal={a.tribunal} />
+              <LinkDoVios aud={a} />
+            </span>
+          </span>
+        </span>
+        <Onde aud={a} />
+        <Dupla aud={a} pessoas={pessoas} respostas={contexto.respostas?.get(a.id)} />
+        <Sala aud={a} />
+        <Situacao aud={a} alertas={alertas} />
+      </div>
+    </li>
   );
 }

@@ -15,13 +15,26 @@ let logos: Record<string, string> | null = null;
 let pedido: Promise<void> | null = null;
 const ouvintes = new Set<() => void>();
 
-/** Busca os logos uma vez por sessão da página; todas as telas da Vistagem leem do mesmo lugar. */
+async function buscarLogos(rota: string): Promise<Record<string, string> | null> {
+  try {
+    const resposta = await authFetch(rota);
+    return resposta.ok ? ((await resposta.json()) as { logos: Record<string, string> }).logos : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Busca os logos uma vez por sessão da página; todas as telas da Vistagem e da Pauta leem do mesmo lugar. Quem não
+ * tem a Vistagem (o advogado que só usa a Pauta de Audiências) lê pela rota da Pauta.
+ */
 function carregarLogos() {
-  pedido ??= authFetch("/api/operacoes-legais/vistagem/logos")
-    .then(async (resposta) => (resposta.ok ? ((await resposta.json()) as { logos: Record<string, string> }).logos : SEM_LOGOS))
-    .catch(() => SEM_LOGOS)
+  pedido ??= buscarLogos("/api/operacoes-legais/vistagem/logos")
+    .then(async (valor) => valor ?? (await buscarLogos("/api/operacoes-legais/pauta/logos")) ?? SEM_LOGOS)
     .then((valor) => {
       logos = valor;
+      // As duas rotas falharam (rede, sessão expirada): a próxima tela que montar tenta de novo.
+      if (valor === SEM_LOGOS) pedido = null;
       ouvintes.forEach((avisar) => avisar());
     });
 }
