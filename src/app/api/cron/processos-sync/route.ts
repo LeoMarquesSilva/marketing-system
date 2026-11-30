@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { descartarVencidos } from "@/lib/processos/autos-server";
 import { atualizarIndicesSeVelhos } from "@/lib/processos/indices-server";
+import { atualizarIndicesTrabalhistasSeVelhos } from "@/lib/processos/indices-trabalhistas-server";
 import { sincronizarPessoasComVios } from "@/lib/processos/pessoas-sync-server";
 import { sincronizarProcessos } from "@/lib/processos/sync-server";
 
@@ -28,11 +29,16 @@ export async function GET(request: Request) {
     console.error("[cron/processos-sync] índices do TJSP:", erro instanceof Error ? erro.message : erro);
     return null;
   });
+  // Índices do Banco Central para a atualização trabalhista: mesma regra, uma vez por semana.
+  const indicesTrabalhistas = await atualizarIndicesTrabalhistasSeVelhos().catch((erro) => {
+    console.error("[cron/processos-sync] índices trabalhistas:", erro instanceof Error ? erro.message : erro);
+    return null;
+  });
   try {
     const processos = await sincronizarProcessos({ origem: "sharepoint" });
     // As partes novas nascem só com o nome: a carga de pessoas liga ao VIOS e junta com quem já existe.
     const pessoas = await sincronizarPessoasComVios().catch((erro: unknown) => ({ erro: erro instanceof Error ? erro.message : String(erro) }));
-    return NextResponse.json({ processos, pessoas, autos, indices });
+    return NextResponse.json({ processos, pessoas, autos, indices, indicesTrabalhistas });
   } catch (erro) {
     console.error("[cron/processos-sync]", erro instanceof Error ? erro.message : erro);
     return NextResponse.json({ error: "Falha ao sincronizar os processos." }, { status: 500 });

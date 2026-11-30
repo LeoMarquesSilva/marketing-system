@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, CloudUpload, FoldVertical, PencilLine, Shiel
 import { Button } from "@/components/ui/button";
 import { campoPorChave, estaPreenchido, formatarValor, type GrupoCampo } from "@/lib/processos/campos";
 import type { Parte, ProcessoDetalhe } from "@/lib/processos/types";
+import { formatarData, formatarReal } from "@/lib/processos/rec-credito";
 import { cn } from "@/lib/utils";
 import { chaveNome } from "@/lib/vistagem/agendamento";
 import { AvatarPessoa } from "../vistagem/combobox-busca";
@@ -12,6 +13,7 @@ import { Celula, LinkPastaVios } from "../vistagem/ficha-pasta";
 import { LogoGrupo, SeloArea } from "../vistagem/marcas";
 import { Selo } from "../vistagem/ui";
 import { ValorAtualizado, identificacaoDoProcesso } from "./memoria-calculo";
+import { ValorAtualizadoTrabalhista } from "./memoria-trabalhista";
 import { type CapaConsultada, LinhaDoTempo } from "./linha-do-tempo";
 import { BarraPreenchimento } from "./preenchimento-ui";
 import { TextoSintese } from "./texto-sintese";
@@ -308,6 +310,7 @@ export function CabecalhoDoProcesso({
   const local = [texto("cidade"), texto("uf")].filter(Boolean).join(" · ");
   const vara = [texto("orgao_julgador"), texto("tipo_orgao_julgador")].filter(Boolean).join(" ");
   const pasta = [texto("vinculo"), texto("situacao")].filter(Boolean).join(" · ");
+  const trabalhista = processo.atualizacaoTrabalhista;
 
   const resumo = [
     { chave: "acao", texto: texto("acao"), dica: "Tipo de ação" },
@@ -434,13 +437,24 @@ export function CabecalhoDoProcesso({
                       })}
                       {dado("fase", { apoio: texto("jurisdicao_atual") })}
                       {dado("valor_acao", {
-                        // O atualizado é o cálculo do TJSP (com guias e levantamentos); clicar abre a memória. Sem ele, o do VIOS.
-                        apoio: processo.valorAcaoTjsp ? (
+                        // O atualizado é o cálculo do TJSP (com guias e levantamentos) ou, no trabalhista, o da Justiça do
+                        // Trabalho; clicar abre a memória. Sem eles, o do VIOS.
+                        apoio: trabalhista?.valorDaCausa ? (
+                          <ValorAtualizadoTrabalhista memoria={trabalhista} conta="valorDaCausa" rotulo="Atualizado:" />
+                        ) : processo.valorAcaoTjsp ? (
                           <ValorAtualizado memoria={processo.valorAcaoTjsp} processo={identificacaoDoProcesso(processo)} vios={mostrar("valor_acao_atualizado")} rotulo="Atualizado:" />
                         ) : mostrar("valor_acao_atualizado") ? (
                           `Atualizado (VIOS): ${mostrar("valor_acao_atualizado")}`
                         ) : null,
                       })}
+                      {trabalhista?.risco ? (
+                        <Celula rotulo="Risco do adicional atualizado">
+                          <ValorAtualizadoTrabalhista memoria={trabalhista} conta="risco" className="text-sm font-semibold text-foreground" />
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            Nominal {formatarReal(trabalhista.risco.valor + (trabalhista.risco.reflexos?.nominal ?? 0))} · até {formatarData(trabalhista.ate)}
+                          </p>
+                        </Celula>
+                      ) : null}
                       {dado("departamento", {
                         apoio: texto("contrato_cliente") ? `Contrato: ${texto("contrato_cliente")}` : null,
                       })}
