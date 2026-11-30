@@ -46,6 +46,11 @@ describe("Excel da pauta para o cliente", () => {
     expect(tudo).not.toContain("nota interna");
   });
 
+  it("parte contrária só do VIOS: sem ela, não usa as iniciais do tribunal", () => {
+    const { livro } = planilhaDaPauta([aud({ parteContraria: null, reclamanteIniciais: "M. S. A." })], pessoas);
+    expect(texto(livro.Sheets.Pauta!, 4, 4)).toBe("—");
+  });
+
   it("dia da faixa por extenso", () => {
     expect(diaDaFaixa("2026-11-30")).toBe("SEGUNDA-FEIRA, 30/11/2026");
   });

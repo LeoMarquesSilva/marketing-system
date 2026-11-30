@@ -338,9 +338,9 @@ function Pauta() {
                       <span className="mt-0.5 block font-mono text-xs text-muted-foreground">{a.cnj}</span>
                       <LinkDoVios aud={a} className="mt-0.5" />
                     </span>
-                    <span className="block min-w-0 text-sm" title={a.parteContraria ?? undefined}>
+                    <span className="block min-w-0 text-sm" title={a.parteContraria ?? "Sem a parte contrária no VIOS"}>
                       <span className="text-xs text-muted-foreground lg:hidden">Parte contrária: </span>
-                      <span className="line-clamp-2">{a.parteContraria ?? a.reclamanteIniciais ?? "—"}</span>
+                      <span className="line-clamp-2">{a.parteContraria ?? "—"}</span>
                     </span>
                     <Local aud={a} />
                     <Modalidade aud={a} />
@@ -490,7 +490,7 @@ function Detalhe({
               {aud.linkAnterior ? <p className="truncate font-mono text-xs text-muted-foreground line-through">{aud.linkAnterior}</p> : null}
             </dd>
             <dt className="text-muted-foreground">Parte contrária</dt>
-            <dd>{aud.parteContraria ?? aud.reclamanteIniciais ?? "—"}</dd>
+            <dd>{aud.parteContraria ?? "Sem a parte contrária no VIOS"}</dd>
             <dt className="text-muted-foreground">DJEN</dt>
             <dd>{aud.djenConferidoEm ? (aud.djenData ? `Intimação de ${aud.djenData.slice(8, 10)}/${aud.djenData.slice(5, 7)}${aud.djenInicio ? ` · ${quando(aud.djenInicio)}` : ""}` : "Sem intimação com esta data") : "Ainda não conferido"}</dd>
             <dt className="text-muted-foreground">VIOS</dt>

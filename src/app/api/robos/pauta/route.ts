@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       } catch (erro) {
         console.error("[pauta] conferência com o VIOS após a leitura:", erro instanceof Error ? erro.message : erro);
       }
-      await reagirAMudanca(novidade || conferiu ? { respostas: true } : { convites: false, respostas: true, alertas: "se recusou" });
+      await reagirAMudanca(novidade || conferiu ? { respostas: true, partes: novidade } : { convites: false, respostas: true, alertas: "se recusou" });
     });
     return NextResponse.json(resumo);
   } catch (error) {

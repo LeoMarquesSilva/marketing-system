@@ -26,7 +26,7 @@ export async function rodarRotina(agora = new Date(), opcoes: { forcarVios?: boo
   await passo("djen", () => conferirNoDjen(25));
   // Prévias que o cliente (ou a equipe) marcou nas agendas do Outlook entram antes dos convites e dos avisos.
   await passo("previas", () => lerPreviasDoOutlook(agora));
-  await passo("partes", () => acertarPartesContrarias(agora));
+  await passo("partes", () => acertarPartesContrarias(agora, { todas: true }));
   await passo("convites", () => sincronizarConvites());
   await passo("respostas", () => lerRespostas());
   const hora = horaDeBrasilia(agora);
@@ -42,11 +42,20 @@ export async function rodarRotina(agora = new Date(), opcoes: { forcarVios?: boo
  * à coordenação os alertas novos (sem titular, conflito, deslocamento, convite recusado; só em dia útil, 7h–19h).
  * Para chamar depois de responder (after): cada passo isolado, nunca derruba quem chamou.
  *
- * - leitura do robô (PJe ou Jus.br): { respostas: true }
+ * - leitura do robô (PJe ou Jus.br): { respostas: true, partes: true } (parte contrária, do VIOS, das que entraram)
  * - troca de titular/backup, o que a equipe completa: { ids: [id] }
  * - tela aberta (Pauta, Distribuição): { convites: false, respostas: true, alertas: "se recusou" }
  */
-export async function reagirAMudanca(opcoes: { ids?: string[]; convites?: boolean; respostas?: boolean; alertas?: true | "se recusou" } = {}): Promise<void> {
+export async function reagirAMudanca(
+  opcoes: { ids?: string[]; convites?: boolean; respostas?: boolean; partes?: boolean; alertas?: true | "se recusou" } = {}
+): Promise<void> {
+  if (opcoes.partes) {
+    try {
+      await acertarPartesContrarias();
+    } catch (erro) {
+      console.error("[pauta] parte contrária pelo VIOS:", erro instanceof Error ? erro.message : erro);
+    }
+  }
   if (opcoes.convites !== false) await sincronizarConvitesDe(opcoes.ids);
   let recusas = 0;
   if (opcoes.respostas) {

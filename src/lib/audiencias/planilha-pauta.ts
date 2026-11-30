@@ -157,7 +157,7 @@ export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, Pe
         evento(aud),
         nomeDoCliente(aud),
         aud.cnj,
-        aud.parteContraria ?? aud.reclamanteIniciais ?? "—",
+        aud.parteContraria ?? "—",
         lugar(aud),
         modalidade(aud),
         responsavel(aud, pessoas),

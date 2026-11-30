@@ -24,7 +24,7 @@ export async function POST(request: Request) {
         } catch (erro) {
           console.error("[pauta] conferência com o VIOS após o Jus.br:", erro instanceof Error ? erro.message : erro);
         }
-        await reagirAMudanca({ respostas: true });
+        await reagirAMudanca({ respostas: true, partes: true });
       });
     }
     return NextResponse.json(resumo);
