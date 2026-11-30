@@ -334,6 +334,8 @@ function Pauta() {
           <ul>
             {itens.map(({ aud: a, alertas }) => {
               const cancelada = a.situacao === "cancelada";
+              // Prévia que veio da agenda do Outlook (convite do cliente): a linha em amarelo-claro, pedido de 30/11/2026.
+              const previa = a.tipo === "previa";
               return (
                 <li key={a.id} className="border-b border-[#e6eef0] last:border-b-0">
                   {/* Linha clicável (e não <button>) porque leva o link do VIOS dentro: link dentro de botão não é HTML válido. */}
@@ -346,7 +348,7 @@ function Pauta() {
                       e.preventDefault();
                       setAberta(a);
                     }}
-                    className={cn("w-full cursor-pointer space-y-2 px-4 py-3 text-left hover:bg-[#f6fafb] focus-visible:bg-[#f6fafb] focus-visible:outline-none lg:space-y-0", COLUNAS, cancelada && "bg-[#fafcfc]")}
+                    className={cn("w-full cursor-pointer space-y-2 px-4 py-3 text-left hover:bg-[#f6fafb] focus-visible:bg-[#f6fafb] focus-visible:outline-none lg:space-y-0", COLUNAS, cancelada && "bg-[#fafcfc]", previa && !cancelada && "bg-[#e7f9a5] hover:bg-[#dcf291] focus-visible:bg-[#dcf291]")}
                   >
                     <span className={cn("block font-mono text-sm font-medium tabular-nums", cancelada && "text-muted-foreground line-through")}>{hora(a.inicio)}</span>
                     <span className="block min-w-0">
