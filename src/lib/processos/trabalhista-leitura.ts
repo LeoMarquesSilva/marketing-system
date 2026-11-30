@@ -9,9 +9,12 @@ import {
   DECISOES,
   ESPECIES_AFASTAMENTO,
   GRAUS,
+  PEDIDOS_TRABALHISTAS,
   RESULTADOS_PEDIDO,
   SITUACOES_PRESCRICAO,
   TIPOS_TERMINO,
+  chaveDoPedidoDaLista,
+  normalizarPedido,
   type EspecieAfastamento,
   type ResultadoPedido,
   type SituacaoPrescricao,
@@ -72,7 +75,7 @@ export const ESQUEMA_TRABALHISTA = z.object({
   ),
   pedidos: z.array(
     z.object({
-      pedido: z.string().describe("O pedido em poucas palavras, sempre com o mesmo nome em todas as decisões (ex.: \"Adicional de insalubridade\")."),
+      pedido: z.string().describe("O pedido: exatamente um nome da lista de pedidos das instruções (ou \"Outro: descrição curta\" quando nenhum serve)."),
       decisao: z.enum(["inicial", "sentenca", "acordao", "rr"]).describe("Onde o pedido aparece: inicial (o que foi pedido) ou a decisão que o julgou."),
       valor_pedido: z.number().nullable().describe("Só na inicial: valor atribuído ao pedido, em reais."),
       resultado: z.enum(RESULTADOS).nullable().describe("Nas decisões: deferido, em_parte, indeferido ou nao_julgado. Nulo na inicial."),
@@ -165,7 +168,8 @@ export function instrucoesDaLeituraTrabalhista(): string {
     "trabalhista.pedidos:",
     "- Na petição inicial, cada pedido (verba) com o valor que a inicial lhe atribui: decisao = inicial.",
     "- Em cada sentença, acórdão do TRT ou decisão do TST em recurso de revista, o resultado de cada pedido julgado: decisao = sentenca, acordao ou rr; resultado = deferido, em_parte, indeferido ou nao_julgado; detalhe com os limites (período, grau, base, reflexos).",
-    "- Use para o mesmo pedido o mesmo nome em todas as decisões (ex.: \"Adicional de insalubridade\", \"Horas extras\", \"Danos morais\", \"Multa do art. 477\").",
+    `- \`pedido\` é sempre um destes nomes, escrito exatamente assim: ${PEDIDOS_TRABALHISTAS.map((item) => `"${item.rotulo}"`).join(", ")}. Reflexos de uma verba entram no pedido dela (ex.: reflexos do adicional de insalubridade = "Adicional de insalubridade"). Só quando nenhum serve: "Outro: descrição curta".`,
+    "- O mesmo pedido aparece uma vez por decisão: não repita o pedido com outro nome nem divida um pedido em pedaços.",
     "- Intimação, certidão ou despacho que só noticia o acórdão, sem o texto da decisão, não traz resultado: não devolva pedido dela.",
     "- prescricao e prescricao_marco do pedido: quando a decisão pronuncia (ou rejeita) a prescrição de um pedido específico, inclusive do adicional de insalubridade (ex.: parcelas anteriores ao marco quinquenal). Na contestação, prescrição arguida e ainda não decidida é \"alegada\".",
     "",
@@ -278,8 +282,9 @@ export function sugestoesTrabalhistas(lido: LeituraTrabalhista, existentes: Iten
   };
   const pedidos = new Map<string, Acumulado>();
   for (const lido1 of lido.pedidos) {
-    const nome = limitar(lido1.pedido, 300);
-    const chave = nome ? chaveDoPedido(nome) : "";
+    // O nome da lista fechada: variações do mesmo pedido ("Honorários sucumbenciais", "Honorários advocatícios") viram um só.
+    const nome = normalizarPedido(limitar(lido1.pedido, 300));
+    const chave = nome ? chaveDoPedidoDaLista(nome) : "";
     if (!nome || chave.length < 3) continue;
     const atual = pedidos.get(chave) ?? { pedido: nome, valor: null, resultados: {}, detalhe: null, prescricao: null, de: lido1 };
     // A prescrição do pedido: vale a decisão mais alta lida (a contestação só diz "alegada").
@@ -300,7 +305,7 @@ export function sugestoesTrabalhistas(lido: LeituraTrabalhista, existentes: Iten
     }
     pedidos.set(chave, atual);
   }
-  const naFicha = new Map(existentes.pedidos.map((item) => [chaveDoPedido(item.pedido), item]));
+  const naFicha = new Map(existentes.pedidos.map((item) => [chaveDoPedidoDaLista(item.pedido), item]));
   for (const [chave, item] of pedidos) {
     const existente = naFicha.get(chave);
     const resultado = (decisao: "sentenca" | "acordao" | "rr") => item.resultados[decisao]?.resultado ?? null;

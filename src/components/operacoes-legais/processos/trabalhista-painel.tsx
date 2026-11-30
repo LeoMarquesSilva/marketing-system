@@ -17,12 +17,13 @@ import {
   type ResultadoPedido,
   type TipoItemTrabalhista,
 } from "@/lib/processos/trabalhista";
+import { chaveDoPedidoDaLista, normalizarPedido, PEDIDO_OUTRO, PEDIDOS_TRABALHISTAS } from "@/lib/processos/trabalhista-opcoes";
 import type { TrabalhistaDoProcesso } from "@/lib/processos/trabalhista-server";
 import type { ProcessoDetalhe } from "@/lib/processos/types";
 import { cn } from "@/lib/utils";
 import { CampoData } from "../vistagem/campo-data";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
-import { Seletor } from "../vistagem/seletor";
+import { Seletor, SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, Campo, Carregando, Painel, PainelTopo, Secao, Selo, type TomSelo } from "../vistagem/ui";
 import { mensagemDeErro, processosApi } from "./processos-api";
 
@@ -40,7 +41,8 @@ function formularioDoAfastamento(item?: Afastamento): Formulario {
 function formularioDoPedido(item?: PedidoTrabalhista): Formulario {
   return item
     ? {
-        pedido: item.pedido,
+        // Lançamento antigo com nome livre: abre já no item da lista que casa (ou em "Outro").
+        pedido: normalizarPedido(item.pedido) ?? item.pedido,
         valor_pedido: valorNoFormulario(item.valorPedido),
         resultado_sentenca: item.resultadoSentenca ?? "",
         resultado_acordao: item.resultadoAcordao ?? "",
@@ -405,6 +407,7 @@ export function PainelTrabalhista({
             edicao={edicao}
             salvando={salvando}
             erro={erroDialogo}
+            pedidosLancados={(dados?.pedidos ?? []).filter((item) => item.id !== edicao.id).map((item) => item.pedido)}
             onMudar={(chave, valor) => setEdicao((atual) => (atual && !("excluir" in atual) ? { ...atual, formulario: { ...atual.formulario, [chave]: valor } } : atual))}
             onFechar={() => setEdicao(null)}
             onSalvar={() => void salvar()}
@@ -430,6 +433,7 @@ function AcoesDoItem({ onEditar, onExcluir }: { onEditar: () => void; onExcluir:
 
 function FormularioTrabalhista({
   edicao,
+  pedidosLancados = [],
   salvando,
   erro,
   onMudar,
@@ -437,6 +441,8 @@ function FormularioTrabalhista({
   onSalvar,
 }: {
   edicao: { tipo: TipoItemTrabalhista; id: string | null; formulario: Formulario };
+  /** Os outros pedidos do processo: saem da lista (o mesmo pedido não entra duas vezes). */
+  pedidosLancados?: string[];
   salvando: boolean;
   erro: string;
   onMudar: (chave: string, valor: string) => void;
@@ -445,7 +451,26 @@ function FormularioTrabalhista({
 }) {
   const f = edicao.formulario;
   const nome = ROTULO_DO_ITEM_TRABALHISTA[edicao.tipo].toLowerCase();
-  const faltando = edicao.tipo === "afastamento" ? (f.inicio ? [] : ["início"]) : f.pedido?.trim() ? [] : ["pedido"];
+  // O pedido é de escolha: o item da lista ou "Outro: complemento".
+  const ehOutro = /^outro\s*:/i.test(f.pedido ?? "");
+  const escolha = ehOutro ? PEDIDO_OUTRO : f.pedido ?? "";
+  const complemento = ehOutro ? (f.pedido ?? "").replace(/^outro\s*:\s*/i, "") : "";
+  const usados = new Set(pedidosLancados.map((item) => chaveDoPedidoDaLista(item)));
+  const repetido = Boolean(f.pedido?.trim()) && !(ehOutro && !complemento.trim()) && usados.has(chaveDoPedidoDaLista(f.pedido));
+  const opcoesPedido: OpcaoSeletor[] = [
+    ...PEDIDOS_TRABALHISTAS.filter((item) => !usados.has(chaveDoPedidoDaLista(item.rotulo)) || item.rotulo === escolha).map((item) => ({ valor: item.rotulo, rotulo: item.rotulo })),
+    { valor: PEDIDO_OUTRO, rotulo: "Outro (descrever)", descricao: "Só quando nenhum item da lista serve" },
+  ];
+  const faltando =
+    edicao.tipo === "afastamento"
+      ? f.inicio
+        ? []
+        : ["início"]
+      : !escolha
+        ? ["pedido"]
+        : ehOutro && !complemento.trim()
+          ? ["descrição do pedido em Outro"]
+          : [];
   const resultado = (chave: string, titulo: string) => (
     <Campo rotulo={titulo}>
       <Seletor valor={f[chave] ?? ""} onChange={(valor) => onMudar(chave, valor)} opcoes={RESULTADOS_PEDIDO} todos={{ rotulo: "Sem decisão" }} rotulo={titulo} />
@@ -460,13 +485,13 @@ function FormularioTrabalhista({
       titulo={edicao.id ? `Editar ${nome}` : `Incluir ${nome}`}
       descricao="Lançamento à mão: fica no histórico do processo com o seu nome."
       className="sm:max-w-2xl"
-      aviso={faltando.length ? `Falta: ${faltando.join(", ")}.` : undefined}
+      aviso={faltando.length ? `Falta: ${faltando.join(", ")}.` : repetido ? "Este processo já tem esse pedido: edite o que já está lançado." : undefined}
       rodape={
         <>
           <Button variant="outline" onClick={onFechar} disabled={salvando}>
             Cancelar
           </Button>
-          <Button onClick={onSalvar} disabled={salvando || faltando.length > 0}>
+          <Button onClick={onSalvar} disabled={salvando || faltando.length > 0 || repetido}>
             {salvando ? <LoaderCircle className="animate-spin" /> : null} Salvar
           </Button>
         </>
@@ -490,9 +515,21 @@ function FormularioTrabalhista({
         </div>
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Campo rotulo="Pedido *" className="sm:col-span-2">
-            <Input value={f.pedido ?? ""} onChange={(evento) => onMudar("pedido", evento.target.value)} placeholder="Ex.: Adicional de insalubridade" />
+          <Campo rotulo="Pedido *" className="sm:col-span-2" dica="Os pedidos já lançados neste processo não aparecem: cada pedido entra uma vez.">
+            <SeletorBusca
+              valor={escolha}
+              onChange={(valor) => onMudar("pedido", valor === PEDIDO_OUTRO ? `${PEDIDO_OUTRO}: ${complemento}` : valor)}
+              opcoes={opcoesPedido}
+              rotulo="Pedido"
+              placeholder="Escolha o pedido"
+              buscaPlaceholder="Buscar pedido…"
+            />
           </Campo>
+          {ehOutro ? (
+            <Campo rotulo="Qual pedido? *" className="sm:col-span-2">
+              <Input value={complemento} onChange={(evento) => onMudar("pedido", `${PEDIDO_OUTRO}: ${evento.target.value}`)} placeholder="Descreva o pedido" maxLength={160} />
+            </Campo>
+          ) : null}
           <Campo rotulo="Valor pedido (R$)">
             <Input value={f.valor_pedido ?? ""} onChange={(evento) => onMudar("valor_pedido", evento.target.value)} inputMode="decimal" placeholder="0,00" />
           </Campo>

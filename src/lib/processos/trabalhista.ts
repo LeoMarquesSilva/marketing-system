@@ -21,7 +21,15 @@ export function ehTrabalhista(area: unknown): boolean {
 }
 
 export * from "./trabalhista-opcoes";
-import { ESPECIES_AFASTAMENTO, RESULTADOS_PEDIDO, SITUACOES_PRESCRICAO, type EspecieAfastamento, type ResultadoPedido, type SituacaoPrescricao } from "./trabalhista-opcoes";
+import {
+  ESPECIES_AFASTAMENTO,
+  normalizarPedido,
+  RESULTADOS_PEDIDO,
+  SITUACOES_PRESCRICAO,
+  type EspecieAfastamento,
+  type ResultadoPedido,
+  type SituacaoPrescricao,
+} from "./trabalhista-opcoes";
 
 /** Percentual de reflexos padrão sobre o adicional (13º, férias + 1/3, FGTS…), como a equipe usa. */
 export const REFLEXOS_PADRAO = 15;
@@ -82,6 +90,12 @@ function resultadoOpcional(bruto: unknown, rotulo: string): ResultadoPedido | nu
   return umaDas(bruto, RESULTADOS_PEDIDO, rotulo);
 }
 
+function pedidoDaFicha(bruto: unknown): string {
+  const pedido = normalizarPedido(textoObrigatorio(bruto, "o pedido", 300));
+  if (!pedido) throw new ProcessosError("Escolha o pedido na lista (em \"Outro\", descreva o pedido).", 400);
+  return pedido;
+}
+
 /** Converte o corpo da tela (ou de uma sugestão) nas colunas da tabela; erro de validação vira 400. */
 export function colunasDoItemTrabalhista(tipo: TipoItemTrabalhista, dados: Record<string, unknown>): Record<string, unknown> {
   if (tipo === "afastamento") {
@@ -98,7 +112,8 @@ export function colunasDoItemTrabalhista(tipo: TipoItemTrabalhista, dados: Recor
   const valor = lerValor(dados.valor_pedido);
   if (valor !== null && (!Number.isFinite(valor) || valor < 0)) throw new ProcessosError("Valor inválido no valor pedido.", 400);
   return {
-    pedido: textoObrigatorio(dados.pedido, "o pedido", 300),
+    // Sempre o nome da lista fechada (o nome livre da leitura ou de um lançamento antigo vira o item que casa, ou "Outro: …").
+    pedido: pedidoDaFicha(dados.pedido),
     valor_pedido: valor === null ? null : Math.round(valor * 100) / 100,
     resultado_sentenca: resultadoOpcional(dados.resultado_sentenca, "o resultado na sentença"),
     resultado_acordao: resultadoOpcional(dados.resultado_acordao, "o resultado no acórdão"),
