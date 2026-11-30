@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alertasDaAudiencia, cidadeDoOrgao, conflitoDaPessoa, local, opcoesDeTroca, proximosDiasUteis, type Contexto } from "./agenda";
+import { alertasDaAudiencia, cidadeDoOrgao, conflitoDaPessoa, entraNaDistribuicao, geraAvisos, local, opcoesDeTroca, proximosDiasUteis, type Contexto } from "./agenda";
 import type { Audiencia, PessoaPauta } from "./tipos";
 
 function pessoa(id: string, nome: string, extra: Partial<PessoaPauta> = {}): PessoaPauta {
@@ -49,6 +49,7 @@ function aud(p: Partial<Audiencia>): Audiencia {
     djenModalidade: null,
     correspondente: null,
     observacao: null,
+    exCliente: false,
     lidaEm: "2026-11-18T12:00:00.000Z",
     ...p,
   };
@@ -126,5 +127,24 @@ describe("alertas", () => {
     const a = aud({ viosInicio: "2026-11-19T14:20:00.000Z", modalidadeTribunal: "hibrida", linkSala: null });
     const tipos = alertasDaAudiencia(a, { pessoas, todas: [a] }).map((x) => x.tipo);
     expect(tipos).toEqual(["vios_diverge", "a_completar"]);
+  });
+});
+
+describe("Ex-Cliente", () => {
+  it("fica fora da distribuição e dos avisos: sem alerta de titular, sem choque e sem WhatsApp/Outlook", () => {
+    const ex = aud({ exCliente: true, titularId: null, linkSala: null });
+    expect(entraNaDistribuicao(ex)).toBe(false);
+    expect(geraAvisos(ex)).toBe(false);
+    expect(alertasDaAudiencia(ex, { pessoas, todas: [ex] }).map((x) => x.tipo)).not.toContain("sem_titular");
+    const comTitular = aud({ exCliente: true, titularId: "carla", inicio: "2026-11-19T13:00:00.000Z" });
+    const outra = aud({ titularId: "carla", inicio: "2026-11-19T13:00:00.000Z" });
+    expect(conflitoDaPessoa("carla", outra, [outra, comTitular])).toBeNull();
+    const ativa = aud({ titularId: "carla", inicio: "2026-11-19T13:00:00.000Z" });
+    expect(conflitoDaPessoa("carla", outra, [outra, ativa])).toMatchObject({ tipo: "choque" });
+  });
+  it("cliente ativo continua na distribuição e nos avisos", () => {
+    const a = aud({ exCliente: false });
+    expect(entraNaDistribuicao(a)).toBe(true);
+    expect(geraAvisos(a)).toBe(true);
   });
 });

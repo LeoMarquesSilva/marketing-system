@@ -72,7 +72,7 @@ async function gravar(tribunal: string, brutos: RegistroPjeBruto[]): Promise<Res
     for (const l of (data ?? []) as Linha[]) existentes.set(String(l.chave), paraAudiencia(l));
   }
   const pessoas = await carregarPessoas();
-  const pastas = await pastasPorCnj(registros.filter((r) => !existentes.get(r.chave)?.cliente).map((r) => r.cnj));
+  const pastas = await pastasPorCnj(registros.map((r) => r.cnj));
   const redesignacoes = ligarRedesignacoes(registros);
   const substituidas = new Set(redesignacoes.flatMap((r) => r.substitui));
   const agora = new Date().toISOString();
@@ -101,12 +101,13 @@ async function gravar(tribunal: string, brutos: RegistroPjeBruto[]): Promise<Res
       lida_em: agora,
     };
     if (r.link) Object.assign(base, { link_sala: r.link, link_fonte: "pje", link_fonte_data: null });
-    if (pasta) Object.assign(base, { cliente: pasta.cliente, grupo_cliente: pasta.grupoCliente, ci_processo: pasta.ci });
+    if (pasta) Object.assign(base, { cliente: pasta.cliente, grupo_cliente: pasta.grupoCliente, ci_processo: pasta.ci, ex_cliente: pasta.exCliente });
     else if (!antes?.cliente) base.cliente = r.clienteNoTribunal;
 
     if (!antes) {
-      const dupla = pasta ? duplaDaPasta(pessoas, { advogadoResponsavel: pasta.advogadoResponsavel, auxiliarSigla: pasta.auxiliarSigla }) : { titularId: null, backupId: null };
-      if (!dupla.titularId && r.situacao === "designada") resumo.semDupla += 1;
+      // Ex-Cliente não entra na distribuição: fica sem dupla.
+      const dupla = pasta && !pasta.exCliente ? duplaDaPasta(pessoas, { advogadoResponsavel: pasta.advogadoResponsavel, auxiliarSigla: pasta.auxiliarSigla }) : { titularId: null, backupId: null };
+      if (!dupla.titularId && r.situacao === "designada" && !pasta?.exCliente) resumo.semDupla += 1;
       const cancelamentoPuro = r.situacao === "cancelada" && !substituidas.has(r.chave);
       novas.push({
         ...base,
@@ -167,7 +168,10 @@ async function gravar(tribunal: string, brutos: RegistroPjeBruto[]): Promise<Res
     const antigas = [...existentes.values()].filter((a) => red.substitui.includes(a.chave));
     const herdada = antigas.find((a) => a.titularId) ?? null;
     const campos: Linha = { substitui_id: antigaId };
-    if (herdada && !aud.titularId) Object.assign(campos, { titular_id: herdada.titularId, backup_id: herdada.backupId ?? aud.backupId });
+    // Com correspondente, o titular vazio é de propósito (o correspondente é o titular e a pessoa do escritório está
+    // no backup): não herda de novo. Ex-Cliente também não, porque fica sem dupla.
+    if (herdada && !aud.titularId && !aud.correspondente?.trim() && !aud.exCliente)
+      Object.assign(campos, { titular_id: herdada.titularId, backup_id: herdada.backupId ?? aud.backupId });
     const novasMudancas = red.mudancas.filter((m) => !aud.mudancas.includes(m));
     if (novasMudancas.length && !aud.mudancaConferidaEm) campos.mudancas = [...aud.mudancas, ...novasMudancas];
     if (red.linkAnterior && !aud.linkAnterior) campos.link_anterior = red.linkAnterior;

@@ -103,6 +103,8 @@ export interface Audiencia {
   djenModalidade: Modalidade | null;
   correspondente: string | null;
   observacao: string | null;
+  /** A pasta do processo está encerrada como Ex-Cliente no VIOS: fica na pauta com selo, fora da distribuição e dos avisos. */
+  exCliente: boolean;
   lidaEm: string;
 }
 

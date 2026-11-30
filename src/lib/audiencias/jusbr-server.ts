@@ -77,7 +77,7 @@ export async function registrarLeituraJusbr(entrada: unknown): Promise<ResumoJus
           continue;
         }
         const pasta = pastas.get(l.cnj);
-        const dupla = pasta ? duplaDaPasta(pessoas, { advogadoResponsavel: pasta.advogadoResponsavel, auxiliarSigla: pasta.auxiliarSigla }) : { titularId: null, backupId: null };
+        const dupla = pasta && !pasta.exCliente ? duplaDaPasta(pessoas, { advogadoResponsavel: pasta.advogadoResponsavel, auxiliarSigla: pasta.auxiliarSigla }) : { titularId: null, backupId: null };
         const { data, error } = await db()
           .from("aud_audiencias")
           .insert({
@@ -85,6 +85,7 @@ export async function registrarLeituraJusbr(entrada: unknown): Promise<ResumoJus
             cliente: pasta?.cliente ?? null,
             grupo_cliente: pasta?.grupoCliente ?? null,
             ci_processo: pasta?.ci ?? null,
+            ex_cliente: pasta?.exCliente ?? false,
             titular_id: dupla.titularId,
             backup_id: dupla.backupId,
             lida_em: agora,

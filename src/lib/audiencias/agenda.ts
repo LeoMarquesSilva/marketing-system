@@ -68,23 +68,24 @@ export function cidadeDoOrgao(orgao: string | null | undefined): string | null {
 
 /**
  * Sessão de 2º grau e perícia aparecem na pauta e na distribuição, mas ainda não geram convite do Outlook nem aviso
- * no WhatsApp: a coordenação decide depois (24/11/2026).
+ * no WhatsApp: a coordenação decide depois (24/11/2026). Processo Ex-Cliente também não (30/11/2026).
  */
-export function geraAvisos(aud: Pick<Audiencia, "tipo">): boolean {
-  return aud.tipo !== "sessao" && aud.tipo !== "pericia";
+export function geraAvisos(aud: Pick<Audiencia, "tipo" | "exCliente">): boolean {
+  return aud.tipo !== "sessao" && aud.tipo !== "pericia" && !aud.exCliente;
 }
 
 /**
  * Perícia, sessão de julgamento e audiência de julgamento: o advogado não necessariamente vai. Ficam na pauta, mas não
  * entram na distribuição: não prendem a agenda de ninguém (choque, deslocamento) nem pedem decisão (sem titular,
- * cedo, link, modalidade). Pedido da equipe em 26/11/2026.
+ * cedo, link, modalidade). Pedido da equipe em 26/11/2026. Processo Ex-Cliente (pasta encerrada no VIOS, em geral por
+ * substabelecimento) também fica de fora: o escritório não atua mais nele (30/11/2026).
  */
-export function entraNaDistribuicao(aud: Pick<Audiencia, "tipo">): boolean {
-  return aud.tipo !== "sessao" && aud.tipo !== "pericia" && aud.tipo !== "julgamento";
+export function entraNaDistribuicao(aud: Pick<Audiencia, "tipo" | "exCliente">): boolean {
+  return aud.tipo !== "sessao" && aud.tipo !== "pericia" && aud.tipo !== "julgamento" && !aud.exCliente;
 }
 
 /** Prende a agenda da pessoa (entra em choque e deslocamento)? O que não entra na distribuição e compromisso sem horário não. */
-export function ocupaAgenda(aud: Pick<Audiencia, "tipo" | "inicio">): boolean {
+export function ocupaAgenda(aud: Pick<Audiencia, "tipo" | "exCliente" | "inicio">): boolean {
   return entraNaDistribuicao(aud) && local(aud.inicio).hora !== "00:00";
 }
 

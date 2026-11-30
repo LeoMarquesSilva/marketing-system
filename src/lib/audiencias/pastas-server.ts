@@ -2,6 +2,7 @@ import "server-only";
 
 import { getSioeClient, isSioeSyncConfigured } from "@/lib/sioe-sync-server";
 import { nomeCurto, siglaDoNome } from "./duplas";
+import { pastaEncerrada, situacaoExCliente } from "./pastas";
 import { carregarPessoas, db, falhou } from "./server";
 import type { PessoaPauta } from "./tipos";
 
@@ -17,6 +18,10 @@ export interface PastaVios {
   grupoCliente: string | null;
   advogadoResponsavel: string | null;
   auxiliarSigla: string | null;
+  /** Pasta encerrada no VIOS ("Processo encerrado" = Sim). */
+  encerrada: boolean;
+  /** Encerrada como Ex-Cliente (em geral por substabelecimento): o escritório não atua mais no processo. */
+  exCliente: boolean;
 }
 
 function lotes<T>(itens: T[], tamanho: number): T[][] {
@@ -32,7 +37,7 @@ export async function pastasPorCnj(cnjs: string[]): Promise<Map<string, PastaVio
   for (const lote of lotes(unicos, 150)) {
     const { data, error } = await getSioeClient()
       .from("processos_completo")
-      .select("ci, nro_cnj, cliente, grupo_cliente, advogado_responsavel, processo_encerrado")
+      .select("ci, nro_cnj, cliente, grupo_cliente, advogado_responsavel, processo_encerrado, situacao_processo")
       .in("nro_cnj", lote);
     if (error) {
       console.error("[pauta] pastas no SIOE:", error.message);
@@ -41,7 +46,9 @@ export async function pastasPorCnj(cnjs: string[]): Promise<Map<string, PastaVio
     for (const l of (data ?? []) as Record<string, unknown>[]) {
       const cnj = String(l.nro_cnj);
       const atual = pastas.get(cnj);
-      if (atual && l.processo_encerrado) continue; // pasta ativa vence a encerrada
+      // Pasta ativa vence a encerrada. A coluna vem como texto ("Sim"/"Não"), então "Não" não pode contar como encerrada.
+      const encerrada = pastaEncerrada(l.processo_encerrado);
+      if (atual && (encerrada || !atual.encerrada)) continue;
       pastas.set(cnj, {
         cnj,
         ci: l.ci ? String(l.ci) : null,
@@ -49,6 +56,8 @@ export async function pastasPorCnj(cnjs: string[]): Promise<Map<string, PastaVio
         grupoCliente: (l.grupo_cliente as string | null) ?? null,
         advogadoResponsavel: (l.advogado_responsavel as string | null) ?? null,
         auxiliarSigla: null,
+        encerrada,
+        exCliente: encerrada && situacaoExCliente(l.situacao_processo),
       });
     }
   }

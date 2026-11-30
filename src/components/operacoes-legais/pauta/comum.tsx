@@ -213,8 +213,27 @@ export function textoDaOrigem(aud: Pick<Audiencia, "origem" | "chave" | "viosTar
   return `A confirmar no tribunal: veio ${deOnde}, e o robô ainda não a achou no PJe nem no Jus.br (sessão de 2º grau, perícia, outro tribunal ou processo fora da Minha Pauta). Quando o tribunal mostrar, a do tribunal vale e herda a dupla.`;
 }
 
-/** Audiência que não veio da Minha Pauta do PJe: lida no Jus.br, ou só no VIOS ou na Vistagem ("a confirmar"). */
+/** Processo encerrado como Ex-Cliente no VIOS: a audiência fica na pauta, mas fora da distribuição e dos avisos. */
+export function SeloExCliente({ aud }: { aud: Pick<Audiencia, "exCliente"> }) {
+  if (!aud.exCliente) return null;
+  return (
+    <Selo tom="perigo" titulo="A pasta deste processo está encerrada como Ex-Cliente no VIOS (em geral por substabelecimento). A audiência continua na Minha Pauta do PJe, mas fica fora da distribuição, do WhatsApp e do Outlook.">
+      Ex-Cliente
+    </Selo>
+  );
+}
+
+/** Audiência que não veio da Minha Pauta do PJe: lida no Jus.br, ou só no VIOS ou na Vistagem ("a confirmar"). Leva junto o selo Ex-Cliente. */
 export function SeloOrigem({ aud }: { aud: Audiencia }) {
+  return (
+    <>
+      <SeloExCliente aud={aud} />
+      <SeloDaOrigem aud={aud} />
+    </>
+  );
+}
+
+function SeloDaOrigem({ aud }: { aud: Audiencia }) {
   if (aud.origem === "vios")
     return (
       <Selo tom="alerta" titulo={textoDaOrigem(aud) ?? undefined}>
