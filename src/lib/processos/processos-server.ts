@@ -6,9 +6,10 @@ import { chaveNome, usuarioPorSigla } from "@/lib/vistagem/agendamento";
 import { pessoasPorNome } from "@/lib/vistagem/pessoas-server";
 import { carregarCatalogoProcessos } from "@/lib/vistagem/sama";
 import { conferirEscolhas } from "./opcoes-server";
+import { atualizacaoTrabalhistaDoProcesso } from "./atualizacao-trabalhista-server";
 import { tabelaTjspEmCache } from "./indices-server";
 import { ITENS_SANEAMENTO, calcularPreenchimento } from "./preenchimento";
-import { CHAVES_TRABALHISTAS, ITENS_TRABALHISTAS } from "./trabalhista";
+import { CHAVES_TRABALHISTAS, ITENS_TRABALHISTAS, ehTrabalhista } from "./trabalhista";
 import { levantamentosDosAcordos } from "./acordos";
 import { carregarAcordos } from "./acordos-dados";
 import { encargosDoProcesso, memoriaDoValorDaAcao } from "./rec-credito";
@@ -227,16 +228,20 @@ export async function detalharProcesso(id: string): Promise<ProcessoDetalhe> {
   const valores = valoresDaLinha(linha);
   const partes = partesDaLinha(linha);
   const naoAplicaveis = (linha.itens_nao_aplicaveis as string[] | null) ?? [];
-  const [{ fotos, nomesDaEquipe }, indices, lancamentos, acordos] = await Promise.all([
+  const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  // Trabalhista: a regra da Justiça do Trabalho no lugar da do TJSP.
+  const trabalhista = ehTrabalhista(valores.area);
+  const [{ fotos, nomesDaEquipe }, indices, lancamentos, acordos, atualizacaoTrabalhista] = await Promise.all([
     equipeDoProcesso(valores),
-    tabelaTjspEmCache().catch(() => ({ tabela: null, indicesAte: null })),
+    trabalhista ? { tabela: null, indicesAte: null } : tabelaTjspEmCache().catch(() => ({ tabela: null, indicesAte: null })),
     db().from("proc_lancamentos").select("tipo, data, valor, descricao").eq("processo_id", id),
     carregarAcordos(id),
+    trabalhista ? atualizacaoTrabalhistaDoProcesso(id, valores, hoje) : null,
   ]);
   if (lancamentos.error) falhou("carregar as guias e os levantamentos", lancamentos.error);
-  const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   return {
     id,
+    atualizacaoTrabalhista,
     valorAcaoTjsp: memoriaDoValorDaAcao(
       indices.tabela,
       valores.valor_acao,
