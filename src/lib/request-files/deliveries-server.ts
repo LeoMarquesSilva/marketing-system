@@ -4,17 +4,9 @@
  * acesso direto) e os avisos de conclusão ainda não vistos.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { REQUEST_FILES_BUCKET } from "./domain";
-import { REEL_DELIVERIES_BUCKET } from "@/lib/reel-deliveries/domain";
+import { signRequestArt, type DeliveryArtFile } from "./art-server";
 
-const SIGNED_URL_SECONDS = 60 * 60;
-
-export interface DeliveryArtFile {
-  id: string;
-  name: string;
-  contentType: string | null;
-  url: string;
-}
+export type { DeliveryArtFile } from "./art-server";
 
 export interface MyDelivery {
   id: string;
@@ -76,13 +68,8 @@ export async function listMyDeliveries(
   const ids = requests.map((request) => request.id);
   const mediaIds = requests.map((request) => request.ig_media_id).filter((id): id is string => Boolean(id));
 
-  const [{ data: fileData }, { data: checklistData }, { data: noticeData }, { data: postData }] = await Promise.all([
-    db
-      .from("marketing_request_files")
-      .select("id, request_id, storage_path, file_name, content_type")
-      .in("request_id", ids)
-      .order("sort_order")
-      .order("created_at"),
+  const [filesByRequest, { data: checklistData }, { data: noticeData }, { data: postData }] = await Promise.all([
+    signRequestArt(db, requests),
     db.from("marketing_request_checklist_items").select("request_id, label, content").in("request_id", ids).order("sort_order"),
     db
       .from("marketing_request_notices")
@@ -94,35 +81,6 @@ export async function listMyDeliveries(
       ? db.from("instagram_posts").select("ig_media_id, permalink").in("ig_media_id", mediaIds)
       : Promise.resolve({ data: [] as { ig_media_id: string; permalink: string | null }[] }),
   ]);
-
-  const files = (fileData ?? []) as { id: string; request_id: string; storage_path: string; file_name: string; content_type: string | null }[];
-  const { data: signed } = files.length
-    ? await db.storage.from(REQUEST_FILES_BUCKET).createSignedUrls(files.map((file) => file.storage_path), SIGNED_URL_SECONDS)
-    : { data: [] };
-  const signedByPath = new Map((signed ?? []).map((item) => [item.path, item.signedUrl]));
-  const filesByRequest = new Map<string, DeliveryArtFile[]>();
-  for (const file of files) {
-    const url = signedByPath.get(file.storage_path);
-    if (!url) continue;
-    filesByRequest.set(file.request_id, [
-      ...(filesByRequest.get(file.request_id) ?? []),
-      { id: file.id, name: file.file_name, contentType: file.content_type, url },
-    ]);
-  }
-
-  // Capa de Reels: a arte é a imagem da capa (art_image_path), guardada no bucket dos Reels.
-  const coverPaths = requests.map((request) => request.art_image_path).filter((path): path is string => Boolean(path));
-  const { data: signedCovers } = coverPaths.length
-    ? await db.storage.from(REEL_DELIVERIES_BUCKET).createSignedUrls(coverPaths, SIGNED_URL_SECONDS)
-    : { data: [] };
-  const coverByPath = new Map((signedCovers ?? []).map((item) => [item.path, item.signedUrl]));
-  for (const request of requests) {
-    const url = request.art_image_path ? coverByPath.get(request.art_image_path) : undefined;
-    if (!url || filesByRequest.has(request.id)) continue;
-    filesByRequest.set(request.id, [
-      { id: `capa-${request.id}`, name: request.art_image_path?.split("/").pop() ?? "Capa", contentType: "image/*", url },
-    ]);
-  }
 
   const captions = new Map<string, string>();
   for (const item of (checklistData ?? []) as { request_id: string; label: string; content: string | null }[]) {

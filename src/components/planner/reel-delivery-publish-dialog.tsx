@@ -38,10 +38,14 @@ import {
   returnReelToBank,
 } from "@/lib/planner-calendar-client";
 import { PeopleAvatars } from "./calendar-item-parts";
+import { BankPriorityPanel } from "./bank-priority-panel";
+import type { BankDetailContext } from "@/lib/content-bank/types";
 
 interface ReelDeliveryPublishDialogProps {
   reel: PlannerReel | null;
   open: boolean;
+  /** Prioridade no banco (aba Posts): posição na fila, validade, fixar/segurar. */
+  bank?: BankDetailContext | null;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
 }
@@ -52,21 +56,23 @@ function civilDate(value: string | null): string | null {
   return format(date, "dd/MM/yyyy", { locale: ptBR });
 }
 
-export function ReelDeliveryPublishDialog({ reel, open, onOpenChange, onSuccess }: ReelDeliveryPublishDialogProps) {
+export function ReelDeliveryPublishDialog({ reel, open, bank, onOpenChange, onSuccess }: ReelDeliveryPublishDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* Monta o conteúdo a cada abertura para começar sem dados do reel anterior. */}
-      {open && reel && <ReelDialogContent key={reel.id} reel={reel} onOpenChange={onOpenChange} onSuccess={onSuccess} />}
+      {open && reel && <ReelDialogContent key={reel.id} reel={reel} bank={bank ?? null} onOpenChange={onOpenChange} onSuccess={onSuccess} />}
     </Dialog>
   );
 }
 
 function ReelDialogContent({
   reel,
+  bank,
   onOpenChange,
   onSuccess,
 }: {
   reel: PlannerReel;
+  bank: BankDetailContext | null;
   onOpenChange: (open: boolean) => void;
   onSuccess?: () => void;
 }) {
@@ -154,6 +160,8 @@ function ReelDialogContent({
             )}
           </div>
         </div>
+
+        {bank && !isPublished ? <BankPriorityPanel bank={bank} /> : null}
 
         <div className="grid gap-5 sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
           <div className="space-y-4">

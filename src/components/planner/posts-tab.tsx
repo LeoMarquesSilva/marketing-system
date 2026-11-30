@@ -13,6 +13,7 @@ import { CALENDAR_DRAG_TYPE, ScheduleGrid } from "./schedule-grid";
 import { ScheduleDisponivelCard, ScheduleItemOverlay, type DisponivelAgeTier } from "./schedule-disponivel-card";
 import { AreaRotationPanel } from "./area-rotation-panel";
 import { ContentTypeTag, PeopleAvatars, RotationHintTag, type RotationHint } from "./calendar-item-parts";
+import { BankQueue, type BankQueueEntry } from "./bank-queue";
 import {
   Search,
   ExternalLink,
@@ -20,11 +21,12 @@ import {
   ImageIcon,
   CalendarCheck,
   CalendarDays,
-  LayoutGrid,
+  ListOrdered,
   Inbox,
   Download,
   Video,
   X,
+  CheckCircle2,
 } from "lucide-react";
 import { AreaIcon } from "@/lib/area-icons";
 import { cn } from "@/lib/utils";
@@ -46,12 +48,16 @@ import {
   isCalendarItemPosted,
   isReelItem,
   rotationAreaOf,
-  sortBankByRotation,
   withCalendarDay,
   type AreaRotation,
   type CalendarItem,
 } from "@/lib/planner-calendar";
-import { publishCalendarItemOn } from "@/lib/planner-calendar-client";
+import { publishCalendarItemOn, returnReelToBank } from "@/lib/planner-calendar-client";
+import { updateMarketingRequest } from "@/lib/marketing-requests";
+import { cleanBankTitle, rankContentBank, type BankRankInput, type RankedBankItem } from "@/lib/content-bank/priority";
+import { stripSourceSuffix } from "@/lib/content-generator/related";
+import { BANK_PRIORITY_EVENT, fetchBankPriorityData, saveBankPrioritySetting } from "@/lib/content-bank/client";
+import { bankSettingKey, type BankDetailContext, type BankPriorityData, type BankPriorityUpdate } from "@/lib/content-bank/types";
 import { ImportInstagramPostsDialog } from "./import-instagram-posts-dialog";
 import { Button } from "@/components/ui/button";
 
@@ -60,8 +66,13 @@ type ContentFilter = "all" | "posts" | "reels";
 /** Reels que ainda não chegaram ao banco: só contam no rodízio. */
 const REEL_IN_PRODUCTION = new Set(["awaiting_approval", "changes_requested", "approved"]);
 
-/** Idade para cor do card: novo (até 14 dias), médio (15–45 dias, amarelo), antigo (>45 dias). */
-function getDisponivelAgeTier(item: CalendarItem): DisponivelAgeTier {
+/** Cor do card no calendário pela validade: vencendo fica amarelo; vencido ou data que passou, laranja. */
+function getDisponivelAgeTier(rank: RankedBankItem | undefined, item: CalendarItem): DisponivelAgeTier {
+  if (rank) {
+    if (rank.validity === "vencida" || rank.validity === "data_passou") return "old";
+    if (rank.validity === "vencendo") return "medium";
+    return "new";
+  }
   const days = differenceInDays(new Date(), new Date(calendarItemBankSince(item)));
   if (days <= 14) return "new";
   if (days <= 45) return "medium";
@@ -74,6 +85,17 @@ function bankHint(item: CalendarItem, rotation: AreaRotation, rotationAreas: rea
   if (area === rotation.recommendedArea) return "recommended";
   if (area === rotation.lastPostedArea) return "last-area";
   return null;
+}
+
+/** Primeira imagem da arte (post) ou a capa (reel), para a miniatura na fila. */
+function coverOf(item: CalendarItem, data: BankPriorityData | null): string | null {
+  if (item.kind === "reel") return item.reel.coverThumbUrl;
+  const files = data?.requests[item.id]?.files ?? [];
+  return files.find((file) => file.contentType?.startsWith("image/"))?.url ?? null;
+}
+
+function bankKind(item: CalendarItem): "request" | "reel" {
+  return item.kind === "reel" ? "reel" : "request";
 }
 
 function formatDay(value: string | null | undefined): string {
@@ -214,36 +236,31 @@ function PostCard({ item, isPostado, hint, onClick }: PostCardProps) {
   );
 }
 
-interface PostsColumnProps {
-  title: string;
-  items: CalendarItem[];
-  isPostado: boolean;
-  hintFor?: (item: CalendarItem) => RotationHint | null;
-  onItemClick?: (item: CalendarItem) => void;
-}
+const POSTED_PREVIEW = 8;
 
-function PostsColumn({ title, items, isPostado, hintFor, onItemClick }: PostsColumnProps) {
+/** Já postados: os mais recentes primeiro, em grade; o resto sob "Mostrar todos". */
+function PostedSection({ items, onItemClick }: { items: CalendarItem[]; onItemClick?: (item: CalendarItem) => void }) {
+  const [showAll, setShowAll] = useState(false);
+  if (items.length === 0) return null;
+  const visible = showAll ? items : items.slice(0, POSTED_PREVIEW);
   return (
-    <div className="flex shrink-0 w-72 flex-col rounded-lg border bg-muted/30">
-      <div className="flex items-center gap-2 p-3 border-b">
-        <Share2 className="h-4 w-4 text-muted-foreground" aria-hidden />
-        <h3 className="font-semibold text-sm">{title}</h3>
-        <span className="ml-auto text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
-          {items.length}
-        </span>
+    <section aria-labelledby="posted-title" className="space-y-3">
+      <div className="flex items-center gap-2">
+        <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />
+        <h3 id="posted-title" className="text-sm font-semibold text-slate-900 dark:text-white">Já postados</h3>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{items.length}</span>
       </div>
-      <div className="flex flex-col gap-2 p-3 min-h-[120px] overflow-y-auto">
-        {items.map((item) => (
-          <PostCard
-            key={item.id}
-            item={item}
-            isPostado={isPostado}
-            hint={hintFor?.(item)}
-            onClick={() => onItemClick?.(item)}
-          />
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {visible.map((item) => (
+          <PostCard key={item.id} item={item} isPostado onClick={() => onItemClick?.(item)} />
         ))}
       </div>
-    </div>
+      {items.length > POSTED_PREVIEW ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => setShowAll((value) => !value)}>
+          {showAll ? "Mostrar menos" : `Mostrar todos (${items.length})`}
+        </Button>
+      ) : null}
+    </section>
   );
 }
 
@@ -253,12 +270,19 @@ interface PendingMove {
   toDay: string;
 }
 
+/** Aviso depois de agendar pela fila, com "Desfazer". */
+interface ScheduleNotice {
+  text: string;
+  undo: CalendarItem;
+}
+
 interface PostsTabProps {
   requests: MarketingRequest[];
   reels: PlannerReel[];
   /** Áreas do cronograma editorial, que entram no rodízio. */
   rotationAreas: string[];
-  onItemClick?: (item: CalendarItem) => void;
+  /** Item do banco abre com a prioridade (posição, motivos, validade, fixar/segurar). */
+  onItemClick?: (item: CalendarItem, bank?: BankDetailContext) => void;
   onRefresh?: () => void;
 }
 
@@ -266,7 +290,13 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
   const [search, setSearch] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
-  const [viewMode, setViewMode] = useState<"colunas" | "calendario">("colunas");
+  const [viewMode, setViewMode] = useState<"fila" | "calendario">("fila");
+  const [bankData, setBankData] = useState<BankPriorityData | null>(null);
+  const [bankLoading, setBankLoading] = useState(true);
+  const [bankError, setBankError] = useState<string | null>(null);
+  const [bankReload, setBankReload] = useState(0);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<ScheduleNotice | null>(null);
   const [scheduleRangeStart, setScheduleRangeStart] = useState<Date>(() => {
     const start = startOfWeek(new Date(), { weekStartsOn: 1 });
     return startOfDay(start);
@@ -348,13 +378,6 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
     [rotation, rotationAreas]
   );
 
-  const disponivel = useMemo(() => {
-    const byRecency = filtered
-      .filter(isCalendarItemInBank)
-      .sort((a, b) => new Date(calendarItemBankSince(b)).getTime() - new Date(calendarItemBankSince(a)).getTime());
-    return sortBankByRotation(byRecency, rotation, rotationAreas);
-  }, [filtered, rotation, rotationAreas]);
-
   const postado = useMemo(
     () =>
       filtered
@@ -362,6 +385,172 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
         .sort((a, b) => new Date(calendarItemPostedAt(b)!).getTime() - new Date(calendarItemPostedAt(a)!).getTime()),
     [filtered]
   );
+
+  // Dados da fila (arte, notícia, marcações, alcance): recarrega quando o banco muda ou alguém salva uma marcação.
+  const bankItems = useMemo(() => contentItems.filter(isCalendarItemInBank), [contentItems]);
+  const bankIdsKey = useMemo(() => bankItems.map((item) => item.id).sort().join(","), [bankItems]);
+  useEffect(() => {
+    let active = true;
+    fetchBankPriorityData()
+      .then((data) => {
+        if (!active) return;
+        setBankData(data);
+        setBankError(null);
+      })
+      .catch((error: Error) => {
+        if (active) setBankError(error.message);
+      })
+      .finally(() => {
+        if (active) setBankLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [bankIdsKey, bankReload]);
+  useEffect(() => {
+    const reload = () => setBankReload((value) => value + 1);
+    window.addEventListener(BANK_PRIORITY_EVENT, reload);
+    return () => window.removeEventListener(BANK_PRIORITY_EVENT, reload);
+  }, []);
+
+  const today = format(new Date(), "yyyy-MM-dd");
+  const ranking = useMemo(() => {
+    const inputs: BankRankInput[] = bankItems.map((item) => {
+      const kind = bankKind(item);
+      return {
+        id: item.id,
+        isReel: isReelItem(item),
+        area: rotationAreaOf(calendarItemArea(item), rotation.entries.map((entry) => entry.area)),
+        bankSince: calendarItemBankSince(item),
+        title: calendarItemTitle(item),
+        setting: bankData?.settings[bankSettingKey(kind, item.id)] ?? null,
+        news: kind === "request" ? (bankData?.requests[item.id]?.news ?? null) : null,
+      };
+    });
+    return rankContentBank(inputs, {
+      today,
+      areaOrder: rotation.entries.map((entry) => entry.area),
+      lastPostedArea: rotation.lastPostedArea,
+      recentPosts: allPosted
+        .map((item) => ({ title: calendarItemTitle(item), day: calendarItemDayKey(item) ?? "" }))
+        .filter((post) => post.day),
+      performance: bankData?.performance ?? null,
+    });
+  }, [bankItems, bankData, rotation, allPosted, today]);
+  const rankById = useMemo(() => new Map(ranking.map((rank) => [rank.id, rank])), [ranking]);
+
+  // A fila respeita a busca e o tipo; a posição continua a do banco inteiro.
+  const filteredIds = useMemo(() => new Set(filtered.map((item) => item.id)), [filtered]);
+  const queueEntries = useMemo<BankQueueEntry[]>(() => {
+    const byId = new Map(bankItems.map((item) => [item.id, item]));
+    return ranking
+      .filter((rank) => filteredIds.has(rank.id) && byId.has(rank.id))
+      .map((rank) => {
+        const item = byId.get(rank.id)!;
+        const newsTitle = item.kind === "request" ? bankData?.requests[item.id]?.news?.newsTitle : null;
+        return {
+          item,
+          rank,
+          coverUrl: coverOf(item, bankData),
+          title: newsTitle ? stripSourceSuffix(newsTitle) : cleanBankTitle(calendarItemTitle(item)),
+        };
+      });
+  }, [ranking, bankItems, filteredIds, bankData]);
+
+  // No calendário, a faixa do banco segue a ordem da fila.
+  const disponivel = useMemo(() => queueEntries.map((entry) => entry.item), [queueEntries]);
+
+  const detailFor = useCallback(
+    (item: CalendarItem): BankDetailContext | undefined => {
+      if (!isCalendarItemInBank(item)) return undefined;
+      const kind = bankKind(item);
+      const meta = kind === "request" ? bankData?.requests[item.id] : undefined;
+      return {
+        kind,
+        id: item.id,
+        rank: rankById.get(item.id) ?? null,
+        setting: bankData?.settings[bankSettingKey(kind, item.id)] ?? null,
+        news: meta?.news ?? null,
+        roteiroId: meta?.roteiroId ?? null,
+        caption: meta?.caption ?? null,
+        files: meta?.files ?? [],
+      };
+    },
+    [bankData, rankById]
+  );
+  const openItem = useCallback((item: CalendarItem) => onItemClick?.(item, detailFor(item)), [onItemClick, detailFor]);
+
+  /** Coloca no calendário no dia (arrastar ou "Agendar"); mostra no lugar enquanto o servidor confirma. */
+  const scheduleOn = useCallback(
+    async (item: CalendarItem, dayKey: string): Promise<boolean> => {
+      if (calendarItemDayKey(item) === dayKey) return true;
+      const original = serverItems.find((candidate) => candidate.id === item.id) ?? item;
+      setActionError(null);
+      setPendingMoves((prev) => ({ ...prev, [item.id]: { fromDay: calendarItemDayKey(original), toDay: dayKey } }));
+      const error = await publishCalendarItemOn(item, dayKey);
+      if (error) {
+        setPendingMoves((prev) => {
+          const next = { ...prev };
+          delete next[item.id];
+          return next;
+        });
+        setActionError(error);
+        return false;
+      }
+      onRefresh?.();
+      return true;
+    },
+    [onRefresh, serverItems]
+  );
+
+  const scheduleFromQueue = useCallback(
+    async (entry: BankQueueEntry, dayKey: string) => {
+      setBusyId(entry.item.id);
+      const ok = await scheduleOn(entry.item, dayKey);
+      setBusyId(null);
+      if (ok) {
+        setNotice({
+          text: `Agendado para ${format(new Date(`${dayKey}T12:00:00`), "EEEE, dd/MM", { locale: ptBR })}: ${entry.title}`,
+          undo: entry.item,
+        });
+      }
+    },
+    [scheduleOn]
+  );
+
+  const undoSchedule = useCallback(
+    async (item: CalendarItem) => {
+      setNotice(null);
+      setBusyId(item.id);
+      const error =
+        item.kind === "reel"
+          ? await returnReelToBank(item.id)
+          : (await updateMarketingRequest(item.id, { completion_type: "design_concluido", posted_at: null })).error
+            ? "Não foi possível devolver o post ao banco."
+            : null;
+      setBusyId(null);
+      if (error) setActionError(error);
+      setPendingMoves((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      onRefresh?.();
+    },
+    [onRefresh]
+  );
+
+  const quickUpdate = useCallback(async (entry: BankQueueEntry, update: Omit<BankPriorityUpdate, "kind" | "id">) => {
+    setBusyId(entry.item.id);
+    setActionError(null);
+    try {
+      await saveBankPrioritySetting({ kind: bankKind(entry.item), id: entry.item.id, ...update });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Não foi possível salvar.");
+    } finally {
+      setBusyId(null);
+    }
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
@@ -378,25 +567,9 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
       const dayKey = event.over?.data?.current?.dayKey as string | undefined;
       const data = event.active.data?.current as { type?: string; item?: CalendarItem } | undefined;
       if (data?.type !== CALENDAR_DRAG_TYPE || !data.item || !dayKey) return;
-      const item = data.item;
-      if (calendarItemDayKey(item) === dayKey) return;
-
-      const original = serverItems.find((candidate) => candidate.id === item.id) ?? item;
-      setActionError(null);
-      setPendingMoves((prev) => ({ ...prev, [item.id]: { fromDay: calendarItemDayKey(original), toDay: dayKey } }));
-      const error = await publishCalendarItemOn(item, dayKey);
-      if (error) {
-        setPendingMoves((prev) => {
-          const next = { ...prev };
-          delete next[item.id];
-          return next;
-        });
-        setActionError(error);
-        return;
-      }
-      onRefresh?.();
+      await scheduleOn(data.item, dayKey);
     },
-    [onRefresh, serverItems]
+    [scheduleOn]
   );
 
   return (
@@ -414,18 +587,23 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
             className="pl-8 h-9 rounded-xl border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] text-sm"
           />
         </div>
-        <DatePickerField
-          value={dateFrom}
-          onChange={setDateFrom}
-          placeholder="De"
-          className="w-[130px] h-9 rounded-xl border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] text-sm"
-        />
-        <DatePickerField
-          value={dateTo}
-          onChange={setDateTo}
-          placeholder="Até"
-          className="w-[130px] h-9 rounded-xl border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] text-sm"
-        />
+        {/* O campo de data ocupa a largura do pai: a caixa fixa a largura para ficar na mesma linha. */}
+        <div className="w-[140px] shrink-0">
+          <DatePickerField
+            value={dateFrom}
+            onChange={setDateFrom}
+            placeholder="De"
+            className="h-9 rounded-xl border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] text-sm"
+          />
+        </div>
+        <div className="w-[140px] shrink-0">
+          <DatePickerField
+            value={dateTo}
+            onChange={setDateTo}
+            placeholder="Até"
+            className="h-9 rounded-xl border-black/10 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.03] text-sm"
+          />
+        </div>
         <div className="flex gap-1 border rounded-lg p-0.5 bg-muted/30 border-border">
           {(
             [
@@ -453,17 +631,17 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
         <div className="flex gap-1 border rounded-lg p-0.5 bg-muted/30 border-border">
           <button
             type="button"
-            onClick={() => setViewMode("colunas")}
+            onClick={() => setViewMode("fila")}
             className={cn(
               "flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md transition-colors",
-              viewMode === "colunas"
+              viewMode === "fila"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
             )}
-            aria-pressed={viewMode === "colunas"}
+            aria-pressed={viewMode === "fila"}
           >
-            <LayoutGrid className="h-4 w-4" aria-hidden />
-            Colunas
+            <ListOrdered className="h-4 w-4" aria-hidden />
+            Fila
           </button>
           <button
             type="button"
@@ -505,7 +683,18 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
         </div>
       )}
 
-      <AreaRotationPanel rotation={rotation} />
+      {notice && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-200">
+          <CalendarCheck className="h-4 w-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{notice.text}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => void undoSchedule(notice.undo)}>
+            Desfazer
+          </Button>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Fechar aviso" className="rounded p-0.5 hover:bg-emerald-100 dark:hover:bg-emerald-900/40">
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      )}
 
       {filtered.length === 0 && (
         <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -518,21 +707,20 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
         </div>
       )}
 
-      {filtered.length > 0 && viewMode === "colunas" && (
-        <div className="flex flex-wrap gap-4">
-          <PostsColumn
-            title="Disponível no banco"
-            items={disponivel}
-            isPostado={false}
-            hintFor={hintFor}
-            onItemClick={onItemClick}
+      {filtered.length > 0 && viewMode === "fila" && (
+        <div className="space-y-6">
+          <BankQueue
+            entries={queueEntries}
+            loading={bankLoading}
+            error={bankError}
+            busyId={busyId}
+            today={today}
+            onOpen={(entry) => openItem(entry.item)}
+            onSchedule={(entry, day) => void scheduleFromQueue(entry, day)}
+            onQuickUpdate={(entry, update) => void quickUpdate(entry, update)}
           />
-          <PostsColumn
-            title="Postado"
-            items={postado}
-            isPostado={true}
-            onItemClick={onItemClick}
-          />
+          <AreaRotationPanel rotation={rotation} />
+          <PostedSection items={postado} onItemClick={openItem} />
         </div>
       )}
 
@@ -559,11 +747,11 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
                 rangeStart={scheduleRangeStart}
                 rangeEnd={scheduleRangeEnd}
                 repeatedIds={repeatedIds}
-                onItemClick={onItemClick}
+                onItemClick={openItem}
               />
             </div>
 
-            {/* Disponível no banco — faixa horizontal abaixo da agenda, na ordem do rodízio */}
+            {/* Disponível no banco — faixa horizontal abaixo da agenda, na ordem da fila */}
             <aside className="w-full rounded-xl border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-center gap-2 pb-3 border-b border-border">
                 <Inbox className="h-4 w-4 text-muted-foreground" aria-hidden />
@@ -572,7 +760,7 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
                   {disponivel.length}
                 </span>
                 <p className="text-xs text-muted-foreground ml-2">
-                  Na ordem do rodízio. Arraste para o dia da postagem no calendário acima.
+                  Na ordem da fila (Próximos a postar). Arraste para o dia da postagem no calendário acima.
                 </p>
               </div>
               <div className="flex gap-3 mt-3 overflow-x-auto pb-2 min-h-[100px]">
@@ -585,9 +773,10 @@ export function PostsTab({ requests, reels, rotationAreas, onItemClick, onRefres
                     <div key={item.id} className="flex shrink-0 w-[300px]">
                       <ScheduleDisponivelCard
                         item={item}
-                        ageTier={getDisponivelAgeTier(item)}
+                        ageTier={getDisponivelAgeTier(rankById.get(item.id), item)}
                         hint={hintFor(item)}
-                        onClick={() => onItemClick?.(item)}
+                        position={rankById.get(item.id)?.position ?? null}
+                        onClick={() => openItem(item)}
                       />
                     </div>
                   ))

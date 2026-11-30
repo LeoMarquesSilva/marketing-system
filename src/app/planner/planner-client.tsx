@@ -18,6 +18,7 @@ import { PostsTab } from "@/components/planner/posts-tab";
 import { PostAvailableDetailDialog } from "@/components/planner/post-available-detail-dialog";
 import { ReelDeliveryPublishDialog } from "@/components/planner/reel-delivery-publish-dialog";
 import type { CalendarItem } from "@/lib/planner-calendar";
+import type { BankDetailContext } from "@/lib/content-bank/types";
 import type { PlannerReel } from "@/lib/reel-deliveries/types";
 import { useAuth } from "@/contexts/auth-context";
 import {
@@ -82,6 +83,8 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
   const [postAvailableRequestId, setPostAvailableRequestId] = useState<string | null>(null);
   const [postAvailableOpen, setPostAvailableOpen] = useState(false);
   const [selectedReelId, setSelectedReelId] = useState<string | null>(null);
+  /** Prioridade do item do banco aberto na aba Posts (posição, motivos, validade). */
+  const [bankDetail, setBankDetail] = useState<BankDetailContext | null>(null);
   const [newRequestOpen, setNewRequestOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [timeTotals, setTimeTotals] = useState<Record<string, string>>({});
@@ -235,7 +238,8 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
     setDetailOpen(true);
   };
 
-  const handlePostsItemClick = (item: CalendarItem) => {
+  const handlePostsItemClick = (item: CalendarItem, bank?: BankDetailContext) => {
+    setBankDetail(bank ?? null);
     if (item.kind === "reel") {
       setSelectedReelId(item.id);
       return;
@@ -362,6 +366,7 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
       <PostAvailableDetailDialog
         request={postAvailableRequestId != null ? requests.find((r) => r.id === postAvailableRequestId) ?? null : null}
         open={postAvailableOpen}
+        bank={bankDetail?.kind === "request" && bankDetail.id === postAvailableRequestId ? bankDetail : null}
         onOpenChange={(open) => {
           setPostAvailableOpen(open);
           if (!open) setPostAvailableRequestId(null);
@@ -372,6 +377,7 @@ export function PlannerClient({ initialRequests, reels, rotationAreas, designers
       <ReelDeliveryPublishDialog
         reel={selectedReelId != null ? reels.find((r) => r.id === selectedReelId) ?? null : null}
         open={selectedReelId != null}
+        bank={bankDetail?.kind === "reel" && bankDetail.id === selectedReelId ? bankDetail : null}
         onOpenChange={(open) => {
           if (!open) setSelectedReelId(null);
         }}

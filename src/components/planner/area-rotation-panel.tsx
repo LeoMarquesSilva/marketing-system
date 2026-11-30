@@ -59,14 +59,15 @@ export function AreaRotationPanel({ rotation }: { rotation: AreaRotation }) {
           Rodízio de áreas
         </h3>
         <p className="text-xs text-muted-foreground">
-          Quem está há mais tempo sem post vem primeiro. Posts institucionais não contam.
+          Quem está há mais tempo sem post vem primeiro. Posts institucionais não contam. A fila acima também pesa a validade
+          da notícia e a data marcada.
         </p>
       </div>
 
       <div className="mt-3 grid gap-4 lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
         <div className="flex flex-col justify-between gap-4 rounded-lg bg-[#04202f] p-4 text-white">
           <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-white/60">Próximo post</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-white/60">Vez no rodízio</p>
             {recommended ? (
               <>
                 <div className="mt-2 flex items-center gap-3">

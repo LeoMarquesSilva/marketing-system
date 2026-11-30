@@ -48,7 +48,7 @@ function itemDates(item: CalendarItem): { icon: typeof Calendar; label: string }
   ];
 }
 
-function CardBody({ item, hint }: { item: CalendarItem; hint?: RotationHint | null }) {
+function CardBody({ item, hint, position }: { item: CalendarItem; hint?: RotationHint | null; position?: number | null }) {
   const title = calendarItemTitle(item);
   const area = calendarItemArea(item);
   const people = calendarItemPeople(item);
@@ -74,6 +74,11 @@ function CardBody({ item, hint }: { item: CalendarItem; hint?: RotationHint | nu
       )}
       <div className="min-w-0 flex-1 overflow-hidden">
         <div className="mb-1 flex flex-wrap items-center gap-1">
+          {position ? (
+            <span className="rounded-full bg-[#04202f] px-1.5 py-0.5 text-xs font-semibold leading-none text-white" title="Posição na fila de postagem">
+              {position}º
+            </span>
+          ) : null}
           <ContentTypeTag reel={isReelItem(item)} />
           {hint && <RotationHintTag hint={hint} />}
         </div>
@@ -104,10 +109,12 @@ export interface ScheduleDisponivelCardProps {
   item: CalendarItem;
   ageTier?: DisponivelAgeTier;
   hint?: RotationHint | null;
+  /** Posição na fila "Próximos a postar". */
+  position?: number | null;
   onClick?: () => void;
 }
 
-export function ScheduleDisponivelCard({ item, ageTier = "new", hint, onClick }: ScheduleDisponivelCardProps) {
+export function ScheduleDisponivelCard({ item, ageTier = "new", hint, position, onClick }: ScheduleDisponivelCardProps) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: `bank-${item.id}`,
     data: { type: CALENDAR_DRAG_TYPE, item },
@@ -136,7 +143,7 @@ export function ScheduleDisponivelCard({ item, ageTier = "new", hint, onClick }:
         onClick={onClick}
         className="flex min-w-0 flex-1 items-start gap-3 overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
       >
-        <CardBody item={item} hint={hint} />
+        <CardBody item={item} hint={hint} position={position} />
       </button>
     </div>
   );
