@@ -110,12 +110,18 @@ function NovoPedido() {
   const cnj = lerCnj(campos.processo);
   const pronto = Boolean(cnj && campos.escritorio);
   // O editor recarrega quando muda o que define a lista de tarefas e o calendário: área, processo e data de referência.
-  const chaveDoEditor = pronto ? `${campos.escritorio}|${cnj?.digitos}|${campos.dataReferencia}|${pedidoId ?? ""}` : "";
+  // A própria consulta é a chave (a área "Cível | Insolvência" tem barra: não dá para juntar os campos com "|").
+  const chaveDoEditor = pronto
+    ? new URLSearchParams({
+        escritorio: campos.escritorio,
+        processo: cnj?.digitos ?? "",
+        ...(campos.dataReferencia ? { data: campos.dataReferencia } : {}),
+        ...(pedidoId ? { pedido: pedidoId } : {}),
+      }).toString()
+    : "";
 
   const carregar = useCallback(async (): Promise<VistagemDetalhe> => {
-    const [escritorio, digitos, data, pedido] = chaveDoEditor.split("|");
-    const consulta = new URLSearchParams({ escritorio: escritorio ?? "", processo: digitos ?? "", ...(data ? { data } : {}), ...(pedido ? { pedido } : {}) });
-    const resposta = await pastasApi.get<{ detalhe: VistagemDetalhe; pasta: PastaExistente }>(`/editor?${consulta}`);
+    const resposta = await pastasApi.get<{ detalhe: VistagemDetalhe; pasta: PastaExistente }>(`/editor?${chaveDoEditor}`);
     setPasta(resposta.pasta);
     return resposta.detalhe;
   }, [chaveDoEditor]);
