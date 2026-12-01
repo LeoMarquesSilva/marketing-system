@@ -20,6 +20,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ciDoLink } from "@/lib/pastas/regras";
+import { linkPastaVios } from "@/lib/vistagem/vios-links";
 import type { AcaoSolicitacao, DadosDaSolicitacao, EventoDaSolicitacao, ListasDoFormulario, Solicitacao } from "@/lib/pastas/tipos";
 import { CapaParaAberturaDePasta } from "../vistagem/capa-abertura-ui";
 import { Seletor } from "../vistagem/seletor";
@@ -227,6 +228,11 @@ export function DetalhePedido({
                       <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
                       <Linha rotulo="Ação">{s.tipoAcao ?? "—"}</Linha>
                       <Linha rotulo="Área">{s.escritorio ?? "—"}</Linha>
+                      {s.pastaCi ? (
+                        <Linha rotulo="Pasta no VIOS">
+                          <LinkVios link={linkPastaVios(s.pastaCi)} />
+                        </Linha>
+                      ) : null}
                       <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
                       {s.dataReferencia ? <Linha rotulo="Intimação">{dataCurta(s.dataReferencia)}</Linha> : null}
                     </dl>
