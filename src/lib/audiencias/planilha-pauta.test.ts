@@ -13,7 +13,7 @@ const aud = (p: Partial<Audiencia>): Audiencia => ({
   orgao: "CON1 - Campinas", sala: null, juizoDigital: null, situacao: "designada", linkSala: "https://sala.exemplo/1", linkFonte: "pje", linkFonteData: null,
   linkAnterior: null, cliente: "Empresa Exemplo Ltda", grupoCliente: "Grupo Empresa Exemplo", ciProcesso: null, reclamanteIniciais: "M. S. A.", parteContraria: "Maria Souza Alves",
   titularId: "a", backupId: "b", substituiId: null, mudancas: [], mudancaConferidaEm: null, viosInicio: null, viosSituacao: null, viosTarefaCi: null, viosConferidoEm: null,
-  djenConferidoEm: null, djenData: null, djenInicio: null, djenModalidade: null, correspondente: null, observacao: "nota interna", exCliente: false, naoComparecer: false,
+  djenConferidoEm: null, djenData: null, djenInicio: null, djenModalidade: null, correspondente: null, observacao: "nota interna", exCliente: false, naoComparecer: false, periciaTipo: null,
   lidaEm: "2026-11-30T12:00:00.000Z", ...p,
 });
 

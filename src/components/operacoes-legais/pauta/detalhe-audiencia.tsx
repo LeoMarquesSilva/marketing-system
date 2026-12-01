@@ -17,6 +17,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  HardHat,
   History,
   Landmark,
   Link2,
@@ -28,6 +29,7 @@ import {
   PencilLine,
   Repeat,
   Scale,
+  Stethoscope,
   TriangleAlert,
   Undo2,
   UserRound,
@@ -477,7 +479,7 @@ export function DetalheAudiencia({
   /** Quem abre o modal cuida do "Conferido no VIOS" (o Check, para poder desfazer). Sem isto, o modal confere sozinho. */
   aoConferir?: (aud: Audiencia) => Promise<void> | void;
 }) {
-  const [campos, setCampos] = useState({ modalidadeEquipe: "", correspondente: "", observacao: "", linkSala: "" });
+  const [campos, setCampos] = useState({ modalidadeEquipe: "", correspondente: "", observacao: "", linkSala: "", periciaTipo: "" });
   const [historico, setHistorico] = useState<ItemDoHistorico[] | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -487,7 +489,13 @@ export function DetalheAudiencia({
   const iniciais = useMemo(
     () =>
       aud
-        ? { modalidadeEquipe: aud.modalidadeEquipe ?? "", correspondente: aud.correspondente ?? "", observacao: aud.observacao ?? "", linkSala: aud.linkFonte === "manual" ? aud.linkSala ?? "" : "" }
+        ? {
+            modalidadeEquipe: aud.modalidadeEquipe ?? "",
+            correspondente: aud.correspondente ?? "",
+            observacao: aud.observacao ?? "",
+            linkSala: aud.linkFonte === "manual" ? aud.linkSala ?? "" : "",
+            periciaTipo: aud.periciaTipo ?? "",
+          }
         : null,
     [aud]
   );
@@ -508,7 +516,7 @@ export function DetalheAudiencia({
   // e descarta a resposta que chega atrasada de outra audiência.
   const idDoHistorico = useRef<string | null>(null);
   const chaveDoHistorico = aud
-    ? [aud.id, aud.mudancaConferidaEm, aud.titularId, aud.backupId, aud.naoComparecer, aud.correspondente, aud.observacao, aud.modalidadeEquipe, aud.linkSala].join("|")
+    ? [aud.id, aud.mudancaConferidaEm, aud.titularId, aud.backupId, aud.naoComparecer, aud.correspondente, aud.observacao, aud.modalidadeEquipe, aud.linkSala, aud.periciaTipo].join("|")
     : "";
   useEffect(() => {
     if (!aud) return;
@@ -604,6 +612,7 @@ export function DetalheAudiencia({
       if (campos.observacao !== iniciais!.observacao) corpo.observacao = campos.observacao || null;
       if (aud.modalidadeTribunal === "hibrida" && campos.modalidadeEquipe !== iniciais!.modalidadeEquipe) corpo.modalidadeEquipe = campos.modalidadeEquipe || null;
       if ((!aud.linkSala || aud.linkFonte === "manual") && campos.linkSala !== iniciais!.linkSala) corpo.linkSala = campos.linkSala || null;
+      if (aud.tipo === "pericia" && campos.periciaTipo !== iniciais!.periciaTipo) corpo.periciaTipo = campos.periciaTipo || null;
       if (!Object.keys(corpo).length) {
         setEditando(false);
         return;
@@ -757,6 +766,26 @@ export function DetalheAudiencia({
               <Linha icone={FileText} rotulo="No tribunal">
                 {aud.tipoDescricao ?? ROTULO_TIPO[aud.tipo]}
               </Linha>
+              {aud.tipo === "pericia" ? (
+                // 01/12/2026: médica ou técnica, para a cor na pauta; vem do texto da tarefa no VIOS ou daqui.
+                <Linha icone={aud.periciaTipo === "tecnica" ? HardHat : Stethoscope} rotulo="Perícia">
+                  {editando ? (
+                    <Escolha
+                      rotulo="Tipo da perícia"
+                      valor={campos.periciaTipo as "medica" | "tecnica" | ""}
+                      aoMudar={(v) => setCampos({ ...campos, periciaTipo: v })}
+                      opcoes={[
+                        { valor: "medica", rotulo: "Médica", icone: Stethoscope },
+                        { valor: "tecnica", rotulo: "Técnica", icone: HardHat },
+                      ]}
+                    />
+                  ) : aud.periciaTipo ? (
+                    aud.periciaTipo === "medica" ? "Médica" : "Técnica"
+                  ) : (
+                    <span className="font-medium text-amber-800">Médica ou técnica? (Editar)</span>
+                  )}
+                </Linha>
+              ) : null}
               <Linha icone={ModalidadeIcone} rotulo="Modalidade">
                 {aud.modalidadeTribunal ? ROTULO_MODALIDADE[aud.modalidadeTribunal] : <span className="font-medium text-amber-800">A completar</span>}
                 {aud.modalidadeTribunal === "hibrida" && !editando ? (

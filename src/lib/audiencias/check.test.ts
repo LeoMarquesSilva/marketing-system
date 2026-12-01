@@ -48,7 +48,7 @@ function aud(p: Partial<Audiencia>): Audiencia {
     correspondente: null,
     observacao: null,
     exCliente: false,
-    naoComparecer: false,
+    naoComparecer: false, periciaTipo: null,
     lidaEm: "2026-11-30T12:00:00.000Z",
     ...p,
   };

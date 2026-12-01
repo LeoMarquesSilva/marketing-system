@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { hasPautaAccess } from "@/lib/access-control";
 import { authFetch } from "@/lib/auth-fetch";
 import { cidadeDoOrgao, local, opcoesDeTroca, type Contexto } from "@/lib/audiencias/agenda";
-import { ROTULO_MODALIDADE, ROTULO_TIPO, type Audiencia, type Papel, type PessoaPauta, type RespostaConvite } from "@/lib/audiencias/tipos";
+import { ROTULO_MODALIDADE, ROTULO_TIPO, grupoDoCompromisso, rotuloDoCompromisso, type Audiencia, type GrupoDoCompromisso, type Papel, type PessoaPauta, type RespostaConvite } from "@/lib/audiencias/tipos";
 import type { DadosDaPauta } from "@/lib/audiencias/pauta-server";
 import { cn } from "@/lib/utils";
 import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
@@ -204,11 +204,33 @@ export function LogoCliente({ aud, tamanho = "sm", className }: { aud: Pick<Audi
   return <LogoGrupo grupo={aud.grupoCliente || aud.cliente} tamanho={tamanho} className={className} />;
 }
 
-export function SeloTipo({ aud }: { aud: Audiencia }) {
+/**
+ * Cor de cada compromisso, igual em todas as telas (pedido da equipe, 01/12/2026): azul para as audiências (UNA,
+ * inicial, instrução, conciliação), roxo para sessão e julgamento, rosa para perícia médica, laranja para perícia
+ * técnica, cinza para a perícia sem o tipo e verde-limão para a prévia (a cor da linha).
+ */
+export const COR_DO_COMPROMISSO: Record<GrupoDoCompromisso, string> = {
+  audiencia: "border-[#b9d4ee] bg-[#e6f0fa] text-[#1c4f80]",
+  sessao: "border-[#d8c9f3] bg-[#f1ebfc] text-[#5b3a9a]",
+  pericia_medica: "border-[#f3c3ce] bg-[#fdebef] text-[#9b1c3a]",
+  pericia_tecnica: "border-[#f2d3a0] bg-[#fdf1de] text-[#8a4b08]",
+  pericia: "border-[#d5dde1] bg-[#f1f4f5] text-[#4b5f69]",
+  previa: "border-[#c9de6f] bg-[#f1f9cc] text-[#4a5a12]",
+};
+
+export function SeloTipo({ aud, className }: { aud: Audiencia; className?: string }) {
+  const cancelada = aud.situacao === "cancelada";
   return (
-    <Selo tom={aud.situacao === "cancelada" ? "neutro" : "ia"} titulo={aud.tipoDescricao ?? undefined}>
-      {ROTULO_TIPO[aud.tipo]}
-    </Selo>
+    <span
+      title={aud.tipoDescricao ?? undefined}
+      className={cn(
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-semibold leading-tight",
+        cancelada ? "border-[#e1e7ea] bg-[#f4f6f7] text-muted-foreground line-through" : COR_DO_COMPROMISSO[grupoDoCompromisso(aud)],
+        className
+      )}
+    >
+      {rotuloDoCompromisso(aud)}
+    </span>
   );
 }
 
@@ -484,11 +506,14 @@ export function TrocaDialog({
   const [motivo, setMotivo] = useState(MOTIVOS[0]!);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // Na troca da titular, a titular atual (em geral, a dona do processo, que não pode ir) pode ficar de backup.
+  const [atualParaBackup, setAtualParaBackup] = useState(false);
 
   useEffect(() => {
     if (aberto) {
       setEscolhida(null);
       setErro(null);
+      setAtualParaBackup(false);
       setMotivo(aud && !(papel === "titular" ? aud.titularId : aud.backupId) ? "Pasta sem responsável" : MOTIVOS[0]!);
     }
   }, [aberto, aud, papel]);
@@ -498,12 +523,22 @@ export function TrocaDialog({
   const opcao = opcoes.find((o) => o.pessoa.id === escolhida) ?? null;
   const outro = papel === "titular" ? aud.backupId : aud.titularId;
 
+  // A titular atual pode ir para backup quando a troca é da titular, há uma titular e ela não é a escolhida.
+  const podeIrParaBackup = papel === "titular" && Boolean(atual) && Boolean(escolhida) && escolhida !== atual;
+
   async function confirmar() {
     if (!escolhida || !aud) return;
     setSalvando(true);
     setErro(null);
     try {
-      const { audiencia } = await pautaApi.post<{ audiencia: Audiencia }>(`/${aud.id}/troca`, { papel, pessoaId: escolhida, motivo });
+      let { audiencia } = await pautaApi.post<{ audiencia: Audiencia }>(`/${aud.id}/troca`, { papel, pessoaId: escolhida, motivo });
+      if (podeIrParaBackup && atualParaBackup && atual) {
+        ({ audiencia } = await pautaApi.post<{ audiencia: Audiencia }>(`/${aud.id}/troca`, {
+          papel: "backup",
+          pessoaId: atual,
+          motivo: "Responsável pelo processo fica de backup",
+        }));
+      }
       aoTrocar(audiencia);
       aoFechar();
     } catch (e) {
@@ -559,6 +594,18 @@ export function TrocaDialog({
             })}
           </div>
           {opcao?.estado === "choque" ? <Aviso tom="erro">{opcao.pessoa.nomeCurto} tem outra audiência nesse horário. Escolha outra pessoa.</Aviso> : null}
+          {podeIrParaBackup && atual && opcao?.estado !== "choque" ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-[#dce9eb] bg-white px-3 py-2.5 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#347796]" checked={atualParaBackup} onChange={(e) => setAtualParaBackup(e.target.checked)} />
+              <span>
+                <span className="font-medium">Deixar {pessoas.get(atual)?.nomeCurto ?? "a titular atual"} como backup</span>
+                <span className="block text-xs text-muted-foreground">
+                  Quando a responsável pelo processo não pode ir e acompanha de longe.
+                  {aud.backupId && aud.backupId !== atual && aud.backupId !== escolhida ? ` Sai da backup: ${pessoas.get(aud.backupId)?.nomeCurto ?? "a backup atual"}.` : ""}
+                </span>
+              </span>
+            </label>
+          ) : null}
           {opcao?.estado === "atencao" ? <Aviso tom="alerta">{opcao.texto}. Dá para confirmar, mas vale olhar antes.</Aviso> : null}
           <div role="radiogroup" aria-label="Motivo da troca" className="space-y-1.5">
             <p className="text-xs font-semibold">Motivo</p>

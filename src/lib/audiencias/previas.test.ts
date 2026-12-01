@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cnjDoTexto, ehPrevia, instanteDoGraph, processoDaPrevia, reclamanteDoAssunto, type EventoDaAgenda } from "./previas";
+import { cnjDoTexto, ehPrevia, instanteDoGraph, previaDoCliente, processoDaPrevia, reclamanteDoAssunto, type EventoDaAgenda } from "./previas";
 import type { Audiencia } from "./tipos";
 
 const evento = (subject: string, inicio = "2026-11-30T14:00:00.0000000", extra: Partial<EventoDaAgenda> = {}): EventoDaAgenda => ({
@@ -69,5 +69,18 @@ describe("prévias da agenda do Outlook", () => {
     expect(processoDaPrevia(evento(assunto), [aud({ inicio: "2026-11-20T14:00:00.000Z" })])).toBeNull();
     expect(processoDaPrevia(evento(assunto), [aud({ origem: "outlook", tipo: "previa" })])).toBeNull();
     expect(processoDaPrevia(evento("Alinhamento Audiência de Instrução"), [aud({})])).toBeNull();
+  });
+});
+
+describe("só as prévias de quem marca as reuniões de alinhamento (01/12/2026)", () => {
+  const de = (endereco: string) => ({ organizer: { emailAddress: { address: endereco } } });
+  it("o domínio do cliente entra; o da equipe e o de outros clientes, não", () => {
+    expect(previaDoCliente(de("fulana.exemplo@supermercadospaguemenos.com.br"))).toBe(true);
+    expect(previaDoCliente(de("FULANA@SuperMercadosPagueMenos.com.br"))).toBe(true);
+    expect(previaDoCliente(de("advogada@bpplaw.com.br"))).toBe(false);
+    expect(previaDoCliente(de("advogada@bismarchipires.com.br"))).toBe(false);
+    expect(previaDoCliente(de("alguem@supermercadospaguemenos.com.br.exemplo.com"))).toBe(false);
+    expect(previaDoCliente({ organizer: null })).toBe(false);
+    expect(previaDoCliente(de("pessoa@outro.com.br"), ["outro.com.br"])).toBe(true);
   });
 });

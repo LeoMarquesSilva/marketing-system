@@ -4,7 +4,7 @@ import { tokenGraph } from "@/lib/vistagem/sharepoint";
 import { local } from "./agenda";
 import { tribunalDoCnj } from "./conferencia-vios";
 import { pastasPorCnj } from "./pastas-server";
-import { ehPrevia, instanteDoGraph, processoDaPrevia, type EventoDaAgenda } from "./previas";
+import { ehPrevia, instanteDoGraph, previaDoCliente, processoDaPrevia, type EventoDaAgenda } from "./previas";
 import { carregarAudiencias, carregarPessoas, db, falhou, registrarHistorico } from "./server";
 import { ROTULO_TIPO } from "./tipos";
 
@@ -57,7 +57,7 @@ export async function lerPreviasDoOutlook(agora = new Date()): Promise<ResumoPre
     for (const pessoa of pessoas) {
       try {
         for (const evento of await eventosDaAgenda(token, pessoa.email!, de, ate))
-          if (evento.iCalUId && !evento.isCancelled && ehPrevia(evento.subject)) previas.set(evento.iCalUId, evento);
+          if (evento.iCalUId && !evento.isCancelled && ehPrevia(evento.subject) && previaDoCliente(evento)) previas.set(evento.iCalUId, evento);
         resumo.agendas += 1;
       } catch (erro) {
         resumo.erros.push(`${pessoa.nomeCurto}: ${erro instanceof Error ? erro.message : String(erro)}`);

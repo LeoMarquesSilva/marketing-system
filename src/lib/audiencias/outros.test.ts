@@ -24,7 +24,7 @@ function aud(p: Partial<Audiencia> = {}): Audiencia {
     tipo: "inicial", tipoDescricao: "Inicial por videoconferência", ritoSumarissimo: false, modalidadeTribunal: "video", modalidadeEquipe: null, orgao: "CON1 - Piracicaba", sala: null,
     juizoDigital: true, situacao: "designada", linkSala: "https://us02web.zoom.us/j/1111", linkFonte: "pje", linkFonteData: null, linkAnterior: null, cliente: null, grupoCliente: "Grupo Exemplo",
     ciProcesso: null, reclamanteIniciais: "F. H. M. M.", parteContraria: null, titularId: "p1", backupId: "p2", substituiId: null, mudancas: [], mudancaConferidaEm: null, viosInicio: null, viosSituacao: null, viosTarefaCi: null, viosConferidoEm: null,
-    djenConferidoEm: null, djenData: null, djenInicio: null, djenModalidade: null, correspondente: null, observacao: null, exCliente: false, naoComparecer: false, lidaEm: "2026-11-18T12:00:00.000Z", ...p,
+    djenConferidoEm: null, djenData: null, djenInicio: null, djenModalidade: null, correspondente: null, observacao: null, exCliente: false, naoComparecer: false, periciaTipo: null, lidaEm: "2026-11-18T12:00:00.000Z", ...p,
   };
 }
 
@@ -218,5 +218,21 @@ describe("correspondente, lembrete e o que não entra na distribuição (26/11/2
     expect(evento.showAs).toBe("free");
     expect(evento.body.content).toContain("Escritório Parceiro (correspondente)");
     expect(eventoDoConvite(aud(), "titular", equipe[0]!, mapa).attendees[0]!.type).toBe("required");
+  });
+});
+
+describe("coluna do compromisso: grupo e rótulo (01/12/2026)", () => {
+  it("audiência, sessão, perícia médica e técnica, perícia sem tipo e prévia", async () => {
+    const { grupoDoCompromisso, rotuloDoCompromisso } = await import("./tipos");
+    expect(["una", "inicial", "instrucao", "conciliacao"].map((tipo) => grupoDoCompromisso({ tipo: tipo as never, periciaTipo: null }))).toEqual(["audiencia", "audiencia", "audiencia", "audiencia"]);
+    expect(grupoDoCompromisso({ tipo: "sessao", periciaTipo: null })).toBe("sessao");
+    expect(grupoDoCompromisso({ tipo: "julgamento", periciaTipo: null })).toBe("sessao");
+    expect(grupoDoCompromisso({ tipo: "pericia", periciaTipo: "medica" })).toBe("pericia_medica");
+    expect(grupoDoCompromisso({ tipo: "pericia", periciaTipo: "tecnica" })).toBe("pericia_tecnica");
+    expect(grupoDoCompromisso({ tipo: "pericia", periciaTipo: null })).toBe("pericia");
+    expect(grupoDoCompromisso({ tipo: "previa", periciaTipo: null })).toBe("previa");
+    expect(rotuloDoCompromisso({ tipo: "pericia", periciaTipo: "medica" })).toBe("Perícia médica");
+    expect(rotuloDoCompromisso({ tipo: "pericia", periciaTipo: null })).toBe("Perícia");
+    expect(rotuloDoCompromisso({ tipo: "una", periciaTipo: null })).toBe("UNA");
   });
 });
