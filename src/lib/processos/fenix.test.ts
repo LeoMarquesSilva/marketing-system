@@ -286,8 +286,23 @@ describe("separarCitacoes", () => {
     );
   });
 
+  it("várias páginas do mesmo documento numa citação", () => {
+    const [citacao] = separarCitacoes("A inicial [doc 1, p. 2, 6–7 e 9] pede rescisão.").filter((trecho) => trecho.tipo === "citacao");
+    expect(citacao).toMatchObject({
+      citacoes: [
+        { documento: 1, pagina: 2, ate: null },
+        { documento: 1, pagina: 6, ate: 7 },
+        { documento: 1, pagina: 9, ate: null },
+      ],
+      ficha: false,
+    });
+    const [mista] = separarCitacoes("[ficha; doc 2, pág. 4]").filter((trecho) => trecho.tipo === "citacao");
+    expect(mista).toMatchObject({ citacoes: [{ documento: 2, pagina: 4, ate: null }], ficha: true });
+  });
+
   it("colchete que não é citação fica no texto", () => {
-    expect(separarCitacoes("Valor [aproximado] e [doc 3] sem página.")).toEqual([{ tipo: "texto", texto: "Valor [aproximado] e [doc 3] sem página." }]);
+    const frase = "Valor [aproximado] e [doc 3] sem página, [2, 3] sem documento e [doc 1, p. 2 e outros].";
+    expect(separarCitacoes(frase)).toEqual([{ tipo: "texto", texto: frase }]);
   });
 });
 

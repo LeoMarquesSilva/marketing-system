@@ -451,11 +451,39 @@ export interface CitacaoDaResposta {
 export type TrechoDaResposta = { tipo: "texto"; texto: string } | { tipo: "citacao"; citacoes: CitacaoDaResposta[]; ficha: boolean; original: string };
 
 const COLCHETES = /\[([^[\]\n]{1,160})\]/g;
-const UMA_CITACAO = /doc(?:umento)?\.?\s*(\d{1,3})\s*,?\s*(?:(?:pp?|p[áa]g(?:ina)?s?)\.?\s*(\d{1,5})(?:\s*(?:-|–|a)\s*(\d{1,5}))?)?/gi;
+// Peças de uma citação, lidas em sequência: "doc N", o rótulo da página, uma página ou intervalo, "ficha" e separadores.
+const PECA_DA_CITACAO = /doc(?:umento)?\.?\s*(\d{1,3})|(?:pp|p[áa]g(?:ina)?s?|p)\.|p[áa]g(?:ina)?s?\b|(\d{1,5})(?:\s*(?:-|–|—|a)\s*(\d{1,5}))?|(ficha)|[\s,;]+|e\b/giy;
+
+/** Lê o conteúdo de um colchete como citação; null quando sobra qualquer coisa que não seja referência. */
+function lerCitacao(dentro: string): { citacoes: CitacaoDaResposta[]; ficha: boolean } | null {
+  const citacoes: CitacaoDaResposta[] = [];
+  let ficha = false;
+  let documento: number | null = null;
+  let paginasDoDocumento = 0;
+  PECA_DA_CITACAO.lastIndex = 0;
+  while (PECA_DA_CITACAO.lastIndex < dentro.length) {
+    const peca = PECA_DA_CITACAO.exec(dentro);
+    if (!peca || !peca[0]) return null;
+    if (peca[1]) {
+      if (documento !== null && !paginasDoDocumento) return null;
+      documento = Number(peca[1]);
+      paginasDoDocumento = 0;
+    } else if (peca[2]) {
+      if (documento === null) return null;
+      const pagina = Number(peca[2]);
+      const ate = peca[3] ? Number(peca[3]) : null;
+      citacoes.push({ documento, pagina, ate: ate && ate > pagina ? ate : null });
+      paginasDoDocumento++;
+    } else if (peca[4]) ficha = true;
+  }
+  // "doc 3" sem página não é citação (não há para onde abrir).
+  if (documento !== null && !paginasDoDocumento) return null;
+  return citacoes.length || ficha ? { citacoes, ficha } : null;
+}
 
 /**
- * Separa a resposta em texto e citações: "[doc 2, p. 15]", "[doc 2, pp. 15-16]", "[doc 1, p. 3; doc 2, p. 9]" e
- * "[ficha]". Colchete que não é citação fica como texto.
+ * Separa a resposta em texto e citações: "[doc 2, p. 15]", "[doc 2, pp. 15-16]", "[doc 1, p. 2, 6–7]",
+ * "[doc 1, p. 3; doc 2, p. 9]" e "[ficha]". Colchete que não é citação fica como texto.
  */
 export function separarCitacoes(texto: string): TrechoDaResposta[] {
   const trechos: TrechoDaResposta[] = [];
@@ -464,23 +492,11 @@ export function separarCitacoes(texto: string): TrechoDaResposta[] {
     if (ate > ultimo) trechos.push({ tipo: "texto", texto: texto.slice(ultimo, ate) });
   };
   for (const achado of texto.matchAll(COLCHETES)) {
-    const dentro = achado[1];
     const inicio = achado.index ?? 0;
-    const ficha = /\bficha\b/i.test(dentro);
-    const citacoes: CitacaoDaResposta[] = [];
-    let sobra = dentro;
-    for (const parte of dentro.matchAll(UMA_CITACAO)) {
-      if (!parte[2]) continue;
-      const pagina = Number(parte[2]);
-      const ate = parte[3] ? Number(parte[3]) : null;
-      citacoes.push({ documento: Number(parte[1]), pagina, ate: ate && ate > pagina ? ate : null });
-      sobra = sobra.replace(parte[0], "");
-    }
-    // Só é citação se, tirando as referências, sobrar só separador (ou a palavra "ficha").
-    const limpo = sobra.replace(/\bficha\b/gi, "").replace(/[\s,;e]+/gi, "");
-    if ((!citacoes.length && !ficha) || limpo) continue;
+    const lida = lerCitacao(achado[1]);
+    if (!lida) continue;
     empurrarTexto(inicio);
-    trechos.push({ tipo: "citacao", citacoes, ficha, original: achado[0] });
+    trechos.push({ tipo: "citacao", ...lida, original: achado[0] });
     ultimo = inicio + achado[0].length;
   }
   empurrarTexto(texto.length);
