@@ -10,6 +10,7 @@ import { sugestoesDosAcordos, type AcordoSugerido } from "./acordos-leitura";
 import { carregarDocumento, descartarSeConcluido, pedirContinuacaoNoEproc } from "./autos-server";
 import { BUCKET_AUTOS, type SugestaoNova } from "./autos-types";
 import { ProcessosError } from "./errors";
+import { gravarPaginasSemFalhar } from "./fenix-server";
 import { extrairPaginas, type TextoDoPdf } from "./leitura-pdf";
 import { avisoDasRepetidas, impressoesDasPaginas, marcasLidas, paginasParaLer } from "./paginas-repetidas";
 import { migracaoParaEproc } from "./migracao-eproc";
@@ -244,6 +245,8 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
       console.error("[processos] extrair o texto do PDF:", erro instanceof Error ? erro.message : erro);
       throw new ProcessosError("O arquivo não pôde ser lido como PDF (corrompido ou protegido por senha).", 422);
     }
+    // O texto de cada página fica pesquisável para a Fenix IA citar a página (falhar aqui não derruba a leitura).
+    await gravarPaginasSemFalhar(documentoId, documento.processoId, texto.paginas, texto.total);
     const semTexto = texto.paginas.filter((pagina) => pagina.trim().length < MINIMO_TEXTO_PAGINA).length;
     // Só vão para a IA as páginas que ela ainda não leu (em outro PDF do processo ou antes, neste mesmo).
     const impressoes = impressoesDasPaginas(texto.paginas);
