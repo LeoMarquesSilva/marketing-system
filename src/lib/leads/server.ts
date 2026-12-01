@@ -27,6 +27,18 @@ export const PRODUTOS_COM_EVENTOS = new Set([PRODUTO_6X1]);
 const uuidOuNulo = (valor: string | null | undefined) => (valor && UUID_RE.test(valor) ? valor : null);
 const corta = (valor: string | null | undefined, max: number) => valor?.trim().slice(0, max) || null;
 
+/** Cookie de sessão do Supabase (sb-<projeto>-auth-token, às vezes em pedaços .0, .1…). */
+const SESSAO_RE = /(?:^|;\s*)sb-[a-z0-9]+-auth-token(?:\.\d+)?=/i;
+
+/**
+ * O pedido vem de alguém logado no ORQESTRAI (a página do material está no mesmo domínio)? Então é teste
+ * da equipe e fica fora da conta. Só olha o cookie, sem consultar o Supabase: quem forjar o cookie só
+ * tira a si mesmo da conta.
+ */
+export function acessoDaEquipe(request: Request): boolean {
+  return SESSAO_RE.test(request.headers.get("cookie") ?? "");
+}
+
 /** Link do PDF do e-book (bucket público dos e-mails). */
 export function ebook6x1Url(): string {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") ?? "";
@@ -51,6 +63,8 @@ export interface MaterialEventInput {
   utmSource?: string | null;
   referrer?: string | null;
   userAgent?: string | null;
+  /** Alguém logado no ORQESTRAI (teste da equipe). */
+  internal?: boolean;
 }
 
 /** Registra um passo do funil; falha em silêncio (contar não pode atrapalhar quem baixa). */
@@ -66,6 +80,7 @@ export async function recordMaterialEvent(input: MaterialEventInput): Promise<vo
       utm_source: corta(input.utmSource, 80),
       referrer: corta(input.referrer, 300),
       user_agent: corta(input.userAgent, 300),
+      internal: Boolean(input.internal),
     })
     .then(
       () => undefined,
@@ -111,6 +126,7 @@ export interface LeadInput {
   visitorId?: string | null;
   utmSource?: string | null;
   userAgent?: string | null;
+  internal?: boolean;
 }
 
 /** Fluxo do e-mail (e quem prefere responder tudo de uma vez): 5 perguntas + dados, já qualificado. */
@@ -171,13 +187,22 @@ export async function saveLead6x1(input: LeadInput): Promise<{ id: string; tempe
       utm_source: corta(input.utmSource, 80),
       qualified_at: new Date().toISOString(),
       user_agent: input.userAgent?.slice(0, 300) ?? null,
+      internal: Boolean(input.internal),
     })
     .select("id")
     .single();
   if (error || !row) throw new Error("Não foi possível registrar suas respostas. Tente de novo.");
 
   const id = row.id as string;
-  const base = { product: PRODUTO_6X1, source, visitorId: input.visitorId, leadId: id, utmSource: input.utmSource, userAgent: input.userAgent };
+  const base = {
+    product: PRODUTO_6X1,
+    source,
+    visitorId: input.visitorId,
+    leadId: id,
+    utmSource: input.utmSource,
+    userAgent: input.userAgent,
+    internal: input.internal,
+  };
   await recordMaterialEvent({ ...base, event: "lead" });
   await recordMaterialEvent({ ...base, event: "qualificacao" });
   return { id, temperature: result.temperatura, wantsContact: answers.contato === "sim" };
@@ -192,6 +217,7 @@ export interface QuickLeadInput {
   visitorId?: string | null;
   utmSource?: string | null;
   userAgent?: string | null;
+  internal?: boolean;
 }
 
 /** Fluxo curto (Linktree/Instagram e outros canais): nome, WhatsApp, e-mail e "Você é:" liberam o PDF. */
@@ -218,6 +244,7 @@ export async function saveQuickLead6x1(input: QuickLeadInput): Promise<{ id: str
       visitor_id: uuidOuNulo(input.visitorId),
       utm_source: corta(input.utmSource, 80),
       user_agent: input.userAgent?.slice(0, 300) ?? null,
+      internal: Boolean(input.internal),
     })
     .select("id")
     .single();
@@ -232,6 +259,7 @@ export async function saveQuickLead6x1(input: QuickLeadInput): Promise<{ id: str
     leadId: id,
     utmSource: input.utmSource,
     userAgent: input.userAgent,
+    internal: input.internal,
   });
   return { id, profile: input.profile };
 }
@@ -241,6 +269,7 @@ export async function qualifyLead6x1(input: {
   leadId?: string | null;
   visitorId?: string | null;
   answers: RespostasQualificacao;
+  internal?: boolean;
 }): Promise<{ temperature: Temperatura; wantsContact: boolean }> {
   const leadId = uuidOuNulo(input.leadId);
   if (!leadId) throw new Error("Não encontramos seu cadastro. Recarregue a página e tente de novo.");
@@ -249,7 +278,11 @@ export async function qualifyLead6x1(input: {
   if (invalid) throw new Error(invalid);
 
   const admin = getAdminClient();
-  const { data: lead } = await admin.from("product_lead_responses").select("id, source, visitor_id, utm_source").eq("id", leadId).maybeSingle();
+  const { data: lead } = await admin
+    .from("product_lead_responses")
+    .select("id, source, visitor_id, utm_source, internal")
+    .eq("id", leadId)
+    .maybeSingle();
   // Só quem criou o cadastro (mesmo navegador) pode completar as respostas.
   if (!lead || (lead.visitor_id && lead.visitor_id !== uuidOuNulo(input.visitorId))) {
     throw new Error("Não encontramos seu cadastro. Recarregue a página e tente de novo.");
@@ -275,25 +308,33 @@ export async function qualifyLead6x1(input: {
     visitorId: input.visitorId,
     leadId,
     utmSource: lead.utm_source as string | null,
+    internal: Boolean(input.internal || lead.internal),
   });
   return { temperature: result.temperatura, wantsContact: answers.contato === "sim" };
 }
 
 /** Conta o download (no lead e no funil) antes de abrir o PDF. */
-export async function registerDownload6x1(input: { leadId?: string | null; visitorId?: string | null; userAgent?: string | null }) {
+export async function registerDownload6x1(input: {
+  leadId?: string | null;
+  visitorId?: string | null;
+  userAgent?: string | null;
+  internal?: boolean;
+}) {
   const admin = getAdminClient();
   const leadId = uuidOuNulo(input.leadId);
   let source: Origem = "direto";
   let utmSource: string | null = null;
+  let internal = Boolean(input.internal);
   if (leadId) {
     const { data: lead } = await admin
       .from("product_lead_responses")
-      .select("source, utm_source, download_count, first_download_at")
+      .select("source, utm_source, download_count, first_download_at, internal")
       .eq("id", leadId)
       .maybeSingle();
     if (lead) {
       source = lead.source as Origem;
       utmSource = (lead.utm_source as string | null) ?? null;
+      internal = internal || Boolean(lead.internal);
       const now = new Date().toISOString();
       await admin
         .from("product_lead_responses")
@@ -313,5 +354,6 @@ export async function registerDownload6x1(input: { leadId?: string | null; visit
     leadId,
     utmSource,
     userAgent: input.userAgent,
+    internal,
   });
 }

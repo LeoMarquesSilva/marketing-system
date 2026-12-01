@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ebook6x1Url, registerDownload6x1 } from "@/lib/leads/server";
+import { acessoDaEquipe, ebook6x1Url, registerDownload6x1 } from "@/lib/leads/server";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +10,7 @@ export async function GET(request: NextRequest) {
     leadId: params.get("l"),
     visitorId: params.get("v"),
     userAgent: request.headers.get("user-agent"),
+    internal: acessoDaEquipe(request),
   }).catch(() => undefined);
 
   const response = NextResponse.redirect(ebook6x1Url(), 302);

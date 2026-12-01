@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { downloadLink6x1, qualifyLead6x1, saveLead6x1, saveQuickLead6x1 } from "@/lib/leads/server";
+import { acessoDaEquipe, downloadLink6x1, qualifyLead6x1, saveLead6x1, saveQuickLead6x1 } from "@/lib/leads/server";
 import { normalizarOrigem } from "@/lib/leads/materiais";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +30,8 @@ export async function POST(request: Request) {
     };
     const userAgent = request.headers.get("user-agent");
     const source = normalizarOrigem(body.origem, body.utm);
+    // Alguém logado no ORQESTRAI testando a página: o cadastro fica marcado e sai da conta.
+    const internal = acessoDaEquipe(request);
 
     if (body.site) return NextResponse.json({ ok: true, downloadUrl: downloadLink6x1(null), leadId: null, wantsContact: false });
 
@@ -43,12 +45,18 @@ export async function POST(request: Request) {
         visitorId: body.visitante,
         utmSource: body.utm,
         userAgent,
+        internal,
       });
       return NextResponse.json({ ok: true, leadId: id, profile, downloadUrl: downloadLink6x1(id, body.visitante) });
     }
 
     if (body.etapa === "qualificacao") {
-      const { wantsContact } = await qualifyLead6x1({ leadId: body.lead, visitorId: body.visitante, answers: body.respostas ?? {} });
+      const { wantsContact } = await qualifyLead6x1({
+        leadId: body.lead,
+        visitorId: body.visitante,
+        answers: body.respostas ?? {},
+        internal,
+      });
       return NextResponse.json({ ok: true, wantsContact });
     }
 
@@ -63,6 +71,7 @@ export async function POST(request: Request) {
       visitorId: body.visitante,
       utmSource: body.utm,
       userAgent,
+      internal,
     });
     // A temperatura fica só para a equipe; quem respondeu recebe o e-book.
     return NextResponse.json({ ok: true, leadId: id, downloadUrl: downloadLink6x1(id, body.visitante), wantsContact });
