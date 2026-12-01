@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { acompanharRobo, criarPedido, mandarAoRobo } from "@/lib/pastas/pedido-server";
+import { acompanharRobo, criarPedido, enviarPendentesAoRobo, mandarAoRobo } from "@/lib/pastas/pedido-server";
 import { comAtor, emSegundoPlano, lerJson } from "@/lib/pastas/server";
 import { listarSolicitacoes, sincronizarComCentral } from "@/lib/pastas/solicitacoes-server";
 
@@ -14,6 +14,7 @@ export async function GET() {
   return comAtor(async (ator) => {
     after(emSegundoPlano(() => sincronizarComCentral()));
     after(emSegundoPlano(() => acompanharRobo()));
+    after(emSegundoPlano(() => enviarPendentesAoRobo()));
     return listarSolicitacoes(ator);
   });
 }

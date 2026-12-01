@@ -292,6 +292,12 @@ export async function mandarAoRobo(id: string, { autor, automatico }: { autor: s
   const pastaCi = (linha.pasta_ci as string | null) ?? (await pastaDoCnj(cnj.digitos))?.ci ?? null;
   const solicitante = (linha.solicitante as string | null) ?? null;
   const escritorio = (linha.escritorio as string | null) ?? "";
+  // Pedido da Vistagem: as tarefas levam "Publicação de…" e o texto dela, como no lançamento da vistagem.
+  const daVistagem = linha.origem === "vistagem";
+  const dataReferencia = (linha.data_referencia as string | null) ?? null;
+  const textos = daVistagem
+    ? { cabecalho: dataReferencia ? `Publicação de ${paraDataVios(dataReferencia)}` : "Publicação", textoPublicacao: (linha.observacao as string | null) ?? null }
+    : {};
   const agora = new Date().toISOString();
   const simularTarefas = envioSimulado();
 
@@ -303,7 +309,7 @@ export async function mandarAoRobo(id: string, { autor, automatico }: { autor: s
       await registrar(id, null, "O processo já tinha pasta no VIOS", `CI ${pastaCi}: nada a abrir; confira e marque Cumprido`);
       return robo;
     }
-    const linhaTarefas = linhaDasTarefas({ id, cnj: cnjDoPedido(cnj.digitos) ?? cnj.digitos, pastaCi, escritorio, solicitante }, tarefas, { simular: simularTarefas });
+    const linhaTarefas = linhaDasTarefas({ id, cnj: cnjDoPedido(cnj.digitos) ?? cnj.digitos, pastaCi, escritorio, solicitante, ...textos }, tarefas, { simular: simularTarefas });
     const { data, error } = await sama()
       .from("vios_agendamentos")
       .insert({ ...linhaTarefas, status: "pendente", operacao: "criar", grupo: `pastas:${id}`, origem_sistema: "orquestrai-pastas" })
@@ -355,7 +361,7 @@ export async function mandarAoRobo(id: string, { autor, automatico }: { autor: s
   });
   let tarefasIds: string[] = [];
   if (tarefas.length) {
-    const linhaTarefas = linhaDasTarefas({ id, cnj: cnjDoPedido(cnj.digitos) ?? cnj.digitos, pastaCi: null, escritorio, solicitante }, tarefas, { simular: simularTarefas });
+    const linhaTarefas = linhaDasTarefas({ id, cnj: cnjDoPedido(cnj.digitos) ?? cnj.digitos, pastaCi: null, escritorio, solicitante, ...textos }, tarefas, { simular: simularTarefas });
     const { data, error } = await sama()
       .from("vios_agendamentos")
       .insert({ ...linhaTarefas, status: "pendente", operacao: "criar", depende_de: aberturaId, grupo, chave_idempotencia: `${grupo}:t`, origem_sistema: "orquestrai-pastas" })
@@ -482,4 +488,34 @@ export async function abrirPelaCapa(id: string, ator: AtorPastas) {
   if (robo?.situacao === "capa") throw new PastasError(`Preencha os obrigatórios do VIOS: ${(robo.faltando ?? []).join(", ")}.`, 422);
   if (robo?.situacao === "desligado" || robo?.situacao === "erro") throw new PastasError(robo.erro ?? "O robô não aceitou o pedido.", 409);
   return aberturaDoPedido(id, ator);
+}
+
+/**
+ * Rede de segurança do envio automático (ao abrir a fila): os pedidos novos que ainda não foram ao robô (o envio logo
+ * depois de criar falhou, ou vieram da Vistagem). Poucos por vez, para não segurar a resposta da tela.
+ */
+export async function enviarPendentesAoRobo(): Promise<number> {
+  if (!(await roboLigado())) return 0;
+  const desde = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await db()
+    .from("pastas_solicitacoes")
+    .select("id, solicitante")
+    .eq("status", "pendente")
+    .is("robo", null)
+    .is("assumido_por", null)
+    .not("escritorio", "is", null)
+    .in("origem", ["orquestra", "vistagem"])
+    .gte("criado_em", desde)
+    .order("criado_em")
+    .limit(3);
+  if (error) falhou("ler os pedidos que faltam ir ao robô", error);
+  let enviados = 0;
+  for (const pedido of data ?? []) {
+    const robo = await mandarAoRobo(String(pedido.id), { autor: (pedido.solicitante as string | null) ?? "ORQESTRAI", automatico: true }).catch((erro: unknown) => {
+      console.error("[pastas] mandar ao robô", pedido.id, erro instanceof Error ? erro.message : erro);
+      return null;
+    });
+    if (robo) enviados++;
+  }
+  return enviados;
 }

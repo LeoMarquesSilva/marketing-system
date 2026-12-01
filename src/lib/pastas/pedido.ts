@@ -79,13 +79,22 @@ export function cabecalhoDoPedido(solicitante: string | null): string {
  * quando a abertura terminar (`depende_de`). `pedido_pasta`: o robô não fala em publicação nos textos.
  */
 export function linhaDasTarefas(
-  pedido: { id: string; cnj: string; pastaCi: string | null; escritorio: string; solicitante: string | null },
+  pedido: {
+    id: string;
+    cnj: string;
+    pastaCi: string | null;
+    escritorio: string;
+    solicitante: string | null;
+    /** Pedido da Vistagem: "Publicação de dd/mm/aaaa" no lugar do cabeçalho do pedido, e o texto dela na descrição. */
+    cabecalho?: string;
+    textoPublicacao?: string | null;
+  },
   tarefas: TarefaDoPedido[],
   opcoes: { simular: boolean }
 ): Record<string, unknown> | null {
   const primeira = tarefas[0];
   if (!primeira) return null;
-  const cabecalho = cabecalhoDoPedido(pedido.solicitante);
+  const cabecalho = pedido.cabecalho ?? cabecalhoDoPedido(pedido.solicitante);
   return {
     tipo: TIPO_NA_FILA[primeira.etiqueta],
     tarefa: primeira.tarefa,
@@ -104,7 +113,7 @@ export function linhaDasTarefas(
       comunicacao_id: null,
       comunicacoes_equivalentes: [],
       data_publicacao: null,
-      texto_publicacao: null,
+      texto_publicacao: pedido.textoPublicacao?.trim() || null,
       agendar_na_pasta: true,
       pedido_pasta: true,
       tarefas: tarefas.map((tarefa, indice) => {
