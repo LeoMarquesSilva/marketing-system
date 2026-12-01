@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { ArrowUp, BookOpenText, Check, Copy, FileText, History, LoaderCircle, MessageSquarePlus, Search, Square, Trash2, TriangleAlert, X } from "lucide-react";
@@ -209,7 +210,14 @@ function BotaoCopiar({ texto }: { texto: string }) {
  */
 export function FenixNaFicha({ processoId }: { processoId: string }) {
   const [aberto, setAberto] = useState(false);
-  return (
+  // No <body>: o <main> do app isola as camadas e a barra de cima ficaria por cima do painel.
+  const noNavegador = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
+  if (!noNavegador) return null;
+  return createPortal(
     <>
       {!aberto ? (
         <button
@@ -227,7 +235,8 @@ export function FenixNaFicha({ processoId }: { processoId: string }) {
         </button>
       ) : null}
       {aberto ? <PainelFenix processoId={processoId} onFechar={() => setAberto(false)} /> : null}
-    </>
+    </>,
+    document.body
   );
 }
 
