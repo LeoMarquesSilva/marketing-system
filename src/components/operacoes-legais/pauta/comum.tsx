@@ -205,17 +205,18 @@ export function LogoCliente({ aud, tamanho = "sm", className }: { aud: Pick<Audi
 }
 
 /**
- * Cor de cada compromisso, igual em todas as telas (pedido da equipe, 01/12/2026): azul para as audiências (UNA,
- * inicial, instrução, conciliação), roxo para sessão e julgamento, rosa para perícia médica, laranja para perícia
- * técnica, cinza para a perícia sem o tipo e verde-limão para a prévia (a cor da linha).
+ * Cor de cada compromisso, igual em todas as telas (pedido da equipe, 01/12/2026; mais forte no mesmo dia, porque as
+ * claras ficavam parecidas): azul para as audiências (UNA, inicial, instrução, conciliação), roxo para sessão e
+ * julgamento, vermelho para perícia médica, laranja para perícia técnica, cinza para a perícia sem o tipo e verde para
+ * a prévia. Fundo cheio com letra branca.
  */
 export const COR_DO_COMPROMISSO: Record<GrupoDoCompromisso, string> = {
-  audiencia: "border-[#b9d4ee] bg-[#e6f0fa] text-[#1c4f80]",
-  sessao: "border-[#d8c9f3] bg-[#f1ebfc] text-[#5b3a9a]",
-  pericia_medica: "border-[#f3c3ce] bg-[#fdebef] text-[#9b1c3a]",
-  pericia_tecnica: "border-[#f2d3a0] bg-[#fdf1de] text-[#8a4b08]",
-  pericia: "border-[#d5dde1] bg-[#f1f4f5] text-[#4b5f69]",
-  previa: "border-[#c9de6f] bg-[#f1f9cc] text-[#4a5a12]",
+  audiencia: "border-[#1d5fa8] bg-[#1d5fa8] text-white",
+  sessao: "border-[#7339b8] bg-[#7339b8] text-white",
+  pericia_medica: "border-[#c0213f] bg-[#c0213f] text-white",
+  pericia_tecnica: "border-[#e07a0c] bg-[#e07a0c] text-white",
+  pericia: "border-[#5f717a] bg-[#5f717a] text-white",
+  previa: "border-[#5a8a12] bg-[#5a8a12] text-white",
 };
 
 export function SeloTipo({ aud, className }: { aud: Audiencia; className?: string }) {
