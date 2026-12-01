@@ -328,13 +328,19 @@ export function faseDoVios(cnj: Cnj | null, classe: string | null | undefined, a
 export function separarVara(orgao: string | null | undefined, cidade?: string | null): { vara: string | null; tipo: string | null } {
   // 30/11/2026: o PJe dos TRTs no 2º grau manda "Gabinete da Desembargadora Fulana - 2ª SDI" (ou "- 5ª Turma"): o que
   // vale é a seção ou a turma depois do traço.
-  const texto = orgao
+  const limpo = orgao
     ?.trim()
     .replace(/^Gab(?:inete)?\.?\s*\d+\s*-\s*/i, "")
     .replace(/^Gabinete\s+d[oa]\s+(?:Desembargador|Desembargadora|Ju[ií]za?)\b[^-]*-\s*(?=\S)/i, "");
-  if (!texto) return { vara: null, tipo: null };
+  if (!limpo) return { vara: null, tipo: null };
+  // 01/12/2026: o TJMT escreve a câmara por extenso ("Terceira Câmara de Direito Privado") → 3ª.
+  const texto = ordinalPorExtenso(limpo);
   const juizo = texto.match(/^([A-Z]{2,5})(\d{1,2})\s*-\s*\S/);
   if (juizo) return { vara: `${Number(juizo[2])}ª`, tipo: juizo[1] };
+  // 01/12/2026: o Núcleo 4.0 de Execuções Fiscais do TJSP vem como "Unidade 3 - Núcleo 4.0 Execuções Fiscais Estaduais":
+  // a unidade vai no campo Vara e o núcleo, no tipo.
+  const unidade = texto.match(/^Unidade\s+0*(\d{1,3})\s*-\s*(\S.*)$/i);
+  if (unidade) return { vara: `${unidade[1]}ª`, tipo: tipoDeVaraDoVios(unidade[2]!.trim(), cidade) };
   const achado = texto.match(/^0*(\d{1,3})\s*(?:[ªº°]\s*|a\s+)(\S.*)$/i);
   const tipo = (achado ? achado[2] : texto).trim();
   return { vara: achado ? `${achado[1]}ª` : null, tipo: tipoDeVaraDoVios(tipo, cidade) };
@@ -352,7 +358,30 @@ const TIPO_DE_VARA_DO_VIOS: { orgao: RegExp; tipo: string }[] = [
     orgao: /^VARA REG(?:IONAL)? (?:DE )?COMP(?:ETENCIA)? EMPRESARIAL/,
     tipo: "Vara Regional de Competência Empresarial e de Conflitos Relacionados à Arbitragem",
   },
+  // 01/12/2026: "Núcleo 4.0 Execuções Fiscais Estaduais" (TJSP) é, na lista do VIOS, o nome abaixo.
+  { orgao: /^NUCLEO (?:DE JUSTICA )?4 0 (?:DE )?EXECUC(?:OES|AO) FISCA(?:IS|L) ESTADUA/, tipo: "NUCLEO DE JUSTICA 4.0 - EXECUCOES FISCAIS ESTADUAIS" },
 ];
+
+const UNIDADES_POR_EXTENSO: Record<string, number> = { PRIMEIR: 1, SEGUND: 2, TERCEIR: 3, QUART: 4, QUINT: 5, SEXT: 6, SETIM: 7, OITAV: 8, NON: 9 };
+const DEZENAS_POR_EXTENSO: Record<string, number> = { DECIM: 10, VIGESIM: 20, TRIGESIM: 30, QUADRAGESIM: 40 };
+
+/**
+ * O ordinal por extenso no começo vira número: "Terceira Câmara de Direito Privado" → "3ª Câmara de Direito Privado",
+ * "Vigésima Primeira Câmara Cível" → "21ª Câmara Cível". Sem ordinal, devolve o texto como veio.
+ */
+export function ordinalPorExtenso(texto: string): string {
+  const palavras = texto.trim().split(/\s+/);
+  const raiz = (palavra: string | undefined) => sem(palavra).replace(/[AO]$/, "");
+  let numero = DEZENAS_POR_EXTENSO[raiz(palavras[0])] ?? 0;
+  let usadas = numero ? 1 : 0;
+  const unidade = UNIDADES_POR_EXTENSO[raiz(palavras[usadas])];
+  if (unidade) {
+    numero += unidade;
+    usadas += 1;
+  }
+  if (!numero || usadas === palavras.length) return texto;
+  return `${numero}ª ${palavras.slice(usadas).join(" ")}`;
+}
 
 /** O tipo como o VIOS escreve: pelo de-para, ou sem a cidade da capa no fim ("… de Hortolândia", "… da Comarca de X"). */
 function tipoDeVaraDoVios(tipo: string, cidade: string | null | undefined): string {
