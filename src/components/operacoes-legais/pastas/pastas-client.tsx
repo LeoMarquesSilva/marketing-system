@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import {
   Ban,
+  Bot,
   CircleCheck,
   ClipboardCheck,
   Clock,
@@ -28,7 +30,6 @@ import { IconeOpcao, Seletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, linhaLista } from "../vistagem/ui";
 import { AcessoPastas, SeloStatus, SeloTipo, dataCurta, diasDesde, foiCorrigido, idade, mensagemDeErro, pastasApi, primeiroNome, quando, semAcento } from "./comum";
 import { DetalhePedido } from "./detalhe";
-import { FormularioPedido } from "./formulario";
 
 export type VisaoPastas = "fila" | "conferencia" | "solicitacoes";
 
@@ -60,6 +61,7 @@ const CARTOES: Record<VisaoPastas, Cartao[]> = {
       tom: "perigo",
     },
     { id: "comJuridico", rotulo: "Com o jurídico", icone: Share2, dica: "Devolvidos ao jurídico para corrigir", filtro: (s) => s.status === "corrigir" },
+    { id: "robo", rotulo: "Com o robô", icone: Bot, dica: "O robô está abrindo a pasta e lançando as tarefas", filtro: (s) => s.status === "robo" },
   ],
   conferencia: [
     { id: "conferir", rotulo: "A conferir", icone: ClipboardCheck, dica: "O cadastro abriu no VIOS: falta conferir", filtro: (s) => s.status === "conferir", tom: "alerta" },
@@ -68,7 +70,7 @@ const CARTOES: Record<VisaoPastas, Cartao[]> = {
   ],
   solicitacoes: [
     { id: "todos", rotulo: "Todos", icone: Layers, dica: "Todos os pedidos da lista", filtro: () => true },
-    { id: "andamento", rotulo: "Em andamento", icone: FolderOpen, dica: "Na fila do cadastro ou na conferência", filtro: (s) => s.status === "pendente" || s.status === "conferir" },
+    { id: "andamento", rotulo: "Em andamento", icone: FolderOpen, dica: "Com o robô, na fila do cadastro ou na conferência", filtro: (s) => s.status === "pendente" || s.status === "robo" || s.status === "conferir" },
     { id: "corrigir", rotulo: "Para corrigir", icone: RotateCcw, dica: "O cadastro devolveu: falta corrigir e reenviar", filtro: (s) => s.status === "corrigir", tom: "perigo" },
     { id: "cumpridos", rotulo: "Cumpridos", icone: CircleCheck, dica: "Pastas abertas e conferidas", filtro: (s) => s.status === "cumprido" },
     { id: "cancelados", rotulo: "Cancelados", icone: Ban, dica: "Pedidos cancelados", filtro: (s) => s.status === "cancelado" },
@@ -83,7 +85,7 @@ const DESCRICAO_VISAO: Record<VisaoPastas, string> = {
 
 /** Fila: o mais antigo primeiro. Conferência: o feito há mais tempo primeiro. Encerrados e Solicitações: o mais novo primeiro. */
 function ordenar(lista: Solicitacao[], visao: VisaoPastas): Solicitacao[] {
-  const aberto = (s: Solicitacao) => s.status === "pendente" || s.status === "conferir";
+  const aberto = (s: Solicitacao) => s.status === "pendente" || s.status === "robo" || s.status === "conferir";
   return [...lista].sort((a, b) => {
     if (visao !== "solicitacoes" && aberto(a) && aberto(b)) {
       const chave = (s: Solicitacao) => (s.status === "conferir" ? s.feitoEm ?? s.atualizadoEm : s.criadoEm);
@@ -115,7 +117,9 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
   const [tipo, setTipo] = useState("");
   const [area, setArea] = useState("");
   const [aberto, setAberto] = useState<string | null>(null);
-  const [novo, setNovo] = useState(false);
+  const router = useRouter();
+  /** Mandar os pedidos novos ao robô sozinho (chave dos administradores). */
+  const [robo, setRobo] = useState<boolean | null>(null);
   const [assumindo, setAssumindo] = useState<string | null>(null);
 
   const carregar = useCallback(async (silencioso = false) => {
@@ -132,6 +136,13 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
 
   useEffect(() => {
     void carregar();
+    pastasApi
+      .get<{ ligado: boolean }>("/robo")
+      .then((r) => setRobo(r.ligado))
+      .catch(() => setRobo(null));
+    // Volta do pedido novo (ou link): abre o pedido.
+    const pedido = new URLSearchParams(window.location.search).get("aberto");
+    if (pedido) setAberto(pedido);
     pastasApi
       .get<ListasDoFormulario>("/listas")
       .then(setListas)
@@ -178,6 +189,18 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
     }
   }
 
+  async function mudarRobo(ligado: boolean) {
+    const texto = ligado
+      ? "Ligar o envio automático? Cada pedido novo vai sozinho ao robô: abre a pasta no VIOS (se ainda não existe) e lança as tarefas."
+      : "Desligar o envio automático? Os pedidos novos ficam na fila do cadastro (o botão Mandar ao robô continua funcionando).";
+    if (!window.confirm(texto)) return;
+    try {
+      setRobo((await pastasApi.patch<{ ligado: boolean }>("/robo", { ligado })).ligado);
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    }
+  }
+
   async function assumir(s: Solicitacao) {
     setAssumindo(s.id);
     setErro(null);
@@ -208,6 +231,18 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
               <Selo tom={central.erro ? "perigo" : "neutro"} titulo={central.erro ?? "A lista do SharePoint é lida ao abrir a tela (no máximo a cada 3 minutos) e no Atualizar."}>
                 Central lida {central.lidaEm ? quando(central.lidaEm) : "ainda não"}
               </Selo>
+              {robo !== null ? (
+                dados?.ator.admin ? (
+                  <Button variant="ghost" size="xs" onClick={() => void mudarRobo(!robo)} title="Mandar os pedidos novos ao robô sozinho (só administradores)">
+                    <Bot />
+                    Envio ao robô: {robo ? "automático" : "desligado"}
+                  </Button>
+                ) : (
+                  <Selo tom={robo ? "sucesso" : "neutro"} icone={Bot}>
+                    Envio ao robô {robo ? "automático" : "desligado"}
+                  </Selo>
+                )
+              ) : null}
             </div>
           ) : (
             <span className="text-sm text-muted-foreground">{DESCRICAO_VISAO[visao]}</span>
@@ -233,7 +268,7 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
             opcoes={areas.map(([valor, n]) => ({ valor, rotulo: valor, contagem: n }))}
           />
         ) : null}
-        <Button onClick={() => setNovo(true)}>
+        <Button onClick={() => router.push("/operacoes-legais/pastas/solicitacoes/novo")}>
           <Plus />
           Novo pedido
         </Button>
@@ -358,19 +393,7 @@ function Pastas({ visao }: { visao: VisaoPastas }) {
         </Painel>
       ) : null}
 
-      <DetalhePedido id={aberto} listas={listas} central={central} aoFechar={() => setAberto(null)} aoMudar={() => void carregar(true)} />
-      <FormularioPedido
-        aberto={novo}
-        modo="novo"
-        listas={listas}
-        aoFechar={() => setNovo(false)}
-        aoSalvar={(id) => {
-          setNovo(false);
-          setAviso("Pedido enviado ao cadastro.");
-          void carregar(true);
-          setAberto(id);
-        }}
-      />
+      <DetalhePedido id={aberto} listas={listas} aoFechar={() => setAberto(null)} aoMudar={() => void carregar(true)} />
     </div>
   );
 }

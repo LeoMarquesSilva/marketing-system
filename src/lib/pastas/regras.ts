@@ -53,6 +53,10 @@ export function acoesPermitidas(
       if (ator.trata || (minha && !s.assumidoPor)) acoes.push("editar");
       if (ator.trata || minha) acoes.push("cancelar");
       break;
+    case "robo":
+      // Com o robô: o cadastro pode tirar dele e seguir à mão (o que já estiver na fila do SAMA continua lá).
+      if (ator.trata) acoes.push("assumir", "cancelar");
+      break;
     case "corrigir":
       if (ator.trata || minha) acoes.push("corrigir", "cancelar");
       break;
@@ -69,14 +73,14 @@ export function acoesPermitidas(
 
 /** Status de onde cada ação parte (a gravação confere, para duas pessoas não mexerem no mesmo pedido ao mesmo tempo). */
 export const STATUS_DA_ACAO: Record<AcaoSolicitacao, readonly StatusSolicitacao[]> = {
-  assumir: ["pendente"],
+  assumir: ["pendente", "robo"],
   soltar: ["pendente"],
   concluir: ["pendente"],
   devolver: ["pendente"],
   editar: ["pendente"],
   conferir: ["conferir"],
   voltar: ["conferir"],
-  cancelar: ["pendente", "corrigir"],
+  cancelar: ["pendente", "robo", "corrigir"],
   corrigir: ["corrigir"],
   reabrir: ["cumprido", "cancelado"],
 };

@@ -1,4 +1,6 @@
-import { comAtor, lerJson } from "@/lib/pastas/server";
+import { after } from "next/server";
+import { alterarPedido, mandarAoRobo } from "@/lib/pastas/pedido-server";
+import { comAtor, emSegundoPlano, lerJson } from "@/lib/pastas/server";
 import { agir, detalheDaSolicitacao } from "@/lib/pastas/solicitacoes-server";
 
 export const dynamic = "force-dynamic";
@@ -6,16 +8,25 @@ export const maxDuration = 60;
 
 type Contexto = { params: Promise<{ id: string }> };
 
-/** O pedido inteiro (com a observação), o histórico e o que o usuário pode fazer com ele agora. */
+/** O pedido inteiro (com a observação e as tarefas), o histórico e o que o usuário pode fazer com ele agora. */
 export async function GET(_request: Request, { params }: Contexto) {
   const { id } = await params;
   return comAtor((ator) => detalheDaSolicitacao(id, ator));
 }
 
 /**
- * Uma ação da esteira. Corpo: { acao, link?, inconsistencia?, motivo?, dados?, resposta? }.
+ * Uma ação da esteira. Corpo: { acao, link?, inconsistencia?, motivo?, dados?, resposta? }. Editar ou corrigir um pedido
+ * novo leva também `agendamentos` (as tarefas do editor); a correção volta para o robô.
  */
 export async function PATCH(request: Request, { params }: Contexto) {
   const { id } = await params;
-  return comAtor(async (ator) => agir(id, await lerJson(request), ator));
+  return comAtor(async (ator) => {
+    const corpo = await lerJson(request);
+    if ((corpo.acao === "editar" || corpo.acao === "corrigir") && Array.isArray(corpo.agendamentos)) {
+      await alterarPedido(id, corpo, corpo.acao, ator);
+      if (corpo.acao === "corrigir") after(emSegundoPlano(() => mandarAoRobo(id, { autor: ator.nome, automatico: true })));
+      return detalheDaSolicitacao(id, ator);
+    }
+    return agir(id, corpo, ator);
+  });
 }

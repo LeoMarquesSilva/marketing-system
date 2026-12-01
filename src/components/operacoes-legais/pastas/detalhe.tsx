@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import {
   Ban,
+  Bot,
   CircleCheck,
   ExternalLink,
   FolderCheck,
@@ -18,11 +20,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ciDoLink } from "@/lib/pastas/regras";
-import type { AcaoSolicitacao, DadosDaSolicitacao, EstadoDaCentral, EventoDaSolicitacao, ListasDoFormulario, Solicitacao } from "@/lib/pastas/tipos";
+import type { AcaoSolicitacao, DadosDaSolicitacao, EventoDaSolicitacao, ListasDoFormulario, Solicitacao } from "@/lib/pastas/tipos";
+import { CapaParaAberturaDePasta } from "../vistagem/capa-abertura-ui";
 import { Seletor } from "../vistagem/seletor";
 import { Aviso, Carregando, Selo } from "../vistagem/ui";
 import { SeloStatus, SeloTipo, dataCurta, mensagemDeErro, pastasApi, quando } from "./comum";
 import { FormularioPedido, type ModoDoFormulario } from "./formulario";
+import { SituacaoNoRobo, TarefasDoPedido } from "./pedido-no-robo";
 
 interface Detalhe {
   solicitacao: Solicitacao;
@@ -87,13 +91,11 @@ function LinkVios({ link }: { link: string }) {
 export function DetalhePedido({
   id,
   listas,
-  central,
   aoFechar,
   aoMudar,
 }: {
   id: string | null;
   listas: ListasDoFormulario | null;
-  central: EstadoDaCentral | null;
   aoFechar: () => void;
   aoMudar: () => void;
 }) {
@@ -105,6 +107,7 @@ export function DetalhePedido({
   const [motivo, setMotivo] = useState("");
   const [inconsistencia, setInconsistencia] = useState("");
   const [formulario, setFormulario] = useState<ModoDoFormulario | null>(null);
+  const router = useRouter();
 
   const carregar = useCallback(async () => {
     if (!id) return;
@@ -141,7 +144,24 @@ export function DetalhePedido({
     }
   }
 
+  async function mandarAoRobo() {
+    if (!id) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      setDetalhe(await pastasApi.post<Detalhe>(`/${id}/robo`));
+      aoMudar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
   const s = detalhe?.solicitacao ?? null;
+  // Pedido novo (com o editor da Vistagem): tarefas, robô e capa. Os da Central do SharePoint seguem o formulário antigo.
+  const novo = Boolean(s?.escritorio);
+  const editarNaPagina = (acao: "editar" | "corrigir") => router.push(`/operacoes-legais/pastas/solicitacoes/novo?pedido=${id}&acao=${acao}`);
   // Mesmo objeto enquanto o pedido não muda: o formulário só recomeça quando abre.
   const inicialDoFormulario = useMemo(() => (s ? dadosDoPedido(s) : null), [s]);
   const pode =(acao: AcaoSolicitacao) => Boolean(detalhe?.acoes.includes(acao));
@@ -201,30 +221,62 @@ export function DetalhePedido({
 
             {s ? (
               <>
-                <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-                  <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
-                  <Linha rotulo="Tipo de ação">{s.tipoAcao ?? "—"}</Linha>
-                  <Linha rotulo="Departamento">{s.departamento ?? "—"}</Linha>
-                  <Linha rotulo="Área / equipe">{s.area ?? "—"}</Linha>
-                  <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
-                  <Linha rotulo="Descrição">{s.descricao || "—"}</Linha>
-                  <Linha rotulo="Enviar">
-                    <Etapa {...s.enviar} />
-                  </Linha>
-                  <Linha rotulo="Revisar">
-                    <Etapa {...s.revisar} />
-                  </Linha>
-                  <Linha rotulo="Protocolo">
-                    <Etapa {...s.protocolo} />
-                  </Linha>
-                </dl>
-
-                <section className="space-y-1.5">
-                  <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Publicação / observação / fluxo de agendamento</h3>
-                  <div className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3 text-sm">
-                    {s.observacao || "—"}
-                  </div>
-                </section>
+                {novo ? (
+                  <>
+                    <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                      <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
+                      <Linha rotulo="Ação">{s.tipoAcao ?? "—"}</Linha>
+                      <Linha rotulo="Área">{s.escritorio ?? "—"}</Linha>
+                      <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
+                      {s.dataReferencia ? <Linha rotulo="Intimação">{dataCurta(s.dataReferencia)}</Linha> : null}
+                    </dl>
+                    <section className="space-y-1.5">
+                      <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Tarefas pedidas</h3>
+                      <TarefasDoPedido tarefas={s.tarefas ?? []} criadas={s.robo?.tarefas} />
+                    </section>
+                    {s.observacao ? (
+                      <section className="space-y-1.5">
+                        <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Observação para o cadastro</h3>
+                        <div className="whitespace-pre-wrap break-words rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3 text-sm">{s.observacao}</div>
+                      </section>
+                    ) : null}
+                    <SituacaoNoRobo s={s} />
+                    {s.status === "pendente" && !s.pastaCi && detalhe?.acoes.includes("concluir") ? (
+                      <section className="space-y-1.5">
+                        <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Capa para a abertura no VIOS</h3>
+                        <CapaParaAberturaDePasta key={s.id} publicacaoId={s.id} base={`/api/operacoes-legais/pastas/${s.id}/capa`} />
+                      </section>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                      <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
+                      <Linha rotulo="Tipo de ação">{s.tipoAcao ?? "—"}</Linha>
+                      <Linha rotulo="Departamento">{s.departamento ?? "—"}</Linha>
+                      <Linha rotulo="Área / equipe">{s.area ?? "—"}</Linha>
+                      <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
+                      <Linha rotulo="Descrição">{s.descricao || "—"}</Linha>
+                      <Linha rotulo="Enviar">
+                        <Etapa {...s.enviar} />
+                      </Linha>
+                      <Linha rotulo="Revisar">
+                        <Etapa {...s.revisar} />
+                      </Linha>
+                      <Linha rotulo="Protocolo">
+                        <Etapa {...s.protocolo} />
+                      </Linha>
+                    </dl>
+    
+                    <section className="space-y-1.5">
+                      <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Publicação / observação / fluxo de agendamento</h3>
+                      <div className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3 text-sm">
+                        {s.observacao || "—"}
+                      </div>
+                    </section>
+    
+                  </>
+                )}
 
                 <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-[#e6eef0] pt-3 text-sm">
                   <Linha rotulo="Com quem">{s.assumidoPor ? `${s.assumidoPor}${s.assumidoEm ? ` desde ${quando(s.assumidoEm)}` : ""}` : "Ninguém assumiu ainda"}</Linha>
@@ -320,7 +372,7 @@ export function DetalhePedido({
                   </Button>
                 ) : null}
                 {pode("editar") ? (
-                  <Button variant="outline" size="sm" onClick={() => setFormulario("editar")} disabled={salvando}>
+                  <Button variant="outline" size="sm" onClick={() => (novo ? editarNaPagina("editar") : setFormulario("editar"))} disabled={salvando}>
                     <PencilLine />
                     Editar
                   </Button>
@@ -364,6 +416,12 @@ export function DetalhePedido({
                     {s.assumidoPor ? "Pegar para mim" : "Assumir"}
                   </Button>
                 ) : null}
+                {pode("concluir") && novo ? (
+                  <Button variant="outline" size="sm" onClick={() => void mandarAoRobo()} disabled={salvando} title="Abre a pasta (se ainda não existe) e lança as tarefas pelo robô">
+                    <Bot />
+                    Mandar ao robô
+                  </Button>
+                ) : null}
                 {pode("concluir") ? (
                   <Button size="sm" onClick={abrirPainel("concluir")} disabled={salvando}>
                     <FolderCheck />
@@ -371,7 +429,7 @@ export function DetalhePedido({
                   </Button>
                 ) : null}
                 {pode("corrigir") ? (
-                  <Button size="sm" onClick={() => setFormulario("corrigir")} disabled={salvando}>
+                  <Button size="sm" onClick={() => (novo ? editarNaPagina("corrigir") : setFormulario("corrigir"))} disabled={salvando}>
                     <PencilLine />
                     Corrigir e reenviar
                   </Button>

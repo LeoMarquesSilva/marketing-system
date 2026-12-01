@@ -4,6 +4,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { canRequestPastas, hasPastasAccess, isAdminRole } from "@/lib/access-control";
 import { requireSessionUser } from "@/lib/api-auth";
+import { VistagemError } from "@/lib/vistagem/errors";
 import type { AtorPastas } from "./tipos";
 
 /** Erro com status HTTP, como o da Pauta e o da Vistagem. */
@@ -77,6 +78,8 @@ export function exigirQueTrata(ator: AtorPastas): void {
 
 export function respostaDeErro(error: unknown): NextResponse {
   if (error instanceof PastasError) return NextResponse.json({ error: error.message, erros: error.erros }, { status: error.status });
+  // As tarefas e a capa são validadas pelas regras da Vistagem: a mensagem dela vai como está.
+  if (error instanceof VistagemError) return NextResponse.json({ error: error.message }, { status: error.status });
   const message = error instanceof Error ? error.message : "";
   if (/não autenticado/i.test(message)) return NextResponse.json({ error: message }, { status: 401 });
   if (/sem permissão|inativo/i.test(message)) return NextResponse.json({ error: message }, { status: 403 });

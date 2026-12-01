@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { listasDaCapa } from "@/lib/vistagem/capa-abertura-server";
 import { exigirAcessoVistagem, respostaDeErro } from "@/lib/vistagem/http";
+import { exigirAtor } from "@/lib/pastas/server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -15,7 +16,11 @@ const VALIDADE_S = 30 * 60;
  */
 export async function GET() {
   try {
-    await exigirAcessoVistagem();
+    // A capa também se completa na Abertura de Pastas (o cadastro, com a chave de lá, sem a da Vistagem).
+    await exigirAcessoVistagem().catch(async (erro: unknown) => {
+      const ator = await exigirAtor().catch(() => null);
+      if (!ator?.trata) throw erro;
+    });
     return NextResponse.json({ listas: await listasDaCapa() }, { headers: { "Cache-Control": `private, max-age=${VALIDADE_S}` } });
   } catch (error) {
     return respostaDeErro(error, "Não foi possível carregar as listas do VIOS para a capa.");

@@ -148,10 +148,14 @@ const capasGuardadas = new Map<string, { em: number; capa: CapaSemListas }>();
 export function CapaParaAberturaDePasta({
   publicacaoId,
   onPastaAberta,
+  base,
 }: {
+  /** Id da publicação ou, com `base`, do pedido de abertura (chave da capa guardada nesta página). */
   publicacaoId: string;
   /** Depois da abertura de verdade: a CI nova, para a Triagem Manual liberar com ela (a publicação continua aqui). */
   onPastaAberta?: (ci: string) => void;
+  /** Rota da capa (GET/PATCH, /abrir e /datajud): a do pedido de abertura de pasta; sem ela, a da publicação. */
+  base?: string;
 }) {
   const [capa, setCapa] = useState<CapaParaAbertura | null>(null);
   const [erro, setErro] = useState("");
@@ -162,7 +166,7 @@ export function CapaParaAberturaDePasta({
   const [aberturaReal, setAberturaReal] = useState(false);
   const [pastaAberta, setPastaAberta] = useState<AberturaReal["pastaAberta"]>(null);
   const avisada = useRef<string | null>(null);
-  const url = `/api/operacoes-legais/vistagem/publicacoes/${publicacaoId}/capa`;
+  const url = base ?? `/api/operacoes-legais/vistagem/publicacoes/${publicacaoId}/capa`;
   const naFila = abertura.pedidos[0] ? NA_FILA.has(abertura.pedidos[0].status) : false;
 
   // Só mexe no estado: fica a mesma função entre as renderizações (o efeito de leitura não roda de novo por causa dela).

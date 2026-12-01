@@ -3,7 +3,7 @@
 import { useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { Ban, BriefcaseBusiness, CircleCheck, ClipboardCheck, FolderPlus, FolderSymlink, LoaderCircle, RotateCcw, UserRound } from "lucide-react";
+import { Ban, Bot, BriefcaseBusiness, CircleCheck, ClipboardCheck, FolderPlus, FolderSymlink, LoaderCircle, RotateCcw, UserRound } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { canSeePastasPath } from "@/lib/access-control";
 import { authFetch } from "@/lib/auth-fetch";
@@ -130,6 +130,8 @@ export function SeloStatus({ s }: { s: Pick<Solicitacao, "status" | "assumidoPor
       ) : (
         <Selo tom="alerta">Na fila, sem dono</Selo>
       );
+    case "robo":
+      return <Selo tom="marca" icone={Bot}>{ROTULO_STATUS.robo}</Selo>;
     case "corrigir":
       return <Selo tom="perigo" icone={RotateCcw}>{ROTULO_STATUS.corrigir}</Selo>;
     case "conferir":

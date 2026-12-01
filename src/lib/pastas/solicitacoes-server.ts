@@ -28,7 +28,9 @@ import {
   type EventoDaSolicitacao,
   type ListasDoFormulario,
   type Solicitacao,
+  type RoboDoPedido,
   type StatusSolicitacao,
+  type TarefaDoPedido,
 } from "./tipos";
 
 /* ------------------------------------------------------------------ linhas do banco */
@@ -39,8 +41,9 @@ const quando = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
 
 /** Sem a observação, que pode ter a publicação inteira: a lista não precisa dela (o detalhe lê). */
 const COLUNAS_LISTA =
-  "id, tipo, status, origem, processo, descricao, departamento, area, tipo_acao, cliente, demanda_risco, enviar_responsavel, enviar_data, revisar_responsavel, revisar_data, protocolo_responsavel, protocolo_data, solicitante, solicitante_user_id, assumido_por, assumido_em, inconsistencia, inconsistencia_motivo, devolvido_em, devolvido_por, corrigido_em, link_vios, feito_em, feito_por, conferido_em, conferido_por, cancelado_em, cancelado_por, cancelado_motivo, sharepoint_id, sharepoint_status, sharepoint_modificado_em, sharepoint_pendente_desde, sharepoint_erro, sharepoint_anexos, criado_em, atualizado_em";
-const COLUNAS = `${COLUNAS_LISTA}, observacao`;
+  "id, tipo, status, origem, processo, descricao, departamento, area, tipo_acao, cliente, demanda_risco, enviar_responsavel, enviar_data, revisar_responsavel, revisar_data, protocolo_responsavel, protocolo_data, solicitante, solicitante_user_id, assumido_por, assumido_em, inconsistencia, inconsistencia_motivo, devolvido_em, devolvido_por, corrigido_em, link_vios, feito_em, feito_por, conferido_em, conferido_por, cancelado_em, cancelado_por, cancelado_motivo, sharepoint_id, sharepoint_status, sharepoint_modificado_em, sharepoint_pendente_desde, sharepoint_erro, sharepoint_anexos, criado_em, atualizado_em, escritorio, data_referencia, pasta_ci, robo, publicacao_id";
+/** O detalhe traz também a observação e as tarefas. */
+const COLUNAS = `${COLUNAS_LISTA}, observacao, tarefas`;
 
 export function paraSolicitacao(l: Linha): Solicitacao {
   return {
@@ -82,6 +85,12 @@ export function paraSolicitacao(l: Linha): Solicitacao {
     sharepointStatus: s(l.sharepoint_status),
     sharepointErro: s(l.sharepoint_erro),
     sharepointAnexos: Boolean(l.sharepoint_anexos),
+    escritorio: s(l.escritorio),
+    dataReferencia: s(l.data_referencia),
+    tarefas: Array.isArray(l.tarefas) ? (l.tarefas as TarefaDoPedido[]) : null,
+    pastaCi: s(l.pasta_ci),
+    robo: l.robo && typeof l.robo === "object" ? (l.robo as RoboDoPedido) : null,
+    publicacaoId: s(l.publicacao_id),
   };
 }
 
@@ -181,6 +190,8 @@ function marcasDaEtapa(x: DaCentral, antes: StatusSolicitacao | null): Linha {
       return { cancelado_em: em, cancelado_por: x.editor };
     case "pendente":
       return antes === "corrigir" ? { corrigido_em: em } : {};
+    case "robo":
+      return {};
   }
 }
 
@@ -456,8 +467,9 @@ export async function agir(id: string, corpo: Record<string, unknown>, ator: Ato
   let detalhe: string | null = null;
   switch (acao) {
     case "assumir":
-      mudanca = { assumido_por: ator.nome, assumido_em: agora };
-      detalhe = pedido.assumidoPor ? `Estava com ${pedido.assumidoPor}` : null;
+      // Tirado do robô: volta à fila do cadastro, com quem assumiu.
+      mudanca = { assumido_por: ator.nome, assumido_em: agora, ...(pedido.status === "robo" ? { status: "pendente" } : {}) };
+      detalhe = pedido.status === "robo" ? "Tirou do robô para seguir à mão" : pedido.assumidoPor ? `Estava com ${pedido.assumidoPor}` : null;
       break;
     case "soltar":
       mudanca = { assumido_por: null, assumido_em: null };

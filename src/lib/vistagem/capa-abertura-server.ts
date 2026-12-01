@@ -227,31 +227,51 @@ export type CapaSemListas = Omit<CapaParaAbertura, "listas">;
  */
 export async function capaSemListas(id: string, { fresco = false }: { fresco?: boolean } = {}): Promise<CapaSemListas> {
   const { linha: data, podeEditar } = await lerPublicacaoDaCapa(id);
-  const numero = (data.numero_processo ?? data.numero_processo_original) as string;
-  const cnj = lerCnj(numero);
-  if (!cnj) throw new VistagemError("Número de processo inválido para buscar a capa.", 422);
   const sugestao = data.sugestao_triagem;
-  const area = data.escritorio_responsavel ?? sugestao?.escritorio ?? null;
-  const grupo = data.grupo_cliente ?? sugestao?.grupo ?? null;
+  return capaDosDados(
+    {
+      numero: (data.numero_processo ?? data.numero_processo_original) as string,
+      area: data.escritorio_responsavel ?? sugestao?.escritorio ?? null,
+      grupo: data.grupo_cliente ?? sugestao?.grupo ?? null,
+      cliente: sugestao?.cliente ?? sugestao?.referencia?.cliente ?? null,
+      demandaRisco: Boolean(data.demanda_risco ?? sugestao?.demandaRisco),
+    },
+    data.capa_ajustes ?? {},
+    { fresco, podeEditar }
+  );
+}
+
+/**
+ * A capa a partir do número e do que já se sabe do processo (área, grupo, cliente, risco): DJEN, e-SAJ e o par
+ * responsável/auxiliar das pastas do grupo, com as edições por cima. Serve à publicação sem pasta e ao pedido de
+ * abertura de pasta (Abertura de Pastas, 01/12/2026).
+ */
+export async function capaDosDados(
+  base: { numero: string; area: string | null; grupo: string | null; cliente: string | null; demandaRisco: boolean },
+  ajustes: AjustesDaCapa,
+  { fresco = false, podeEditar = true }: { fresco?: boolean; podeEditar?: boolean } = {}
+): Promise<CapaSemListas> {
+  const cnj = lerCnj(base.numero);
+  if (!cnj) throw new VistagemError("Número de processo inválido para buscar a capa.", 422);
   const [{ djen, esaj }, usuarios] = await Promise.all([fontesDoProcesso(cnj.digitos, urlDoEsaj(cnj), fresco), usuariosDoVios()]);
-  const par = await parDasPastasDoGrupo(grupo, area, usuarios).catch((erro: unknown) => {
+  const par = await parDasPastasDoGrupo(base.grupo, base.area, usuarios).catch((erro: unknown) => {
     console.error("[vistagem] par das pastas do grupo", mensagem(erro));
     return null;
   });
   return {
     dados: {
-      numero,
+      numero: base.numero,
       djen: djen.capa,
       esaj: esaj?.capa ?? null,
       datajud: null,
-      area,
-      grupo,
-      cliente: sugestao?.cliente ?? sugestao?.referencia?.cliente ?? null,
+      area: base.area,
+      grupo: base.grupo,
+      cliente: base.cliente,
       par,
-      demandaRisco: Boolean(data.demanda_risco ?? sugestao?.demandaRisco),
+      demandaRisco: base.demandaRisco,
     },
     fontes: { djen: djen.status, esaj: esaj?.status ?? null },
-    ajustes: data.capa_ajustes ?? {},
+    ajustes,
     podeEditar,
     geradaEm: new Date().toISOString(),
   };
@@ -395,7 +415,7 @@ export interface AberturaDaPublicacao {
 }
 
 /** Grupo do cliente pelas pastas que ele já tem no VIOS (o mais frequente), ou o que a triagem sugeriu. */
-async function grupoDoCliente(cliente: string | null, sugerido: string | null): Promise<string | null> {
+export async function grupoDoCliente(cliente: string | null, sugerido: string | null): Promise<string | null> {
   if (cliente) {
     const listas = await listasDoProcessoCompleto().catch(() => null);
     const achado = listas?.clientes.find((item) => chaveNome(item.nome) === chaveNome(cliente));

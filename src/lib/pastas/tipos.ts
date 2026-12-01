@@ -24,23 +24,25 @@ export const DESCRICAO_TIPO: Record<TipoSolicitacao, string> = {
 };
 
 /**
- * Etapas: Pendente (na fila do cadastro, com ou sem dono) → Feito, a conferir (o cadastro abriu no VIOS e colou o link;
- * na lista é "Iniciado") → Cumprido. Do Pendente pode voltar ao jurídico ("Jurídico - Corrigir") ou ser cancelado.
+ * Etapas: o pedido do jurídico vai sozinho ao robô ("Com o robô": abre a pasta e lança as tarefas) e chega como "Feito,
+ * a conferir"; o que o robô não consegue (capa incompleta, erro) fica Pendente na fila do cadastro, que abre no VIOS e
+ * cola o link. Conferido, Cumprido. Do Pendente pode voltar ao jurídico ("Jurídico - Corrigir") ou ser cancelado.
  */
-export type StatusSolicitacao = "pendente" | "corrigir" | "conferir" | "cumprido" | "cancelado";
+export type StatusSolicitacao = "pendente" | "robo" | "corrigir" | "conferir" | "cumprido" | "cancelado";
 
-export const STATUS: readonly StatusSolicitacao[] = ["pendente", "corrigir", "conferir", "cumprido", "cancelado"];
+export const STATUS: readonly StatusSolicitacao[] = ["pendente", "robo", "corrigir", "conferir", "cumprido", "cancelado"];
 
 export const ROTULO_STATUS: Record<StatusSolicitacao, string> = {
   pendente: "Pendente",
+  robo: "Com o robô",
   corrigir: "Com o jurídico para corrigir",
   conferir: "Feito, a conferir",
   cumprido: "Cumprido",
   cancelado: "Cancelado",
 };
 
-/** Abertas: ainda pedem alguém da esteira. */
-export const STATUS_ABERTOS: readonly StatusSolicitacao[] = ["pendente", "corrigir", "conferir"];
+/** Abertas: ainda pedem alguém da esteira (ou o robô). */
+export const STATUS_ABERTOS: readonly StatusSolicitacao[] = ["pendente", "robo", "corrigir", "conferir"];
 
 /** Motivos da devolução ao jurídico: as opções da coluna "INCONSISTÊNCIA - JURÍDICO" da lista. */
 export const INCONSISTENCIAS = [
@@ -101,10 +103,75 @@ export interface DadosDaSolicitacao {
   protocolo: Etapa;
 }
 
+/**
+ * O pedido novo (01/12/2026): o processo pelo CNJ, a área da Vistagem e as tarefas no editor dela. Sem tarefas, só abre
+ * a pasta. Descrição, departamento e tipo saem daqui (`descricaoDasTarefas`).
+ */
+export interface DadosDoPedido {
+  /** CNJ como digitado (20 dígitos). */
+  processo: string;
+  /** Área como a Vistagem escreve (ESCRITORIOS). */
+  escritorio: string;
+  cliente: string | null;
+  tipoAcao: string | null;
+  demandaRisco: boolean;
+  /** Data da intimação/publicação, se o jurídico quiser contar os prazos dela. */
+  dataReferencia: string | null;
+  observacao: string;
+}
+
+/** Uma tarefa do pedido como a Vistagem valida (o robô lança na pasta). */
+export interface TarefaDoPedido {
+  etiqueta: "PRAZO" | "PROVIDENCIA" | "COMPROMISSO";
+  tarefa: string;
+  tarefaId: string;
+  data: string;
+  dataFatal: string | null;
+  diasPrazo: number | null;
+  contagemPrazo: "uteis" | "corridos" | null;
+  origemPrazo: string | null;
+  hora: string | null;
+  horaFim: string | null;
+  dataLimite: string | null;
+  responsavel: string;
+  responsavelId: string;
+  revisor: string | null;
+  revisorId: string | null;
+  observacao: string | null;
+  fluxoDatas: { caminho: string[]; data?: string; responsaveis?: string[] }[];
+}
+
+/** Situação do pedido no robô (coluna `robo`). */
+export interface RoboDoPedido {
+  /**
+   * fila: abertura e/ou tarefas na fila do SAMA; capa: falta completar a capa (fica com o cadastro); desligado: a
+   * abertura de verdade está desligada nas Configurações da Vistagem; erro: o robô falhou (fica com o cadastro);
+   * feito: o robô terminou.
+   */
+  situacao: "fila" | "capa" | "desligado" | "erro" | "feito";
+  enviadoEm?: string | null;
+  simulado?: boolean;
+  /** A pasta já existia no VIOS (SIOE): só as tarefas foram ao robô. */
+  pastaJaExistia?: boolean;
+  aberturaId?: string | null;
+  tarefasIds?: string[];
+  faltando?: string[];
+  erro?: string | null;
+  /** O que o robô criou: a tarefa, o CI no VIOS e a data (ou o erro). */
+  tarefas?: { tarefa: string; ci: string | null; data: string | null; erro?: string | null }[];
+}
+
 export interface Solicitacao extends DadosDaSolicitacao {
   id: string;
   status: StatusSolicitacao;
-  origem: "orquestra" | "sharepoint";
+  origem: "orquestra" | "sharepoint" | "vistagem";
+  /** Pedido novo (com o editor da Vistagem): a área, a data de referência, as tarefas, a pasta e o robô. */
+  escritorio: string | null;
+  dataReferencia: string | null;
+  tarefas: TarefaDoPedido[] | null;
+  pastaCi: string | null;
+  robo: RoboDoPedido | null;
+  publicacaoId: string | null;
   solicitante: string | null;
   solicitanteUserId: string | null;
   criadoEm: string;
@@ -165,6 +232,13 @@ export interface EstadoDaCentral {
   /** Última leitura da lista do SharePoint. */
   lidaEm: string | null;
   erro: string | null;
+}
+
+/** Listas do pedido novo: as do VIOS (como a capa da abertura usa) e as áreas da Vistagem. */
+export interface ListasDoPedido {
+  escritorios: string[];
+  clientes: { nome: string; grupo: string | null }[];
+  acoes: string[];
 }
 
 export interface ListasDoFormulario {
