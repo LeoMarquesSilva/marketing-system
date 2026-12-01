@@ -39,6 +39,9 @@ export const processosApi = {
   /** Baixa a planilha da Carteira Trabalhista (os processos filtrados na tela). */
   baixarCarteiraTrabalhista: async (ids: string[] | null) => baixar(`${BASE}/trabalhista`, ids, "carteira-trabalhista.xlsx"),
   /** Baixa a planilha dos acordos trabalhistas (os processos filtrados na tela), para o cliente indicar o valor máximo. */
+  /** Baixa o Relatório de rescisão indireta (os processos filtrados na tela; com `grupo`, só os desse grupo). */
+  baixarRelatorioRescisao: async (ids: string[] | null, grupo: string | null) =>
+    baixar(`${BASE}/trabalhista/rescisao`, ids, "relatorio-rescisao-indireta.xlsx", grupo ? { grupo } : {}),
   baixarAcordosTrabalhistas: async (ids: string[] | null) => baixar(`${BASE}/acordos-trabalhistas/planilha`, ids, "acordos-trabalhistas.xlsx"),
   /** Sobe a planilha devolvida pelo cliente (valor máximo para acordo por processo). */
   importarAcordosTrabalhistas: async <T,>(arquivo: File) => {
@@ -48,8 +51,8 @@ export const processosApi = {
   },
 };
 
-async function baixar(endereco: string, ids: string[] | null, padrao: string): Promise<void> {
-  const resposta = await authFetch(endereco, comCorpo("POST", ids ? { ids } : {}));
+async function baixar(endereco: string, ids: string[] | null, padrao: string, extra: Record<string, unknown> = {}): Promise<void> {
+  const resposta = await authFetch(endereco, comCorpo("POST", ids ? { ...extra, ids } : extra));
   if (!resposta.ok) throw new Error(((await resposta.json().catch(() => null)) as { error?: string } | null)?.error ?? "Não foi possível gerar a planilha.");
   const nome = /filename="([^"]+)"/.exec(resposta.headers.get("Content-Disposition") ?? "")?.[1] ?? padrao;
   const url = URL.createObjectURL(await resposta.blob());

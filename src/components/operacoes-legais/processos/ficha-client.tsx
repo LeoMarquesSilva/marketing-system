@@ -46,6 +46,7 @@ import { ValorAtualizado, identificacaoDoProcesso } from "./memoria-calculo";
 import { PainelRecCredito } from "./rec-credito-painel";
 import { AcordoNaFicha } from "./acordo-na-ficha";
 import { PainelTrabalhista } from "./trabalhista-painel";
+import { PainelDaTriagem } from "./triagem-rescisao";
 import { ehTrabalhista } from "@/lib/processos/trabalhista";
 import { PainelSugestoes } from "./sugestoes-painel";
 import { VisualizadorAutos } from "./visualizador-autos";
@@ -493,6 +494,7 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
                   void carregar();
                 }}
               />
+              <PainelDaTriagem processoId={processo.id} atualizacao={versaoRec} onErro={setErro} />
               {sugestoesDaFicha}
               {(["decisoes", "prescricao"] as const).map((grupo) => {
                 const titulo = GRUPOS_CAMPO.find((item) => item.id === grupo)?.rotulo ?? grupo;

@@ -21,6 +21,8 @@ import { campoPorChave } from "./campos";
 import { ehTrabalhista } from "./trabalhista";
 import { ESQUEMA_LEITURA_TRABALHISTA, instrucoesDaLeituraTrabalhista, juntarLeiturasTrabalhistas, sugestoesTrabalhistas, type LeituraDosAutosTrabalhista } from "./trabalhista-leitura";
 import { itensTrabalhistasDoProcesso } from "./trabalhista-server";
+import { rescisaoDaLeitura } from "./rescisao-indireta-leitura";
+import { gravarRescisaoDaLeitura } from "./rescisao-indireta-server";
 import { db, falhou } from "./server";
 import {
   ESQUEMA_LEITURA,
@@ -313,6 +315,7 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
     const sugestoes: SugestaoNova[] = [];
     let fatosLidos: FatoDosAutos[];
     let lidoDosAcordos: LeituraDosAutos["acordos"];
+    let avisoDaTriagem: string | null = null;
     if (trabalhista) {
       const leitura = juntarLeiturasTrabalhistas(leituras.flatMap((item) => (item.tipo === "trabalhista" ? [item.leitura] : [])));
       sugestoes.push(...montarSugestoes(leitura, contexto, texto.paginas));
@@ -320,6 +323,22 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
       sugestoes.push(...sugestoesTrabalhistas(leitura.trabalhista, await itensTrabalhistasDoProcesso(documento.processoId), criarConferidor(texto.paginas)));
       fatosLidos = leitura.fatos;
       lidoDosAcordos = leitura.acordos;
+      // Triagem de rescisão indireta: gravada direto (é triagem, não cadastro), somada ao que já se sabia.
+      const rescisao = rescisaoDaLeitura(
+        leituras.flatMap((item) => (item.tipo === "trabalhista" && item.leitura.trabalhista?.rescisao ? [item.leitura.trabalhista.rescisao] : [])),
+        leitura.trabalhista.pedidos.filter((pedido) => pedido.decisao === "inicial").map((pedido) => pedido.pedido),
+        texto.paginas,
+        documentoId,
+        criarConferidor(texto.paginas)
+      );
+      if (rescisao.temAlgo) {
+        try {
+          avisoDaTriagem = await gravarRescisaoDaLeitura(documento.processoId, documentoId, rescisao);
+        } catch (erro) {
+          console.error("[processos] triagem de rescisão indireta:", erro instanceof Error ? erro.message : erro);
+          avisoDaTriagem = "A triagem de rescisão indireta não pôde ser gravada nesta leitura.";
+        }
+      }
     } else {
       const leitura = juntarLeituras(leituras.flatMap((item) => (item.tipo === "geral" ? [item.leitura] : [])));
       sugestoes.push(...montarSugestoes(leitura, contexto, texto.paginas));
@@ -361,6 +380,7 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
 
     // A síntese do processo, redigida com os fatos de todos os pedaços. Falhar aqui não derruba o resto da leitura.
     const avisos: string[] = [];
+    if (avisoDaTriagem) avisos.push(avisoDaTriagem);
     const camposRedigidos = new Set<string>();
     const fatos = fatosParaSintese(fatosLidos);
     if (!fatos.length) {
