@@ -1,6 +1,6 @@
 import { prefillFromRecipient } from "@/lib/leads/server";
 import { normalizarOrigem } from "@/lib/leads/materiais";
-import { Ebook6x1Page } from "@/components/materiais/ebook-6x1-page";
+import { EbookMaterialPage } from "@/components/materiais/ebook-material-page";
 
 export const dynamic = "force-dynamic";
 
@@ -18,5 +18,5 @@ export default async function Material6x1({
   const { r, origem, utm_source } = await searchParams;
   const prefill = await prefillFromRecipient(r).catch(() => null);
   const utm = utm_source?.trim().slice(0, 80) || null;
-  return <Ebook6x1Page prefill={prefill} origem={normalizarOrigem(origem, utm)} utm={utm} />;
+  return <EbookMaterialPage slug="fim-da-escala-6x1" prefill={prefill} origem={normalizarOrigem(origem, utm)} utm={utm} />;
 }

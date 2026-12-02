@@ -1,33 +1,92 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowRight,
+  Calculator,
   CalendarDays,
   Check,
   CheckCircle2,
   Clock3,
   Download,
   Factory,
+  FileText,
   Handshake,
+  ListChecks,
   Loader2,
   ShieldAlert,
+  UsersRound,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { PERGUNTAS_6X1, PRODUTO_6X1 } from "@/lib/leads/qualificacao-6x1";
+import { ASSETS_PRODUTOS as ASSETS, materialOuErro } from "@/lib/leads/produtos";
+import { PRODUTO_6X1 } from "@/lib/leads/qualificacao-6x1";
+import { PRODUTO_FERIAS } from "@/lib/leads/qualificacao-ferias";
 import { formatarTelefone, PERFIS, type Origem, type Perfil } from "@/lib/leads/materiais";
 
-const ASSETS = "https://qwihfvagemzlyypeohpc.supabase.co/storage/v1/object/public/MARKETING-SYSTEM-EMAILS/produtos/";
 const POLITICA = "https://www.bismarchipires.com.br/politica-de-privacidade";
 const CHAVE_VISITANTE = "bp-materiais-visitante";
 
-const TOPICOS = [
-  { icon: Clock3, texto: "Jornada" },
-  { icon: CalendarDays, texto: "Descanso semanal" },
-  { icon: Handshake, texto: "Normas coletivas" },
-  { icon: Factory, texto: "Impactos operacionais" },
-  { icon: ShieldAlert, texto: "Riscos trabalhistas" },
-];
+/** Textos e tópicos da página de cada material. */
+interface ConteudoPagina {
+  titulo: ReactNode;
+  subtitulo: string;
+  capaAlt: string;
+  intro: string[];
+  topicos: { icon: LucideIcon; texto: string }[];
+  convite: string;
+  agradecimentoContato: string;
+  agradecimento: string;
+}
+
+const CONTEUDO: Record<string, ConteudoPagina> = {
+  [PRODUTO_6X1]: {
+    titulo: (
+      <>
+        Fim da escala <span className="text-[#BC8E48]">6x1</span>
+      </>
+    ),
+    subtitulo: "O que sua empresa precisa saber antes de tomar decisões.",
+    capaAlt: "Capa do e-book Fim da escala 6x1: sua empresa está preparada?",
+    intro: [
+      "Em meio a tantas informações desencontradas sobre a alteração da escala 6x1, o escritório Bismarchi | Pires preparou um e-book exclusivo para gestores, RHs e empresários.",
+      "De forma simples e objetiva, o material explica os pontos que realmente merecem atenção:",
+    ],
+    topicos: [
+      { icon: Clock3, texto: "Jornada" },
+      { icon: CalendarDays, texto: "Descanso semanal" },
+      { icon: Handshake, texto: "Normas coletivas" },
+      { icon: Factory, texto: "Impactos operacionais" },
+      { icon: ShieldAlert, texto: "Riscos trabalhistas" },
+    ],
+    convite: "Quer saber como a mudança afeta a sua empresa?",
+    agradecimentoContato: "Obrigado! O Dr. Daniel Pressatto vai entrar em contato para conversar sobre a adequação da sua empresa.",
+    agradecimento: "Obrigado pelas respostas. Se quiser conversar sobre a adequação da sua empresa, é só falar com a gente.",
+  },
+  [PRODUTO_FERIAS]: {
+    titulo: (
+      <>
+        <span className="text-[#BC8E48]">Férias</span> coletivas
+      </>
+    ),
+    subtitulo: "O que conferir antes de definir as datas na sua empresa.",
+    capaAlt: "Capa do e-book Férias coletivas: tudo o que gestores e profissionais de RH precisam saber",
+    intro: [
+      "As férias coletivas podem valer para toda a empresa ou apenas para alguns setores, mas têm regras próprias de prazo, comunicação e pagamento. O Bismarchi | Pires preparou um e-book gratuito para gestores, RHs e empresários.",
+      "Com o passo a passo e um checklist para conferir o planejamento, o material explica:",
+    ],
+    topicos: [
+      { icon: CalendarDays, texto: "Prazos e comunicação" },
+      { icon: Calculator, texto: "Pagamento com 1/3" },
+      { icon: UsersRound, texto: "Quem entra nas férias" },
+      { icon: FileText, texto: "Convenção coletiva" },
+      { icon: ListChecks, texto: "Checklist para preencher" },
+    ],
+    convite: "Quer saber se o planejamento da sua empresa está em ordem?",
+    agradecimentoContato: "Obrigado! O Dr. Daniel Pressatto vai entrar em contato para conversar sobre as férias coletivas da sua empresa.",
+    agradecimento: "Obrigado pelas respostas. Se quiser revisar as férias coletivas da sua empresa, é só falar com a gente.",
+  },
+};
 
 interface Prefill {
   recipientId: string;
@@ -116,15 +175,17 @@ function Opcoes<T extends string>({
 }
 
 function Perguntas({
+  perguntas,
   respostas,
   onChange,
 }: {
+  perguntas: ReturnType<typeof materialOuErro>["perguntas"];
   respostas: Record<string, string>;
   onChange: (id: string, valor: string) => void;
 }) {
   return (
     <ol className="space-y-6">
-      {PERGUNTAS_6X1.map((pergunta, index) => (
+      {perguntas.map((pergunta, index) => (
         <li key={pergunta.id} id={`pergunta-${pergunta.id}`}>
           <p className="flex gap-2 text-[15px] font-semibold leading-snug text-[#0D1E2E]">
             <span className="text-[#9C7434]">{index + 1}.</span>
@@ -142,7 +203,21 @@ function Perguntas({
   );
 }
 
-export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null; origem: Origem | null; utm: string | null }) {
+/** Página pública de um e-book do catálogo (src/lib/leads/produtos.ts), com o formulário e o download. */
+export function EbookMaterialPage({
+  slug,
+  prefill,
+  origem,
+  utm,
+}: {
+  slug: string;
+  prefill: Prefill | null;
+  origem: Origem | null;
+  utm: string | null;
+}) {
+  const material = materialOuErro(slug);
+  const conteudo = CONTEUDO[material.id];
+  const PERGUNTAS = material.perguntas;
   const [usarPrefill, setUsarPrefill] = useState(Boolean(prefill));
   const [nome, setNome] = useState("");
   const [email, setEmail] = useState("");
@@ -161,12 +236,12 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
   const visitante = useRef<string | null>(null);
   const comecou = useRef(false);
   const fluxoEmail = usarPrefill && Boolean(prefill);
-  const respondidas = useMemo(() => PERGUNTAS_6X1.filter((p) => respostas[p.id]).length, [respostas]);
+  const respondidas = useMemo(() => PERGUNTAS.filter((p) => respostas[p.id]).length, [PERGUNTAS, respostas]);
   const nomeSaudacao = fluxoEmail ? primeiroNome(prefill?.name) : null;
 
   const evento = (nomeEvento: "visita" | "inicio") => {
     const payload = JSON.stringify({
-      produto: PRODUTO_6X1,
+      produto: material.id,
       evento: nomeEvento,
       visitante: visitante.current,
       origem,
@@ -203,7 +278,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
   };
 
   const postar = async (body: Record<string, unknown>) => {
-    const res = await fetch("/api/materiais/fim-da-escala-6x1", {
+    const res = await fetch(`/api/materiais/${material.slug}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ origem, utm, visitante: visitante.current, site, ...body }),
@@ -240,7 +315,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
   };
 
   const faltandoResposta = () => {
-    const faltando = PERGUNTAS_6X1.find((p) => !respostas[p.id]);
+    const faltando = PERGUNTAS.find((p) => !respostas[p.id]);
     if (faltando) {
       document.getElementById(`pergunta-${faltando.id}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
       return true;
@@ -307,7 +382,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
         <a href="https://www.bismarchipires.com.br" target="_blank" rel="noreferrer" aria-label="Bismarchi | Pires">
           <img src={`${ASSETS}logo-bismarchi-pires-escuro.png`} alt="Bismarchi | Pires Sociedade de Advogados" className="h-auto w-[170px]" />
         </a>
-        <span className="text-xs uppercase tracking-[0.3em] text-[#9C7434]">Trabalhista</span>
+        <span className="text-xs uppercase tracking-[0.3em] text-[#9C7434]">{material.area}</span>
       </header>
 
       {/* No celular: título → formulário → detalhes. No computador: título e detalhes à esquerda, formulário à direita. */}
@@ -318,20 +393,20 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
             E-book gratuito
           </p>
           <h1 className="font-[family-name:var(--font-material-display)] text-[60px] leading-[0.9] text-[#0D1E2E] sm:text-[84px]">
-            Fim da escala <span className="text-[#BC8E48]">6x1</span>
+            {conteudo.titulo}
           </h1>
-          <p className="max-w-md text-xl font-light leading-snug text-[#0D1E2E]">O que sua empresa precisa saber antes de tomar decisões.</p>
+          <p className="max-w-md text-xl font-light leading-snug text-[#0D1E2E]">{conteudo.subtitulo}</p>
           <div className="flex items-center gap-5 pt-1">
             <img
-              src={`${ASSETS}ebook-fim-da-escala-6x1-capa.jpg`}
-              alt="Capa do e-book Fim da escala 6x1: sua empresa está preparada?"
+              src={`${ASSETS}${material.capa}`}
+              alt={conteudo.capaAlt}
               className="w-[92px] rounded shadow-[0_8px_18px_rgba(13,30,46,0.25)] sm:w-[120px]"
             />
             <div className="flex items-center gap-3">
-              <img src={`${ASSETS}daniel-pressatto-avatar.jpg`} alt="" className="h-12 w-12 rounded-full border-2 border-white object-cover shadow sm:h-14 sm:w-14" />
+              <img src={`${ASSETS}${material.socio.avatar}`} alt="" className="h-12 w-12 rounded-full border-2 border-white object-cover shadow sm:h-14 sm:w-14" />
               <div className="text-sm leading-snug">
-                <p className="font-semibold text-[#0D1E2E]">Dr. Daniel Pressatto</p>
-                <p className="text-[#5b6570]">Sócio de Área · Trabalhista</p>
+                <p className="font-semibold text-[#0D1E2E]">{material.socio.tratamento}</p>
+                <p className="text-[#5b6570]">{material.socio.cargo}</p>
               </div>
             </div>
           </div>
@@ -359,8 +434,8 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
                 {qualificacao === "enviada" ? (
                   <p className="mx-auto max-w-sm text-sm leading-relaxed text-[#5b6570]">
                     {querContato
-                      ? "Obrigado! O Dr. Daniel Pressatto vai entrar em contato para conversar sobre a adequação da sua empresa."
-                      : "Obrigado pelas respostas. Se quiser conversar sobre a adequação da sua empresa, é só falar com a gente."}
+                      ? conteudo.agradecimentoContato
+                      : conteudo.agradecimento}
                   </p>
                 ) : !mostraConvite ? (
                   <p className="mx-auto max-w-sm text-sm leading-relaxed text-[#5b6570]">Boa leitura!</p>
@@ -369,9 +444,9 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
 
               {mostraConvite && qualificacao === "fechada" && (
                 <div className="space-y-3 rounded-md bg-[#F4ECE0] p-5">
-                  <p className="text-[15px] font-semibold leading-snug text-[#0D1E2E]">Quer saber como a mudança afeta a sua empresa?</p>
+                  <p className="text-[15px] font-semibold leading-snug text-[#0D1E2E]">{conteudo.convite}</p>
                   <p className="text-sm leading-relaxed text-[#5b6570]">
-                    Responda 5 perguntas em 1 minuto. Se quiser, o Dr. Daniel Pressatto retorna para conversar.
+                    Responda {PERGUNTAS.length} perguntas em 1 minuto. Se quiser, o {material.socio.tratamento} retorna para conversar.
                   </p>
                   <button
                     type="button"
@@ -386,7 +461,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
 
               {mostraConvite && qualificacao === "aberta" && (
                 <form onSubmit={enviarPerguntas} noValidate className="space-y-6 border-t border-[#E8DCC6] pt-6">
-                  <Perguntas respostas={respostas} onChange={responder} />
+                  <Perguntas perguntas={PERGUNTAS} respostas={respostas} onChange={responder} />
                   {erro && (
                     <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-800">
                       {erro}
@@ -398,7 +473,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
                       {enviando ? "Enviando..." : "Enviar respostas"}
                     </button>
                     <p className="text-center text-xs text-[#5b6570]">
-                      {respondidas} de {PERGUNTAS_6X1.length} respondidas
+                      {respondidas} de {PERGUNTAS.length} respondidas
                     </p>
                   </div>
                 </form>
@@ -411,7 +486,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
                   Receba o e-book
                 </h2>
                 <p className="text-sm leading-relaxed text-[#5b6570]">
-                  {nomeSaudacao ? `Olá, ${nomeSaudacao}! ` : ""}Responda 5 perguntas rápidas e o PDF é liberado na hora. Elas ajudam nossa
+                  {nomeSaudacao ? `Olá, ${nomeSaudacao}! ` : ""}Responda {PERGUNTAS.length} perguntas rápidas e o PDF é liberado na hora. Elas ajudam nossa
                   equipe a entender o momento da sua empresa.
                 </p>
               </div>
@@ -422,7 +497,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
                   Não é você?
                 </button>
               </p>
-              <Perguntas respostas={respostas} onChange={responder} />
+              <Perguntas perguntas={PERGUNTAS} respostas={respostas} onChange={responder} />
               {erro && (
                 <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-800">
                   {erro}
@@ -434,7 +509,7 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
                   {enviando ? "Enviando..." : "Liberar o e-book"}
                 </button>
                 <p className="text-center text-xs text-[#5b6570]">
-                  {respondidas} de {PERGUNTAS_6X1.length} respondidas · Usamos suas respostas só para entender o momento da sua empresa e, se
+                  {respondidas} de {PERGUNTAS.length} respondidas · Usamos suas respostas só para entender o momento da sua empresa e, se
                   você pedir, entrar em contato.
                 </p>
               </div>
@@ -519,15 +594,13 @@ export function Ebook6x1Page({ prefill, origem, utm }: { prefill: Prefill | null
 
         <section className="space-y-6 lg:col-start-1 lg:row-start-2">
           <div className="max-w-lg space-y-4 text-[15px] leading-relaxed">
-            <p>
-              Em meio a tantas informações desencontradas sobre a alteração da escala 6x1, o escritório Bismarchi | Pires preparou um
-              e-book exclusivo para gestores, RHs e empresários.
-            </p>
-            <p>De forma simples e objetiva, o material explica os pontos que realmente merecem atenção:</p>
+            {conteudo.intro.map((paragrafo) => (
+              <p key={paragrafo}>{paragrafo}</p>
+            ))}
           </div>
 
           <ul className="grid max-w-lg grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {TOPICOS.map(({ icon: Icon, texto }) => (
+            {conteudo.topicos.map(({ icon: Icon, texto }) => (
               <li key={texto} className="flex items-center gap-3 text-[15px] text-[#0D1E2E]">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#9C7434]/45 bg-[#E1B16D]/15 text-[#9C7434]">
                   <Icon className="h-4 w-4" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import {
   Bot,
   CalendarDays,
@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { ORIGEM_ROTULO, type Origem } from "@/lib/leads/materiais";
+import { ASSETS_PRODUTOS, MATERIAIS, materialPorSlug, type MaterialProduto } from "@/lib/leads/produtos";
 import { PersonPhoto, teamMemberFor, useTeam } from "./email-marketing-visuals";
 import { MicrosoftMark } from "./send-mode";
 import { Funil } from "./materiais-funil";
@@ -33,8 +34,22 @@ import { PessoasDoMaterial } from "./materiais-pessoas";
 import { useMaterialData, type Periodo } from "./materiais-dados";
 
 const SITE = "https://www.orqestrai.com.br";
-const PAGINA = "/materiais/fim-da-escala-6x1";
-const CAPA = "https://qwihfvagemzlyypeohpc.supabase.co/storage/v1/object/public/MARKETING-SYSTEM-EMAILS/produtos/ebook-fim-da-escala-6x1-capa.jpg";
+/** O último material aberto na aba fica guardado neste navegador. */
+const CHAVE_MATERIAL = "orqestrai-materiais-escolhido";
+const MATERIAL_PADRAO = "fim-da-escala-6x1";
+
+function lerMaterialSalvo(): string | null {
+  try {
+    return window.localStorage.getItem(CHAVE_MATERIAL);
+  } catch {
+    return null;
+  }
+}
+
+function ouvirArmazenamento(avisar: () => void) {
+  window.addEventListener("storage", avisar);
+  return () => window.removeEventListener("storage", avisar);
+}
 
 const LINKS: { origem: Origem; rotulo: string; dica: string }[] = [
   { origem: "instagram", rotulo: "Linktree / Instagram", dica: "o link da bio (Reels e stories)" },
@@ -64,7 +79,7 @@ function CopyLink({ url }: { url: string }) {
   );
 }
 
-function LinksDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+function LinksDialog({ open, onOpenChange, pagina }: { open: boolean; onOpenChange: (open: boolean) => void; pagina: string }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
@@ -74,7 +89,7 @@ function LinksDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
         </DialogHeader>
         <ul className="min-h-0 flex-1 divide-y divide-[#eaf2f5] overflow-y-auto">
           {LINKS.map((link) => {
-            const url = `${SITE}${PAGINA}/${link.origem}`;
+            const url = `${SITE}${pagina}/${link.origem}`;
             return (
               <li key={link.origem} className="space-y-2 px-6 py-4">
                 <div className="flex items-center justify-between gap-3">
@@ -100,12 +115,52 @@ function LinksDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (ope
 }
 
 /** Aba Materiais: o caminho do e-book, do e-mail (ou do link nas redes) até o formulário e o download. */
+/** Escolha do e-book: um botão por material, com a capa. */
+function EscolhaMaterial({ material, onChange }: { material: MaterialProduto; onChange: (slug: string) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="E-book">
+      {MATERIAIS.map((m) => {
+        const ativo = m.id === material.id;
+        return (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            aria-selected={ativo}
+            onClick={() => onChange(m.slug)}
+            className={cn(
+              "flex items-center gap-2 rounded-lg border py-1.5 pl-1.5 pr-3 text-sm transition-colors",
+              ativo ? "border-[#347796] bg-[#eaf2f5] font-medium text-[#0d2a38]" : "border-[#dce9eb] bg-white text-[#5a717b] hover:bg-[#f4f8fa]"
+            )}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`${ASSETS_PRODUTOS}${m.capa}`} alt="" className="h-8 w-[23px] rounded-sm object-cover shadow-sm" />
+            {m.nome}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function MateriaisTab() {
   const [periodo, setPeriodo] = useState<Periodo>("30");
   const [linksAbertos, setLinksAbertos] = useState(false);
-  const { dados, erro } = useMaterialData(periodo);
+  const salvo = useSyncExternalStore(ouvirArmazenamento, lerMaterialSalvo, () => null);
+  const [escolhido, setEscolhido] = useState<string | null>(null);
+  const escolher = (novo: string) => {
+    setEscolhido(novo);
+    try {
+      window.localStorage.setItem(CHAVE_MATERIAL, novo);
+    } catch {
+      /* sem localStorage */
+    }
+  };
+  const material = materialPorSlug(escolhido ?? salvo ?? MATERIAL_PADRAO) ?? MATERIAIS[0];
+  const PAGINA = `/materiais/${material.slug}`;
+  const { dados, erro } = useMaterialData(periodo, material);
   const team = useTeam();
-  const daniel = teamMemberFor(team, ["daniel@bismarchipires.com.br"], "Daniel Pressatto Fernandes");
+  const socio = teamMemberFor(team, [material.socio.email], material.socio.nome);
   const maxDia = Math.max(1, ...(dados?.serie.map((s) => s.visitas + s.cadastros) ?? [1]));
   const campanha = dados?.campanhas[0] ?? null;
   const remetente = campanha ? teamMemberFor(team, [campanha.fromEmail], campanha.fromName) : null;
@@ -114,17 +169,19 @@ export function MateriaisTab() {
 
   return (
     <div className="space-y-5">
+      <EscolhaMaterial material={material} onChange={escolher} />
+
       {/* O material */}
       <section className="flex flex-col gap-4 rounded-lg border border-[#dce9eb] bg-white p-4 shadow-sm md:flex-row md:items-center">
         <div className="flex min-w-0 flex-1 items-center gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={CAPA} alt="" className="w-14 shrink-0 rounded shadow-sm" />
+          <img src={`${ASSETS_PRODUTOS}${material.capa}`} alt="" className="w-14 shrink-0 rounded shadow-sm" />
           <div className="min-w-0">
-            <p className="font-semibold text-[#0d2a38]">E-book &quot;Fim da escala 6x1&quot;</p>
+            <p className="font-semibold text-[#0d2a38]">E-book &quot;{material.nome}&quot;</p>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#5a717b]">
               <span className="inline-flex items-center gap-1.5">
-                <PersonPhoto name={daniel?.name ?? "Daniel Pressatto"} photo={daniel?.photo} size="xs" />
-                Trabalhista · Dr. Daniel Pressatto
+                <PersonPhoto name={socio?.name ?? material.socio.nome} photo={socio?.photo} size="xs" />
+                {material.area} · {material.socio.tratamento}
               </span>
               {campanha && (
                 <span className="inline-flex items-center gap-1.5">
@@ -213,7 +270,7 @@ export function MateriaisTab() {
                 { id: "clicaram", rotulo: "Clicaram no link", valor: fe?.clicaram ?? 0, icone: MousePointerClick },
                 { id: "responderam", rotulo: "Responderam o formulário", valor: fe?.responderam ?? 0, icone: ClipboardCheck },
                 { id: "baixaram", rotulo: "Baixaram o e-book", valor: fe?.baixaram ?? 0, icone: FileDown },
-                { id: "contato", rotulo: "Pediram contato do Dr. Daniel", valor: fe?.pediramContato ?? 0, icone: PhoneCall },
+                { id: "contato", rotulo: `Pediram contato do ${material.socio.tratamento}`, valor: fe?.pediramContato ?? 0, icone: PhoneCall },
               ]}
               nota={
                 fe && fe.aberturasRobo + fe.cliquesRobo > 0 ? (
@@ -228,10 +285,10 @@ export function MateriaisTab() {
               [
                 {
                   id: "whatsapp" as const,
-                  titulo: "WhatsApp do Dr. Daniel",
+                  titulo: `WhatsApp do ${material.socio.tratamento}`,
                   subtitulo: (
                     <span className="inline-flex flex-wrap items-center gap-1.5">
-                      <PersonPhoto name={daniel?.name ?? "Daniel Pressatto"} photo={daniel?.photo} size="xs" />
+                      <PersonPhoto name={socio?.name ?? material.socio.nome} photo={socio?.photo} size="xs" />
                       link {PAGINA}/whatsapp, que ele manda aos clientes
                     </span>
                   ),
@@ -265,7 +322,7 @@ export function MateriaisTab() {
                     { id: "comecaram", rotulo: "Começaram a preencher", valor: f.comecaram, icone: MousePointerClick },
                     { id: "cadastros", rotulo: "Cadastraram", valor: f.cadastros, icone: UserPlus },
                     { id: "baixaram", rotulo: "Baixaram o e-book", valor: f.baixaram, icone: FileDown },
-                    { id: "responderam", rotulo: "Responderam as 5 perguntas", valor: f.responderam, icone: ClipboardCheck },
+                    { id: "responderam", rotulo: `Responderam as ${material.perguntas.length} perguntas`, valor: f.responderam, icone: ClipboardCheck },
                     { id: "contato", rotulo: "Pediram contato", valor: f.pediramContato, icone: PhoneCall },
                   ]}
                 />
@@ -299,7 +356,7 @@ export function MateriaisTab() {
             </p>
           )}
 
-          <PessoasDoMaterial pessoas={dados.pessoas} />
+          <PessoasDoMaterial pessoas={dados.pessoas} material={material} />
 
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:items-start">
             <section className="rounded-lg border border-[#dce9eb] bg-white p-4 shadow-sm">
@@ -375,7 +432,7 @@ export function MateriaisTab() {
         </>
       )}
 
-      <LinksDialog open={linksAbertos} onOpenChange={setLinksAbertos} />
+      <LinksDialog open={linksAbertos} onOpenChange={setLinksAbertos} pagina={PAGINA} />
     </div>
   );
 }

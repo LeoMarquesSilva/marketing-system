@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/utils/supabase/client";
 import { classificarAcessos, engajamentoPorDestinatario, type AcessoRastreado } from "@/lib/email-marketing-bots";
-import { PRODUTO_6X1, type Temperatura } from "@/lib/leads/qualificacao-6x1";
+import type { Temperatura } from "@/lib/leads/qualificacao";
+import type { MaterialProduto } from "@/lib/leads/produtos";
 import type { Origem, Perfil } from "@/lib/leads/materiais";
 
 export type Periodo = "7" | "30" | "tudo";
 
 /** Caminho da página do material: é por ele que achamos as campanhas que levam ao e-book. */
-export const CAMINHO_MATERIAL = "materiais/fim-da-escala-6x1";
+export const caminhoDoMaterial = (material: MaterialProduto) => `materiais/${material.slug}`;
 /** Visita vinda do e-mail até 5 min depois de um envio, sem nenhuma interação, conta como robô de segurança. */
 const ROBO_JANELA_MS = 5 * 60 * 1000;
 const PAGE = 1000;
@@ -145,7 +146,7 @@ type Destinatario = {
 
 const um = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
 
-async function carregar(periodo: Periodo): Promise<DadosMaterial> {
+async function carregar(periodo: Periodo, material: MaterialProduto): Promise<DadosMaterial> {
   const desde = inicioDoPeriodo(periodo);
 
   // Visitas, inícios e downloads da página do material.
@@ -154,7 +155,7 @@ async function carregar(periodo: Periodo): Promise<DadosMaterial> {
     let q = supabase
       .from("product_material_events")
       .select("event, source, visitor_id, created_at, internal")
-      .eq("product", PRODUTO_6X1)
+      .eq("product", material.id)
       .order("created_at", { ascending: true })
       .range(de, de + PAGE - 1);
     if (desde) q = q.gte("created_at", desde.toISOString());
@@ -169,7 +170,7 @@ async function carregar(periodo: Periodo): Promise<DadosMaterial> {
     .select(
       "id, name, email, phone, company, profile, source, temperature, score, reason, answers, download_count, first_download_at, qualified_at, created_at, recipient_id, campaign_id, visitor_id, internal"
     )
-    .eq("product", PRODUTO_6X1)
+    .eq("product", material.id)
     .order("created_at", { ascending: false })
     .limit(2000);
   if (desde) ql = ql.gte("created_at", desde.toISOString());
@@ -196,7 +197,7 @@ async function carregar(periodo: Periodo): Promise<DadosMaterial> {
   let qc = supabase
     .from("email_campaigns")
     .select("id, name, status, sent_at, from_name, from_email")
-    .ilike("html_body", `%${CAMINHO_MATERIAL}%`)
+    .ilike("html_body", `%${caminhoDoMaterial(material)}%`)
     .in("status", ["sent", "sending"]);
   if (desde) qc = qc.gte("sent_at", desde.toISOString());
   const { data: campRows } = await qc;
@@ -421,20 +422,23 @@ async function carregar(periodo: Periodo): Promise<DadosMaterial> {
   };
 }
 
-/** Tudo o que a aba Materiais mostra, por período. `null` enquanto carrega o período escolhido. */
-export function useMaterialData(periodo: Periodo) {
-  const [estado, setEstado] = useState<{ periodo: Periodo; dados: DadosMaterial } | null>(null);
+/** Tudo o que a aba Materiais mostra, por material e período. `null` enquanto carrega a escolha atual. */
+export function useMaterialData(periodo: Periodo, material: MaterialProduto) {
+  const [estado, setEstado] = useState<{ chave: string; dados: DadosMaterial } | null>(null);
+  const chave = `${material.id}:${periodo}`;
   const [erro, setErro] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelado = false;
-    carregar(periodo)
-      .then((dados) => !cancelado && setEstado({ periodo, dados }))
+    setErro(null);
+    carregar(periodo, material)
+      .then((dados) => !cancelado && setEstado({ chave, dados }))
       .catch((err) => !cancelado && setErro(err instanceof Error ? err.message : "Erro ao carregar os números."));
     return () => {
       cancelado = true;
     };
-  }, [periodo]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a chave já junta material e período
+  }, [chave]);
 
-  return { dados: estado?.periodo === periodo ? estado.dados : null, erro };
+  return { dados: estado?.chave === chave ? estado.dados : null, erro };
 }

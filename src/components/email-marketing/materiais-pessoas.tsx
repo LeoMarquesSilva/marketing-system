@@ -21,7 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { PERGUNTAS_6X1, TEMPERATURA_ROTULO, type Temperatura } from "@/lib/leads/qualificacao-6x1";
+import { TEMPERATURA_ROTULO, type Temperatura } from "@/lib/leads/qualificacao";
+import type { MaterialProduto } from "@/lib/leads/produtos";
 import { ORIGEM_ROTULO, PERFIL_ROTULO, formatarTelefone } from "@/lib/leads/materiais";
 import { ClientLogo } from "./email-marketing-visuals";
 import type { Pessoa } from "./materiais-dados";
@@ -134,7 +135,7 @@ const FILTROS: { id: Filtro; rotulo: string; teste: (p: Pessoa) => boolean }[] =
   { id: "todos", rotulo: "Todos", teste: () => true },
 ];
 
-function exportarCsv(pessoas: Pessoa[]) {
+function exportarCsv(pessoas: Pessoa[], material: MaterialProduto) {
   const linhas = [
     ["Nome", "E-mail", "WhatsApp", "Cliente", "Cargo", "Origem", "Abriu", "Clicou", "Respondeu", "Baixou", "Temperatura", "Pediu contato"],
     ...pessoas.map((p) => [
@@ -156,13 +157,13 @@ function exportarCsv(pessoas: Pessoa[]) {
   const blob = new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `ebook-6x1-pessoas-${new Date().toLocaleDateString("sv-SE")}.csv`;
+  a.download = `ebook-${material.slug}-pessoas-${new Date().toLocaleDateString("sv-SE")}.csv`;
   a.click();
   URL.revokeObjectURL(a.href);
 }
 
 /** Ficha da pessoa: linha do tempo do e-mail ao download, respostas e contato. */
-function FichaPessoa({ pessoa, onClose }: { pessoa: Pessoa | null; onClose: () => void }) {
+function FichaPessoa({ pessoa, material, onClose }: { pessoa: Pessoa | null; material: MaterialProduto; onClose: () => void }) {
   if (!pessoa) return null;
   const passos = passosDe(pessoa);
   const lead = pessoa.lead;
@@ -238,7 +239,7 @@ function FichaPessoa({ pessoa, onClose }: { pessoa: Pessoa | null; onClose: () =
             <section className="space-y-2 border-t border-[#eaf2f5] px-6 py-5">
               <h3 className="text-sm font-semibold text-[#0d2a38]">Respostas</h3>
               <ul className="divide-y divide-[#eaf2f5]">
-                {PERGUNTAS_6X1.map((p) => (
+                {material.perguntas.map((p) => (
                   <li key={p.id} className="py-2 text-sm">
                     <p className="text-xs text-[#5a717b]">{p.titulo}</p>
                     <p className="text-[#0d2a38]">{p.opcoes.find((o) => o.valor === lead.answers?.[p.id])?.rotulo ?? "—"}</p>
@@ -294,7 +295,7 @@ function FichaPessoa({ pessoa, onClose }: { pessoa: Pessoa | null; onClose: () =
 const PAGINA = 40;
 
 /** Quem recebeu, abriu, clicou, respondeu e baixou — cliente por cliente. */
-export function PessoasDoMaterial({ pessoas }: { pessoas: Pessoa[] }) {
+export function PessoasDoMaterial({ pessoas, material }: { pessoas: Pessoa[]; material: MaterialProduto }) {
   const contagem = useMemo(() => Object.fromEntries(FILTROS.map((f) => [f.id, pessoas.filter(f.teste).length])) as Record<Filtro, number>, [pessoas]);
   const [filtro, setFiltro] = useState<Filtro | null>(null);
   const [busca, setBusca] = useState("");
@@ -343,7 +344,7 @@ export function PessoasDoMaterial({ pessoas }: { pessoas: Pessoa[] }) {
               aria-label="Buscar pessoa ou cliente"
             />
           </div>
-          <Button variant="outline" className="shrink-0 gap-1.5" disabled={!lista.length} onClick={() => exportarCsv(lista)}>
+          <Button variant="outline" className="shrink-0 gap-1.5" disabled={!lista.length} onClick={() => exportarCsv(lista, material)}>
             <Download className="size-4" />
             <span className="hidden sm:inline">Exportar</span>
           </Button>
@@ -459,7 +460,7 @@ export function PessoasDoMaterial({ pessoas }: { pessoas: Pessoa[] }) {
         </div>
       )}
 
-      <FichaPessoa pessoa={aberta} onClose={() => setAberta(null)} />
+      <FichaPessoa pessoa={aberta} material={material} onClose={() => setAberta(null)} />
     </section>
   );
 }
