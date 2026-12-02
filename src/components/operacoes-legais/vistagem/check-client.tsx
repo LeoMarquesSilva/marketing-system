@@ -176,7 +176,10 @@ function ItemCheck({
   );
   const aConferir = comparacoes.filter((comparacao) => comparacao.situacao === "conferir").length;
 
-  /** `checar`: no "Encontrei erro" da aba Em revisão, registra o erro e já dá o check (pedido de 02/12/2026). */
+  /**
+   * `checar`: no "Encontrei erro", registra o erro e já dá o check, para o erro que já foi corrigido no VIOS (pedido de
+   * 02/12/2026 na aba Em revisão; no mesmo dia, também na A checar).
+   */
   async function enviar(acao: "ok" | "erro", checar = false) {
     setOcupado(true);
     setChecarJunto(checar);
@@ -477,7 +480,7 @@ function ItemCheck({
         descricao={
           aba === "revisar"
             ? "O erro vira inconsistência de agendamento. Se já está corrigido no VIOS, registre e dê o check de uma vez; senão, a publicação segue em revisão."
-            : "O erro vira inconsistência de agendamento e a publicação fica em revisão até o novo check."
+            : "O erro vira inconsistência de agendamento. Se já está corrigido no VIOS, registre e dê o check de uma vez; senão, a publicação fica em revisão até o novo check."
         }
         aviso={!tipo || !subtipo || !descricao.trim() ? "Escolha o tipo e o subtipo e diga o que está errado." : null}
         rodape={
@@ -485,20 +488,14 @@ function ItemCheck({
             <Button variant="outline" onClick={fechar} disabled={ocupado}>
               Cancelar
             </Button>
-            <Button
-              variant={aba === "revisar" ? "outline" : "default"}
-              onClick={() => enviar("erro")}
-              disabled={ocupado || !tipo || !subtipo || !descricao.trim()}
-            >
+            <Button variant="outline" onClick={() => enviar("erro")} disabled={ocupado || !tipo || !subtipo || !descricao.trim()}>
               {ocupado && !checarJunto ? spinner : <TriangleAlert />}
               Registrar e colocar em revisão
             </Button>
-            {aba === "revisar" ? (
-              <Button onClick={() => enviar("erro", true)} disabled={ocupado || !tipo || !subtipo || !descricao.trim()}>
-                {ocupado && checarJunto ? spinner : <CircleCheck />}
-                Registrar e checar
-              </Button>
-            ) : null}
+            <Button onClick={() => enviar("erro", true)} disabled={ocupado || !tipo || !subtipo || !descricao.trim()}>
+              {ocupado && checarJunto ? spinner : <CircleCheck />}
+              Registrar e checar
+            </Button>
           </>
         }
       >
