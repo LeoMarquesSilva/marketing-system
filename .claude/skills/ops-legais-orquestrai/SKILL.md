@@ -29,7 +29,7 @@ Não duplicar regra de negócio fora das skills `vios-*`.
 | Relatórios CSV VIOS | vios-baixar-relatorio-csv |
 | Etiqueta demanda de risco | vios-etiqueta-demanda-risco |
 | Abertura de pastas (novas demandas) | vios-novas-demandas |
-| Transferir pastas e prazos de área | vios-transferir-pastas |
+| Alterar pastas e responsáveis (responsável, auxiliar, área e prazos) | vios-transferir-pastas |
 | Fluxos, prazos e lotes de tarefas | vios-cadastro-fluxos |
 
 Áreas jurídicas: de-para em `src/lib/legal-areas.ts` + skill de fechamento. Tipo ou área que não der para interpretar → perguntar.

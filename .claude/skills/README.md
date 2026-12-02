@@ -6,7 +6,7 @@ Claude Code já as tem: o agente usa cada uma quando o pedido combina com a desc
 | Skill | Para quê |
 |---|---|
 | `vios-novas-demandas` | Abrir pastas a partir das capturas de novas demandas (Solucionare) |
-| `vios-transferir-pastas` | Transferir pastas e prazos de área, responsável ou dupla |
+| `vios-transferir-pastas` | Alterar pastas e responsáveis: trocar responsável e auxiliar, mudar área e passar os prazos (redistribuição de carteira) |
 | `vios-cadastro-fluxos` | Tipos de tarefa, prazos, fluxo automático, feriados e lotes de tarefas |
 | `vios-vistagem-agendamento` | Vistagem de publicações e agendamento de prazos |
 | `vios-baixar-relatorio-csv` | Exportar a lista de processos ou de tarefas em CSV |
