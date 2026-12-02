@@ -8,7 +8,8 @@ import "server-only";
  * O Graph não conta aberturas nem cliques, então o ORQESTRAI mede sozinho: uma imagem invisível
  * (/api/email-marketing/t/o/<destinatário>) e os links passando por /api/email-marketing/t/c/<destinatário>.
  * Exchange Online aceita até 30 mensagens por minuto por caixa: o envio espaça os e-mails e cada
- * chamada da tela avança uma leva (a tela chama de novo até terminar).
+ * chamada da tela avança uma leva (a tela chama de novo até terminar). Agendada, quem avança é o
+ * cron /api/cron/email-campaigns, a cada 5 minutos (processScheduledMailboxCampaigns).
  */
 
 import { getMarketingPublicUrl } from "@/lib/evolution-whatsapp";
@@ -146,7 +147,7 @@ export async function advanceMailboxCampaign(
   if (campaign.status === "sent") return { phase: "sent", ...(await countMailbox(campaignId)) };
   if (!campaign.from_email?.trim()) throw new Error("Informe o e-mail do remetente (a caixa que vai enviar).");
 
-  if (campaign.status === "draft" || campaign.status === "failed") {
+  if (campaign.status === "draft" || campaign.status === "failed" || campaign.status === "scheduled") {
     const total = await prepareCampaignRecipients(campaignId);
     if (total === 0) throw new Error("Nenhum contato inscrito nesta lista.");
     await admin.from("email_campaigns").update({ status: "sending", last_error: null }).eq("id", campaignId);
@@ -225,6 +226,43 @@ export async function advanceMailboxCampaign(
     return { phase: "sent", ...counts };
   }
   return { phase: "sending", ...counts };
+}
+
+/**
+ * Cron: campanhas pela caixa do remetente agendadas (scheduled_at) cuja hora chegou. Começa o envio e,
+ * nas rodadas seguintes, continua as que já estão saindo. Só pega as que têm scheduled_at, para não
+ * disputar o ritmo com um envio que alguém começou pela tela.
+ */
+export async function processScheduledMailboxCampaigns(budgetMs: number): Promise<{ started: number; advanced: number; failed: number }> {
+  const started = Date.now();
+  const admin = getAdminClient();
+  const { data, error } = await admin
+    .from("email_campaigns")
+    .select("id, status")
+    .eq("send_mode", "mailbox")
+    .in("status", ["scheduled", "sending"])
+    .not("scheduled_at", "is", null)
+    .lte("scheduled_at", new Date().toISOString())
+    .order("scheduled_at", { ascending: true })
+    .limit(3);
+  if (error) throw new Error(error.message);
+
+  const result = { started: 0, advanced: 0, failed: 0 };
+  for (const row of (data ?? []) as { id: string; status: string }[]) {
+    const left = budgetMs - (Date.now() - started);
+    if (left < 15_000) break;
+    if (row.status === "scheduled") result.started++;
+    try {
+      await advanceMailboxCampaign(row.id, { budgetMs: left });
+      result.advanced++;
+    } catch (err) {
+      // Caixa sem permissão ou inexistente: para de vez (o motivo fica em last_error) em vez de tentar a cada rodada.
+      const msg = err instanceof Error ? err.message : "Erro no envio pela caixa do remetente.";
+      await admin.from("email_campaigns").update({ status: "failed", last_error: msg }).eq("id", row.id);
+      result.failed++;
+    }
+  }
+  return result;
 }
 
 /** Teste: sai da mesma caixa da campanha, com dados de exemplo e "[TESTE]" no assunto, sem rastreio. */

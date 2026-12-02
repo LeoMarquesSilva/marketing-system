@@ -389,8 +389,9 @@ export function CampaignDetailDialog({
   const canSend = ["draft", "failed", "sending", "paused"].includes(campaign.status);
   const audience = stats?.total || campaign.totalRecipients || audienceEstimate;
   const sendBlocked = !domainReady || !campaign.subject.trim();
-  // A caixa do remetente envia na hora (um por um); agendar é só pelo Resend.
-  const willSchedule = scheduleOn && !isMailbox;
+  // Pela caixa do remetente dá para agendar enquanto o envio não começou: o cron dispara no horário.
+  const mailboxCanSchedule = isMailbox && (campaign.status === "draft" || campaign.status === "failed");
+  const willSchedule = scheduleOn && (!isMailbox || mailboxCanSchedule);
 
   const handleSendTest = async () => {
     setBusy("test");
@@ -427,7 +428,9 @@ export function CampaignDetailDialog({
         type: "success",
         text:
           result.phase === "scheduled"
-            ? `Agendada para ${new Date(scheduledAt).toLocaleString("pt-BR")}. O Resend dispara sozinho no horário.`
+            ? result.mode === "mailbox"
+              ? `Agendada para ${new Date(scheduledAt).toLocaleString("pt-BR")}. Sai sozinha da caixa de ${campaign.fromEmail} no horário, sem precisar desta tela aberta.`
+              : `Agendada para ${new Date(scheduledAt).toLocaleString("pt-BR")}. O Resend dispara sozinho no horário.`
             : result.mode === "mailbox"
               ? `Enviada pela caixa de ${campaign.fromEmail} para ${result.sent ?? audience} contatos${
                   result.failed ? ` (${result.failed} não saíram)` : ""
@@ -650,13 +653,55 @@ export function CampaignDetailDialog({
 
                 {canSend && isMailbox && (
                   <Section title="Quando enviar">
-                    <p className="text-sm text-[#0d2a38]">
-                      Sai na hora, um e-mail a cada {String(MAILBOX_SECONDS_PER_EMAIL).replace(".", ",")} s (limite do Microsoft 365).
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {audience > 0 ? `${audience.toLocaleString("pt-BR")} contatos levam ${mailboxDuration(audience)}. ` : ""}
-                      Mantenha a janela aberta; se fechar, &quot;Continuar envio&quot; retoma de onde parou.
-                    </p>
+                    {mailboxCanSchedule && (
+                      <div className="grid grid-cols-2 gap-1 rounded-md bg-[#eaf2f5] p-1" role="radiogroup" aria-label="Quando enviar">
+                        {[
+                          { on: false, label: "Agora" },
+                          { on: true, label: "Agendar" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            role="radio"
+                            aria-checked={scheduleOn === opt.on}
+                            onClick={() => setScheduleOn(opt.on)}
+                            className={cn(
+                              "h-9 rounded text-sm transition-colors",
+                              scheduleOn === opt.on ? "bg-white font-medium text-foreground shadow-sm" : "text-[#285f7a]"
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {willSchedule ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="campaign-schedule-mailbox">Data e hora</Label>
+                        <Input
+                          id="campaign-schedule-mailbox"
+                          type="datetime-local"
+                          value={scheduledAt}
+                          min={toLocalInput(new Date())}
+                          onChange={(e) => setScheduledAt(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          No horário, o ORQESTRAI começa a enviar pela caixa de {campaign.fromEmail}, em levas a cada 5 minutos
+                          {audience > 0 ? ` (${audience.toLocaleString("pt-BR")} contatos levam ${mailboxDuration(audience)})` : ""}. Não precisa
+                          deixar esta tela aberta.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-sm text-[#0d2a38]">
+                          Sai na hora, um e-mail a cada {String(MAILBOX_SECONDS_PER_EMAIL).replace(".", ",")} s (limite do Microsoft 365).
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {audience > 0 ? `${audience.toLocaleString("pt-BR")} contatos levam ${mailboxDuration(audience)}. ` : ""}
+                          Mantenha a janela aberta; se fechar, &quot;Continuar envio&quot; retoma de onde parou.
+                        </p>
+                      </>
+                    )}
                   </Section>
                 )}
 
@@ -766,7 +811,11 @@ export function CampaignDetailDialog({
                 <strong>{audience > 0 ? audience.toLocaleString("pt-BR") : "todos os"} contatos</strong>
                 {willSchedule && scheduledAt && <> em {new Date(scheduledAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</>}?
                 {isMailbox && audience > 0 && (
-                  <span className="block text-xs text-[#3b5560]">Leva {mailboxDuration(audience)}; mantenha a janela aberta.</span>
+                  <span className="block text-xs text-[#3b5560]">
+                    {willSchedule
+                      ? `Leva ${mailboxDuration(audience)} a partir do horário; não precisa deixar a janela aberta.`
+                      : `Leva ${mailboxDuration(audience)}; mantenha a janela aberta.`}
+                  </span>
                 )}
                 {!testSentTo && <span className="block text-xs text-amber-800">Você ainda não enviou um teste.</span>}
               </p>
