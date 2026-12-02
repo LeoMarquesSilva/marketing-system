@@ -36,6 +36,7 @@ import {
   type BoardPerson,
   type ConvitesBoard,
   HEADCOUNT_LABEL,
+  HEADCOUNT_ORDER,
   type Headcount,
   type HeadcountCategory,
   type HeadcountPerson,
@@ -467,7 +468,7 @@ const STATUS_FILTERS: { key: HeadcountFilter; label: string }[] = [
   { key: "recusados", label: "Não vão" },
 ];
 
-const CATEGORY_ORDER: HeadcountCategory[] = ["equipe", "consultores", "clientes", "familia", "convidados", "acompanhantes"];
+const CATEGORY_ORDER: HeadcountCategory[] = HEADCOUNT_ORDER;
 
 function matchesStatus(person: HeadcountPerson, filter: HeadcountFilter): boolean {
   if (filter === "previstos") return person.status !== "recusado";

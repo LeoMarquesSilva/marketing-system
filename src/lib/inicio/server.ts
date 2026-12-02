@@ -12,6 +12,8 @@ import {
 import { resolveEmployeeAvatarUrl } from "@/lib/ferias/filters";
 import { FESTA_10_ANOS_EVENT_ID, FESTA_10_ANOS_PATH } from "@/lib/event-rsvp";
 import { getRsvpPending } from "@/lib/event-rsvp-server";
+import { CONVITES_FESTA_PATH, convitesFestaNoMenu } from "@/lib/festa-convite-menu";
+import { convitesResumoDe } from "@/lib/festa-convite-server";
 import { GOOD_PRACTICES_MANUAL } from "@/lib/rh/boas-praticas/types";
 import { loadPeopleDirectory } from "@/lib/rh/people-directory";
 import { awardPhotoUrl } from "@/lib/rh/bp-awards/format";
@@ -79,10 +81,13 @@ type ViewerRow = {
 
 async function loadPending(viewer: ViewerRow): Promise<HomePending[]> {
   const vistagem = papelVistagem(viewer);
-  const [awards, surveys, party, registration, reels, publications] = await Promise.all([
+  const [awards, surveys, party, clientInvites, registration, reels, publications] = await Promise.all([
     safe("bp awards", getInviteStatus, null),
     safe("pesquisas", pendingSurveysForViewer, []),
     safe("festa", () => getRsvpPending(FESTA_10_ANOS_EVENT_ID), null),
+    convitesFestaNoMenu()
+      ? safe("convites da festa", async () => convitesResumoDe((await getServerDb()) as SupabaseClient, viewer.id), null)
+      : Promise.resolve(null),
     safe("ficha", getSelfRegistration, null),
     safe("reels", countPendingReelDeliveries, 0),
     vistagem
@@ -112,6 +117,20 @@ async function loadPending(viewer: ViewerRow): Promise<HomePending[]> {
       href: FESTA_10_ANOS_PATH,
       deadline: party.closesAt,
       count: null,
+    });
+  }
+  if (clientInvites && clientInvites.ready > 0) {
+    pending.push({
+      id: "convites-festa",
+      kind: "convites-festa",
+      title:
+        clientInvites.ready === 1
+          ? "Enviar 1 convite da festa"
+          : `Enviar ${clientInvites.ready} convites da festa`,
+      detail: "Convidados com você como responsável, esperando a mensagem pelo seu WhatsApp",
+      href: CONVITES_FESTA_PATH,
+      deadline: null,
+      count: clientInvites.ready,
     });
   }
   if (awards?.pending) {

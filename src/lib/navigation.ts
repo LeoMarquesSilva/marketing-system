@@ -144,6 +144,7 @@ import {
 } from "@/lib/facilities/types";
 import { hasHrAccess } from "@/lib/rh/access";
 import { REELS_APPROVAL_HREF } from "@/hooks/use-reel-deliveries-pending";
+import { CONVITES_FESTA_PATH, convitesFestaNoMenu } from "@/lib/festa-convite-menu";
 
 /** E-mail marketing: abas Campanhas/Contatos/Empresas/Listas/Progresso + engrenagem de Configurações. */
 const EMAIL_MARKETING_KEY = "/email-marketing";
@@ -411,6 +412,14 @@ export const NAV_FRONTS: NavFront[] = [
         shortLabel: "Clientes",
         icon: Contact,
         pages: [{ href: "/meus-clientes", label: "Cadastro de clientes" }],
+      },
+      {
+        // Festa de 10 anos: só para quem é responsável por algum convite (e admins), até o dia da festa.
+        id: "convites-festa",
+        label: "Convites da festa",
+        shortLabel: "Convites",
+        icon: PartyPopper,
+        pages: [{ href: CONVITES_FESTA_PATH, label: "Convites da festa" }],
       },
       {
         id: "nps",
@@ -769,11 +778,18 @@ const EXTRA_HEADERS: Array<{ href: string; eyebrow: string; title: string; icon:
   { href: "/meus-links", eyebrow: "Conta", title: "Meus links", icon: Link2 },
   { href: "/cafe-com-cultura", eyebrow: "Pessoas e Cultura", title: "Café com Cultura", icon: Coffee },
   { href: "/nfc/leituras", eyebrow: "NFC Hub", title: "Leituras que formam trajetórias", icon: Nfc },
-  // Fora do menu de propósito: os remetentes chegam pelo link; quem organiza, pela aba Convidados do evento.
-  { href: "/convites-festa", eyebrow: "Festa de 10 anos", title: "Convites dos clientes", icon: PartyPopper },
+  // No menu só para admins e responsáveis por algum convite; para os demais (ex.: quem organiza pela aba
+  // Convidados do evento), o cabeçalho vem daqui.
+  { href: CONVITES_FESTA_PATH, eyebrow: "Festa de 10 anos", title: "Convites dos clientes", icon: PartyPopper },
 ];
 
 export type NavProfile = AccessProfile & { department?: string | null };
+
+/** O que o menu sabe além do perfil (vem do navegador; ver NavBadgesProvider). */
+export interface NavExtras {
+  /** É responsável (remetente) por algum convite da festa de 10 anos. */
+  festaConvites?: boolean;
+}
 
 const ALWAYS_VISIBLE = new Set([
   MY_DELIVERIES_PATH,
@@ -811,9 +827,13 @@ const COLLABORATOR_PAGES = new Set([
  * Quais páginas aparecem no menu para este perfil. Três regimes:
  * permissões explícitas, colaborador de conteúdo (sem permissões) e legado/admin.
  */
-export function createNavVisibility(profile: NavProfile | null | undefined): (href: string) => boolean {
+export function createNavVisibility(profile: NavProfile | null | undefined, extras: NavExtras = {}): (href: string) => boolean {
   const base = createBaseNavVisibility(profile);
   return (href) => {
+    // Convites da festa: admins e responsáveis por algum convite, até o dia da festa (a tela continua aberta pelo link).
+    if (href === CONVITES_FESTA_PATH) {
+      return convitesFestaNoMenu() && !isPe27OnlyProfile(profile) && (isAdminRole(profile) || extras.festaConvites === true);
+    }
     // PDI em teste: só admin enxerga o módulo inteiro (trava em access-control).
     if (PDI_ADMIN_ONLY && isPdiPath(href)) return isAdminRole(profile);
     // 1:1: Minhas 1:1 segue a trava de lançamento (RH e admin); a Gestão é sempre do RH.
@@ -937,8 +957,8 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
 }
 
 /** Frentes e funcionalidades que o perfil enxerga, na ordem do catálogo. */
-export function buildNav(profile: NavProfile | null | undefined): VisibleNavFront[] {
-  const isVisible = createNavVisibility(profile);
+export function buildNav(profile: NavProfile | null | undefined, extras: NavExtras = {}): VisibleNavFront[] {
+  const isVisible = createNavVisibility(profile, extras);
   return NAV_FRONTS.map((front) => ({
     ...front,
     features: front.features.flatMap((feature) => {

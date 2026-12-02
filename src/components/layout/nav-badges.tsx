@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
@@ -13,6 +13,9 @@ import { REELS_APPROVAL_HREF, useReelDeliveriesPendingCount } from "@/hooks/use-
 import { authFetch } from "@/lib/auth-fetch";
 import { OPS_PLANNER_PATH } from "@/lib/ops-planner/types";
 import { useVistagemContagens } from "@/hooks/use-vistagem-contagens";
+import { useConvitesFestaResumo } from "@/hooks/use-convites-festa-resumo";
+import { CONVITES_FESTA_PATH } from "@/lib/festa-convite-menu";
+import type { NavExtras } from "@/lib/navigation";
 
 export type NavBadgeTone = "cyan" | "amber";
 export type NavBadge = {
@@ -32,6 +35,9 @@ export type NavBadge = {
 const EMPTY_BADGE: NavBadge = { value: 0, tone: "cyan" };
 
 const NavBadgesContext = createContext<(href: string) => NavBadge>(() => EMPTY_BADGE);
+const NO_EXTRAS: NavExtras = {};
+/** O que o menu precisa saber além do perfil (ex.: se a pessoa é responsável por convites da festa). */
+const NavExtrasContext = createContext<NavExtras>(NO_EXTRAS);
 
 /** Contadores da navegação, buscados uma vez para sidebar e abas do cabeçalho. */
 export function NavBadgesProvider({ children }: { children: React.ReactNode }) {
@@ -45,6 +51,10 @@ export function NavBadgesProvider({ children }: { children: React.ReactNode }) {
   const vistagem = useVistagemContagens(Boolean(papelVistagem(profile)) && isVistagemPath(pathname), pathname);
   const [opsDue, setOpsDue] = useState(0);
   const opsPlanner = hasOpsPlannerAccess(profile);
+  // Convites da festa: o item do menu é só de quem é responsável por algum (e dos admins).
+  const convites = useConvitesFestaResumo(profile?.id ?? null);
+  const festaConvites = convites?.sender === true;
+  const extras = useMemo<NavExtras>(() => ({ festaConvites }), [festaConvites]);
 
   useEffect(() => {
     if (!opsPlanner) return;
@@ -90,6 +100,15 @@ export function NavBadgesProvider({ children }: { children: React.ReactNode }) {
       if (href === "/planner") return { value: pendingAlterations, tone: "amber" };
       if (href === "/trafego-pago") return { value: whatsappUnread, tone: "cyan" };
       if (href === REELS_APPROVAL_HREF) return { value: reelPending, tone: "cyan" };
+      if (href === CONVITES_FESTA_PATH) {
+        const value = convites?.ready ?? 0;
+        return {
+          value,
+          tone: "amber",
+          descricao: value === 1 ? "1 convite pronto para enviar" : `${value} convites prontos para enviar`,
+          resumo: "para enviar",
+        };
+      }
       // Minhas tarefas do Planner Ops: atrasadas + vencendo hoje.
       if (href === OPS_PLANNER_PATH) return { value: opsPlanner ? opsDue : 0, tone: "amber" };
       const abaVistagem = abaDoHref(href);
@@ -100,14 +119,23 @@ export function NavBadgesProvider({ children }: { children: React.ReactNode }) {
       }
       return EMPTY_BADGE;
     },
-    [pendingAlterations, whatsappUnread, reelPending, vistagem, opsDue, opsPlanner]
+    [pendingAlterations, whatsappUnread, reelPending, vistagem, opsDue, opsPlanner, convites]
   );
 
-  return <NavBadgesContext.Provider value={badgeFor}>{children}</NavBadgesContext.Provider>;
+  return (
+    <NavExtrasContext.Provider value={extras}>
+      <NavBadgesContext.Provider value={badgeFor}>{children}</NavBadgesContext.Provider>
+    </NavExtrasContext.Provider>
+  );
 }
 
 export function useNavBadges() {
   return useContext(NavBadgesContext);
+}
+
+/** Dados extras do menu para `buildNav` (sidebar, cabeçalho e tela inicial usam o mesmo). */
+export function useNavExtras() {
+  return useContext(NavExtrasContext);
 }
 
 /** Soma os contadores de várias páginas (sidebar); amber prevalece. Números só do cabeçalho ficam de fora. */

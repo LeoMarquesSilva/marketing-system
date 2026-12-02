@@ -31,6 +31,7 @@ import {
   Palmtree,
   PartyPopper,
   Scale,
+  Send,
   Settings,
   Shirt,
   SlidersHorizontal,
@@ -50,7 +51,7 @@ import { ComunicadosMural } from "@/components/comunicados/comunicados-mural";
 import { canSeeCelebrations, canSeeComms, canSeeTeamPanel } from "@/lib/access-control";
 import { TeamSummaryCard } from "@/components/inicio/team-summary-card";
 import { MyCelebrationNotice, TeamCelebrations, keyOf as celebrationKeyOf } from "@/components/inicio/team-celebrations";
-import { NavBadgePill, sumBadges, useNavBadges } from "@/components/layout/nav-badges";
+import { NavBadgePill, sumBadges, useNavBadges, useNavExtras } from "@/components/layout/nav-badges";
 import { ToolLogo } from "@/components/rh/registration/welcome-ui";
 import { useAuth } from "@/contexts/auth-context";
 import { daysBetween, greeting, shortDate, tenureLabel, todayInBrasilia } from "@/lib/inicio/dates";
@@ -75,6 +76,7 @@ const PENDING_ICON: Record<HomePendingKind, LucideIcon> = {
   "bp-awards": Trophy,
   pesquisa: ClipboardList,
   festa: PartyPopper,
+  "convites-festa": Send,
   ficha: IdCard,
   reels: Clapperboard,
   vistagem: CalendarClock,
@@ -1001,7 +1003,8 @@ export function InicioClient() {
   const [artsOpen, setArtsOpen] = useState(false);
   /** Comemoração aberta no modal (o aviso do topo e a lista de aniversários abrem a mesma). */
   const [celebrationOpen, setCelebrationOpen] = useState<string | null>(null);
-  const fronts = useMemo(() => buildNav(profile).filter((front) => !front.untitled), [profile]);
+  const navExtras = useNavExtras();
+  const fronts = useMemo(() => buildNav(profile, navExtras).filter((front) => !front.untitled), [profile, navExtras]);
   const moduleCount = fronts.reduce((sum, front) => sum + front.features.length, 0);
 
   useEffect(() => {

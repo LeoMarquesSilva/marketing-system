@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
 import { buildNav, canSeeModuleSettings, resolveHeaderContext, type NavPage } from "@/lib/navigation";
-import { NavBadgePill, useNavBadges, type NavBadge } from "@/components/layout/nav-badges";
+import { NavBadgePill, useNavBadges, useNavExtras, type NavBadge } from "@/components/layout/nav-badges";
 import { GuiaDaVistagem } from "@/components/operacoes-legais/vistagem/guia-vistagem";
 import { moduloDaRota } from "@/lib/vistagem/guia";
 
@@ -21,7 +21,8 @@ export function Header() {
   const pathname = usePathname();
   const { profile } = useAuth();
   const badgeFor = useNavBadges();
-  const nav = useMemo(() => buildNav(profile), [profile]);
+  const navExtras = useNavExtras();
+  const nav = useMemo(() => buildNav(profile, navExtras), [profile, navExtras]);
   const contexto = resolveHeaderContext(pathname, nav);
   const { eyebrow, title, icon: Icon, tabs, activeHref } = contexto;
   const comAbas = tabs.length > 1;
