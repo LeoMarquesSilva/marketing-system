@@ -16,7 +16,7 @@ import {
   type DefinicaoDoCampo,
   type PedidoDeAbertura,
 } from "@/lib/vistagem/capa-abertura";
-import { capaDosDados, capaNoDataJud, grupoDoCliente, listasDaCapa, type CapaSemListas } from "@/lib/vistagem/capa-abertura-server";
+import { capaDosDados, capaNoDataJud, ESPERA_DATAJUD_ROBO_MS, grupoDoCliente, listasDaCapa, type CapaSemListas } from "@/lib/vistagem/capa-abertura-server";
 import { lerConfiguracoes } from "@/lib/vistagem/configuracoes-server";
 import { criarCalendario } from "@/lib/vistagem/dias-uteis";
 import { agendamentosDaTela } from "@/lib/vistagem/entrada-da-tela";
@@ -246,8 +246,11 @@ async function gravarRobo(id: string, robo: RoboDoPedido, extra: Linha = {}): Pr
   if (error) falhou("gravar a situação no robô", error);
 }
 
-/** A capa do pedido (DJEN, e-SAJ, pastas do grupo) com o que o cadastro completou. */
-async function capaDoPedidoComListas(linha: Linha, fresco: boolean) {
+/**
+ * A capa do pedido (DJEN, e-SAJ, pastas do grupo) com o que o cadastro completou. `esperarDataJudMs`: a capa que vai
+ * ao robô leva também o DataJud, como a tela mostra (a tela o pede à parte).
+ */
+async function capaDoPedidoComListas(linha: Linha, fresco: boolean, esperarDataJudMs = 0) {
   const cliente = (linha.cliente as string | null) ?? null;
   const area = (linha.escritorio as string | null) ?? null;
   const [capa, listas] = await Promise.all([
@@ -264,7 +267,7 @@ async function capaDoPedidoComListas(linha: Linha, fresco: boolean) {
         ...(linha.tipo_acao ? { acao: { valor: String(linha.tipo_acao), por: "pedido", porNome: (linha.solicitante as string | null) ?? null, em: String(linha.criado_em ?? "") } } : {}),
         ...(((linha.capa_ajustes as AjustesDaCapa | null) ?? {}) as AjustesDaCapa),
       },
-      { fresco, podeEditar: linha.status === "pendente" && !linha.pasta_ci }
+      { fresco, podeEditar: linha.status === "pendente" && !linha.pasta_ci, esperarDataJudMs }
     ),
     listasDaCapa(),
   ]);
@@ -328,7 +331,7 @@ export async function mandarAoRobo(id: string, { autor, automatico }: { autor: s
     await gravarRobo(id, robo);
     return robo;
   }
-  const capa = await capaDoPedidoComListas(linha, true);
+  const capa = await capaDoPedidoComListas(linha, true, ESPERA_DATAJUD_ROBO_MS);
   const campos = montarCapa(capa.dados, { ajustes: capa.ajustes, listas: capa.listas });
   const { faltando } = resumoDaCapa(campos);
   const paraOVios = capaParaOVios(campos);
@@ -492,9 +495,11 @@ export async function abrirPelaCapa(id: string, ator: AtorPastas) {
 
 /**
  * Rede de segurança do envio automático (ao abrir a fila): os pedidos novos que ainda não foram ao robô (o envio logo
- * depois de criar falhou, ou vieram da Vistagem). Poucos por vez, para não segurar a resposta da tela.
+ * depois de criar falhou, ou vieram da Vistagem). Poucos por vez, para não segurar a resposta da tela: cada um pode
+ * esperar o DataJud (até 20 s), então depois de 25 s os que sobraram ficam para a próxima abertura da fila.
  */
 export async function enviarPendentesAoRobo(): Promise<number> {
+  const inicio = Date.now();
   if (!(await roboLigado())) return 0;
   const desde = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await db()
@@ -511,6 +516,7 @@ export async function enviarPendentesAoRobo(): Promise<number> {
   if (error) falhou("ler os pedidos que faltam ir ao robô", error);
   let enviados = 0;
   for (const pedido of data ?? []) {
+    if (Date.now() - inicio > 25_000) break;
     const robo = await mandarAoRobo(String(pedido.id), { autor: (pedido.solicitante as string | null) ?? "ORQESTRAI", automatico: true }).catch((erro: unknown) => {
       console.error("[pastas] mandar ao robô", pedido.id, erro instanceof Error ? erro.message : erro);
       return null;

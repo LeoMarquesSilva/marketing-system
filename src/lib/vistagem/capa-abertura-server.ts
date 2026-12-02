@@ -225,7 +225,10 @@ export type CapaSemListas = Omit<CapaParaAbertura, "listas">;
  * Capa para a abertura de uma publicação (prévia): DJEN, e-SAJ, triagem, pastas do grupo e as edições da controladoria,
  * sem as listas do VIOS. `fresco` ("Buscar de novo") consulta o DJEN e o e-SAJ mesmo que estejam guardados.
  */
-export async function capaSemListas(id: string, { fresco = false }: { fresco?: boolean } = {}): Promise<CapaSemListas> {
+export async function capaSemListas(
+  id: string,
+  { fresco = false, esperarDataJudMs = 0 }: { fresco?: boolean; esperarDataJudMs?: number } = {}
+): Promise<CapaSemListas> {
   const { linha: data, podeEditar } = await lerPublicacaoDaCapa(id);
   const sugestao = data.sugestao_triagem;
   return capaDosDados(
@@ -237,23 +240,49 @@ export async function capaSemListas(id: string, { fresco = false }: { fresco?: b
       demandaRisco: Boolean(data.demanda_risco ?? sugestao?.demandaRisco),
     },
     data.capa_ajustes ?? {},
-    { fresco, podeEditar }
+    { fresco, podeEditar, esperarDataJudMs }
   );
+}
+
+/**
+ * Quanto a capa que vai ao robô espera o DataJud (02/12/2026). A tela consulta o DataJud à parte (de 15 s a 1 min) e
+ * mostra o que ele completa (Matéria pelos assuntos, sistema, data da ação); sem ele, fora do TJSP (sem e-SAJ) a Matéria
+ * faltava só para o robô. O guardado volta na hora; a consulta nova corre junto com o DJEN e o e-SAJ.
+ */
+export const ESPERA_DATAJUD_ROBO_MS = 20_000;
+
+/** O DataJud para a capa do robô: o achado, se vier em até `esperarMs`; falha, demora ou processo não achado, null. */
+export async function dataJudParaORobo(numero: string, esperarMs: number): Promise<CapaDoDataJud | null> {
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  const limite = new Promise<null>((termina) => {
+    relogio = setTimeout(() => termina(null), esperarMs);
+  });
+  try {
+    const resultado = await Promise.race([capaNoDataJud(numero).catch(() => null), limite]);
+    return resultado?.achou ? resultado : null;
+  } finally {
+    clearTimeout(relogio);
+  }
 }
 
 /**
  * A capa a partir do número e do que já se sabe do processo (área, grupo, cliente, risco): DJEN, e-SAJ e o par
  * responsável/auxiliar das pastas do grupo, com as edições por cima. Serve à publicação sem pasta e ao pedido de
- * abertura de pasta (Abertura de Pastas, 01/12/2026).
+ * abertura de pasta (Abertura de Pastas, 01/12/2026). `esperarDataJudMs` (a capa que vai ao robô): o DataJud entra
+ * também, como na tela; sem ele (a tela), fica de fora, porque a tela o pede à parte.
  */
 export async function capaDosDados(
   base: { numero: string; area: string | null; grupo: string | null; cliente: string | null; demandaRisco: boolean },
   ajustes: AjustesDaCapa,
-  { fresco = false, podeEditar = true }: { fresco?: boolean; podeEditar?: boolean } = {}
+  { fresco = false, podeEditar = true, esperarDataJudMs = 0 }: { fresco?: boolean; podeEditar?: boolean; esperarDataJudMs?: number } = {}
 ): Promise<CapaSemListas> {
   const cnj = lerCnj(base.numero);
   if (!cnj) throw new VistagemError("Número de processo inválido para buscar a capa.", 422);
-  const [{ djen, esaj }, usuarios] = await Promise.all([fontesDoProcesso(cnj.digitos, urlDoEsaj(cnj), fresco), usuariosDoVios()]);
+  const [{ djen, esaj }, usuarios, datajud] = await Promise.all([
+    fontesDoProcesso(cnj.digitos, urlDoEsaj(cnj), fresco),
+    usuariosDoVios(),
+    esperarDataJudMs > 0 ? dataJudParaORobo(base.numero, esperarDataJudMs) : Promise.resolve(null),
+  ]);
   const par = await parDasPastasDoGrupo(base.grupo, base.area, usuarios).catch((erro: unknown) => {
     console.error("[vistagem] par das pastas do grupo", mensagem(erro));
     return null;
@@ -263,7 +292,7 @@ export async function capaDosDados(
       numero: base.numero,
       djen: djen.capa,
       esaj: esaj?.capa ?? null,
-      datajud: null,
+      datajud,
       area: base.area,
       grupo: base.grupo,
       cliente: base.cliente,
@@ -277,9 +306,9 @@ export async function capaDosDados(
   };
 }
 
-/** Capa completa, com as listas do VIOS, consultando as fontes na hora (o pedido ao robô usa esta). */
+/** Capa completa, com as listas do VIOS, consultando as fontes na hora, com o DataJud (o pedido ao robô usa esta). */
 export async function capaParaAbertura(id: string): Promise<CapaParaAbertura> {
-  const [capa, listas] = await Promise.all([capaSemListas(id, { fresco: true }), listasDaCapa()]);
+  const [capa, listas] = await Promise.all([capaSemListas(id, { fresco: true, esperarDataJudMs: ESPERA_DATAJUD_ROBO_MS }), listasDaCapa()]);
   return { ...capa, listas };
 }
 

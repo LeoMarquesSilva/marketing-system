@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { capaNoDataJud, SEM_PROCESSO_NO_DATAJUD, validadeDoDataJud } from "./capa-abertura-server";
+import { capaNoDataJud, dataJudParaORobo, SEM_PROCESSO_NO_DATAJUD, validadeDoDataJud } from "./capa-abertura-server";
 import { padraoSemAcento } from "./sioe";
 
 const achado = {
@@ -53,6 +53,39 @@ describe("DataJud guardado", () => {
     const resultado = await capaNoDataJud("1000004-56.2024.8.26.0100");
     expect(resultado.erro).toBe(SEM_PROCESSO_NO_DATAJUD);
     expect(validadeDoDataJud(resultado)).toBe(2 * 60 * 60);
+  });
+});
+
+describe("DataJud na capa que vai ao robô", () => {
+  it("achado: entra na capa (assuntos para a Matéria, sistema, ajuizamento)", async () => {
+    respondeCom(200, achado);
+    const resultado = await dataJudParaORobo("1000011-56.2024.5.02.0001", 1_000);
+    expect(resultado).toMatchObject({ achou: true, assuntos: ["Rescisão"] });
+  });
+
+  it("guardado: volta na hora, sem ir ao DataJud de novo", async () => {
+    const fetchFalso = respondeCom(200, achado);
+    await capaNoDataJud("1000012-56.2024.5.02.0001");
+    const resultado = await dataJudParaORobo("1000012-56.2024.5.02.0001", 1_000);
+    expect(resultado?.achou).toBe(true);
+    expect(fetchFalso).toHaveBeenCalledTimes(1);
+  });
+
+  it("demora além da espera: segue sem o DataJud", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((responde) => setTimeout(() => responde(new Response(JSON.stringify(achado), { status: 200 })), 500)))
+    );
+    const inicio = Date.now();
+    expect(await dataJudParaORobo("1000013-56.2024.5.02.0001", 50)).toBeNull();
+    expect(Date.now() - inicio).toBeLessThan(400);
+  });
+
+  it("não achado ou sobrecarregado: segue sem o DataJud", async () => {
+    respondeCom(200, { hits: { hits: [] } });
+    expect(await dataJudParaORobo("1000014-56.2024.5.02.0001", 1_000)).toBeNull();
+    respondeCom(429, {});
+    expect(await dataJudParaORobo("1000015-56.2024.5.02.0001", 1_000)).toBeNull();
   });
 });
 
