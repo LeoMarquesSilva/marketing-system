@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSioeClient } from "@/lib/sioe-sync-server";
 import { padraoSemAcento } from "@/lib/vistagem/sioe";
 import { chaveDeNome, digitosDoCnj, ehDoResponsavel, mascaraCnj, nomeSeguro, rotaDoSistema } from "./regras";
+import { sondarDeNovo } from "./robo-server";
 import { BUCKET, MalaDiretaError, conversorConfigurado, db, exigirQueTrata, falhou, registrar, texto, urlDeEnvio } from "./server";
 import {
   LIMITE_ARQUIVO_MB,
@@ -20,6 +21,8 @@ import {
   type Rota,
   type SharePointDoItem,
   type SharePointDoLote,
+  type SituacaoJusbr,
+  type SondagemJusbr,
   type StatusLote,
   type StatusProtocolo,
 } from "./tipos";
@@ -85,6 +88,9 @@ export interface ItemRow {
   peticao_id_jusbr: string | null;
   recibo_path: string | null;
   tentativas: number;
+  jusbr_situacao: SituacaoJusbr | null;
+  jusbr_sondagem: Record<string, unknown> | null;
+  jusbr_sondado_em: string | null;
 }
 
 type ResumoRow = Pick<ItemRow, "lote_id" | "decisao" | "peca_path" | "peca_erro" | "sharepoint" | "protocolo_status">;
@@ -167,6 +173,26 @@ export function paraItem(row: ItemRow): Item {
     protocoloPor: row.protocolo_por,
     protocoloErro: row.protocolo_erro,
     temRecibo: Boolean(row.recibo_path),
+    jusbr: sondagemDoItem(row),
+  };
+}
+
+function textoOuNulo(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() ? valor.trim() : null;
+}
+
+/** O resumo da sondagem para a tela (o JSON inteiro fica no banco, para o mapeamento do protocolo). */
+function sondagemDoItem(row: Pick<ItemRow, "jusbr_situacao" | "jusbr_sondagem" | "jusbr_sondado_em">): SondagemJusbr | null {
+  if (!row.jusbr_situacao) return null;
+  const s = row.jusbr_sondagem ?? {};
+  return {
+    situacao: row.jusbr_situacao,
+    tribunal: textoOuNulo(s.tribunal),
+    grau: textoOuNulo(s.grau),
+    orgao: textoOuNulo(s.orgao),
+    sigilo: typeof s.sigilo === "number" ? s.sigilo : null,
+    mensagem: textoOuNulo(s.mensagem),
+    sondadoEm: row.jusbr_sondado_em,
   };
 }
 
@@ -726,6 +752,17 @@ export async function mudarRota(loteId: string, corpo: Record<string, unknown>, 
   if (error) falhou("mudar a rota do protocolo", error);
   if (!data?.length) throw new MalaDiretaError("Processo não encontrado.", 404);
   await registrar(loteId, ator.nome, "Rota do protocolo", `${data[0].cnj ?? ""}: ${rota}`, itemId);
+  return detalheDoLote(loteId, ator);
+}
+
+/** A controladoria pede para o robô consultar o Jus.br de novo (todos os processos ou só os escolhidos). */
+export async function consultarJusbrDeNovo(loteId: string, corpo: Record<string, unknown>, ator: Ator): Promise<LoteComItens> {
+  exigirQueTrata(ator);
+  const row = await lerLoteRow(loteId);
+  if (!["conferencia", "validacao", "validado"].includes(row.status)) throw new MalaDiretaError("Esta mala direta não consulta mais o Jus.br.", 409);
+  const ids = Array.isArray(corpo.itemIds) ? corpo.itemIds.filter((x): x is string => typeof x === "string" && /^[0-9a-f-]{36}$/i.test(x)) : [];
+  const quantos = await sondarDeNovo(loteId, ids.length ? ids : null);
+  await registrar(loteId, ator.nome, "Consultar o Jus.br de novo", `${quantos} processo(s)`);
   return detalheDoLote(loteId, ator);
 }
 

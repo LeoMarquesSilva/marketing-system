@@ -19,6 +19,7 @@ import { abrirNavegador, guardarDiagnostico, type Navegador } from "./navegador.
 import { navegadorParadoDemais } from "./navegador-parado.ts";
 import { planoDaReserva, repasseDoMigrado } from "./reserva.ts";
 import { Descansos } from "./descanso.ts";
+import { FilaDePeticoes, SemMalaDireta, sondarPeticoes, type ProcessoParaSondar } from "./peticoes.ts";
 
 /**
  * Robô de autos do ORQESTRAI. Consome a fila proc_autos_pedidos (pelas rotas /api/robos/autos), baixa os
@@ -325,6 +326,47 @@ async function principal(): Promise<void> {
     }
   }
 
+  // Mala Direta: com a fila de autos vazia, o robô do Jus.br consulta (só lendo) os processos das malas diretas do
+  // Orquestra (peticoes.ts). Reabre o navegador só se houver processo a consultar.
+  const filaDePeticoes = new FilaDePeticoes(config);
+  const sondaMalaDireta = config.sondarMalaDireta && CONECTORES.includes(JUSBR);
+  if (sondaMalaDireta) registrar("Com a fila vazia, consulta no Jus.br (só leitura) os processos da Mala Direta (MALA_DIRETA_SONDAR=nao desliga).");
+  let proximaSondagem = 0;
+  let catalogoEnviadoEm = 0;
+  async function sondarMalaDireta(): Promise<number> {
+    if (!descansos.ativos([JUSBR.chave], Date.now()).length) return Date.now() + 5 * 60_000;
+    let itens: ProcessoParaSondar[];
+    try {
+      itens = await filaDePeticoes.proximos();
+    } catch (erro) {
+      // Orquestra sem a Mala Direta (versão antiga no ar): pergunta de novo daqui a 6 h.
+      if (erro instanceof SemMalaDireta) return Date.now() + 6 * 60 * 60_000;
+      registrar(`Mala Direta: não consegui pedir os processos (${mensagemLimpa(erro)}).`);
+      return Date.now() + 10 * 60_000;
+    }
+    if (!itens.length) return Date.now() + 10 * 60_000;
+    try {
+      await reabrirSeFechado();
+      const catalogo = Date.now() - catalogoEnviadoEm > 24 * 60 * 60_000;
+      const { resultados, catalogoEnviado } = await sondarPeticoes(ambientePara(null), JUSBR, filaDePeticoes, itens, catalogo);
+      if (catalogoEnviado) catalogoEnviadoEm = Date.now();
+      registrar(`Mala Direta: ${itens.length} processo(s) consultado(s) no Jus.br, só leitura (${Object.entries(resultados).map(([situacao, n]) => `${n} ${situacao}`).join(", ")}).`);
+      // Pode haver mais: pede de novo na próxima volta.
+      return Date.now();
+    } catch (erro) {
+      if (erro instanceof EsperaEsgotada) {
+        descansos.descansar(JUSBR.chave, Date.now(), config.pausaAposPessoaMs);
+        registrar(`Mala Direta: ${erro.message} A consulta fica para depois.`);
+        return Date.now() + Math.max(config.pausaAposPessoaMs, 10 * 60_000);
+      }
+      registrar(`Mala Direta: a consulta falhou (${mensagemLimpa(erro)}).`);
+      return Date.now() + 10 * 60_000;
+    } finally {
+      // O navegador acabou de trabalhar: a contagem para fechá-lo parado recomeça.
+      paradoDesde = Date.now();
+    }
+  }
+
   while (!encerrando) {
     await conferirTrocaDoCertificado();
     let pedido: Pedido | null = null;
@@ -347,6 +389,7 @@ async function principal(): Promise<void> {
         await aberto?.fechar().catch((erro) => registrar(`O navegador não fechou direito: ${mensagemLimpa(erro)}`));
       }
       if (config.capaDataJud && Date.now() >= proximaCapa) proximaCapa = await completarUmaCapa();
+      if (sondaMalaDireta && Date.now() >= proximaSondagem) proximaSondagem = await sondarMalaDireta();
       await dormir(config.intervaloMs);
       continue;
     }

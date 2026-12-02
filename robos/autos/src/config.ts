@@ -101,6 +101,11 @@ export interface Config {
   capaDataJud: boolean;
   /** Pausa entre duas consultas ao DataJud. */
   pausaCapaMs: number;
+  /**
+   * Com a fila de autos vazia, o robô do Jus.br consulta (só lendo) os processos das malas diretas do Orquestra:
+   * se o portal deixa peticionar, se termina no eproc ou no STJ (src/peticoes.ts). MALA_DIRETA_SONDAR=nao desliga.
+   */
+  sondarMalaDireta: boolean;
   esaj: { login: ModoDeLogin; certificado: string; usuario: string; senha: string };
   /** eproc (TJSP): login pelo SSO do tribunal. Sem EPROC_LOGIN, vale o modo do e-SAJ. */
   eproc: { login: ModoDeLogin; usuario: string; senha: string; perfil: string };
@@ -225,6 +230,7 @@ export function lerConfig(): Config {
     geracaoPdfMs: numero("GERACAO_PDF_MINUTOS", 20) * 60_000,
     capaDataJud: !/^(nao|não|0|false)$/i.test(texto("CAPA_DATAJUD")),
     pausaCapaMs: numero("PAUSA_CAPA_SEGUNDOS", 30) * 1000,
+    sondarMalaDireta: !/^(nao|não|0|false)$/i.test(texto("MALA_DIRETA_SONDAR")),
     esaj: { login, certificado: texto("ESAJ_CERTIFICADO"), usuario: texto("ESAJ_USUARIO"), senha: texto("ESAJ_SENHA") },
     // Perfil escolhido quando o advogado tem mais de um no eproc (ex.: inscrições SP e ES): o que começa por este prefixo.
     eproc: { login: loginEproc, usuario: texto("EPROC_USUARIO"), senha: texto("EPROC_SENHA"), perfil: (texto("EPROC_PERFIL") || PERFIL_EPROC_PADRAO).toUpperCase() },

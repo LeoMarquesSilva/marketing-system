@@ -93,6 +93,10 @@ export function alertasDoItem(item: Item, repetidos: ReadonlySet<string>): strin
   if (!(item.clientePeca ?? item.cliente)?.trim()) alertas.push("Sem nome do cliente para a peça");
   if (item.situacao && chaveDeNome(item.situacao) !== "ativo") alertas.push(`Situação no VIOS: ${item.situacao}`);
   if (item.rota === "manual") alertas.push("Protocolo à mão (fora do Jus.br)");
+  // O que o robô viu no Jus.br (só leitura): o que impede o protocolo pelo portal.
+  if (item.jusbr?.situacao === "nao_permite") alertas.push("O Jus.br não deixa peticionar neste processo");
+  else if (item.jusbr?.situacao === "nao_encontrado") alertas.push("O Jus.br não achou o processo");
+  else if (item.jusbr?.situacao === "stj") alertas.push("No Jus.br a petição termina no STJ");
   if (item.pecaErro) alertas.push(`Peça: ${item.pecaErro}`);
   return alertas;
 }

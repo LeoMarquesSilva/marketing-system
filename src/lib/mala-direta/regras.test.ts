@@ -53,6 +53,7 @@ function item(campos: Partial<Item> = {}): Item {
     protocoloPor: null,
     protocoloErro: null,
     temRecibo: false,
+    jusbr: null,
     ...campos,
   };
 }
@@ -104,6 +105,16 @@ describe("alertas", () => {
     const repetidos = cnjsRepetidos(itens);
     expect(alertasDoItem(itens[0]!, repetidos)).toContain("CNJ repetido no lote");
     expect(alertasDoItem(itens[2]!, repetidos)).toEqual(["Dígito do CNJ não confere", "Situação no VIOS: Suspenso", "Protocolo à mão (fora do Jus.br)"]);
+  });
+
+  it("avisa o que o Jus.br disse do processo (só o que impede o protocolo pelo portal)", () => {
+    const sondagem = { tribunal: "TJSP", grau: "G1", orgao: null, sigilo: 0, mensagem: null, sondadoEm: "2026-12-02T12:00:00Z" };
+    const vazio = new Set<string>();
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "nao_permite" } }), vazio)).toContain("O Jus.br não deixa peticionar neste processo");
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "nao_encontrado" } }), vazio)).toContain("O Jus.br não achou o processo");
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "stj" } }), vazio)).toContain("No Jus.br a petição termina no STJ");
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "pode" } }), vazio)).toEqual([]);
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "eproc" } }), vazio)).toEqual([]);
   });
 });
 

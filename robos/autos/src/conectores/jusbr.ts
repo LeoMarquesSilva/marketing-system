@@ -155,6 +155,17 @@ export class ConectorJusbr implements Conector {
   }
 
   private async ficha(ambiente: Ambiente, cnj: string): Promise<{ digitos: string; fichas: FichaJusbr[] }> {
+    const { digitos, status, fichas } = await this.fichaComStatus(ambiente, cnj);
+    const motivo = motivoDaResposta(status);
+    if (motivo) throw new FalhaDoConector(`${cnj}: ${motivo}.`);
+    return { digitos, fichas };
+  }
+
+  /**
+   * A ficha e o status da consulta, sem transformar "não encontrado" (404) ou "acesso negado" (403) em falha: a sondagem
+   * da Mala Direta registra esses casos. Rede fora, sessão que não volta e instabilidade continuam sendo falha.
+   */
+  async fichaComStatus(ambiente: Ambiente, cnj: string): Promise<{ digitos: string; status: number; fichas: FichaJusbr[] }> {
     const digitos = digitosDoCnj(cnj);
     if (!digitos) throw new FalhaDoConector(`Número de processo inválido: ${cnj}.`);
     let busca = 0;
@@ -170,13 +181,26 @@ export class ConectorJusbr implements Conector {
       if (busca < 500) break;
       await new Promise((r) => setTimeout(r, 3_000 * tentativa));
     }
+    if (busca === 404 || busca === 403) return { digitos, status: busca, fichas: [] };
     const motivoBusca = motivoDaResposta(busca);
     if (motivoBusca) throw new FalhaDoConector(`${cnj}: ${motivoBusca}.`);
     const resposta = await this.get(ambiente, digitos, `${CONSULTA_JUSBR.replace(/\/consulta$/, "")}/api/v2/processos/${digitos}`);
+    if (resposta.status() === 404 || resposta.status() === 403) return { digitos, status: resposta.status(), fichas: [] };
     const motivo = motivoDaResposta(resposta.status());
     if (motivo) throw new FalhaDoConector(`${cnj}: ${motivo}.`);
     const corpo = (await resposta.json()) as FichaJusbr[] | FichaJusbr;
-    return { digitos, fichas: Array.isArray(corpo) ? corpo : [corpo] };
+    return { digitos, status: 200, fichas: Array.isArray(corpo) ? corpo : [corpo] };
+  }
+
+  /**
+   * Leitura (só GET) na API do portal com o token da sessão, para a sondagem da Mala Direta. `caminho` a partir de /api
+   * (ex.: "/v1/tipo/documento?size=1000"); `digitos` é um processo que a busca pela tela aceita, para renovar o token.
+   */
+  async lerDaApi(ambiente: Ambiente, digitos: string, caminho: string): Promise<{ status: number; corpo: unknown }> {
+    if (!caminho.startsWith("/v1/") && !caminho.startsWith("/v2/")) throw new FalhaDoConector(`Caminho fora da API do ${SISTEMA}: ${caminho}.`);
+    const resposta = await this.get(ambiente, digitos, `${CONSULTA_JUSBR.replace(/\/consulta$/, "")}/api${caminho}`);
+    const corpo = resposta.ok() ? await resposta.json().catch(() => null) : null;
+    return { status: resposta.status(), corpo };
   }
 
   /** O arquivo original, se for PDF. Qualquer falha (resposta malformada, link vencido) devolve null: vale o texto. */

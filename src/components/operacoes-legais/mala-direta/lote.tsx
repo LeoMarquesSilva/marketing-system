@@ -36,6 +36,7 @@ import { alertasDoItem, chaveDeNome, cnjsRepetidos, progressoPorResponsavel } fr
 import {
   MOTIVOS_NAO_RECEBE,
   ROTULO_DECISAO,
+  ROTULO_JUSBR,
   ROTULO_ROTA,
   protocoloFeito,
   rotuloDasSituacoes,
@@ -44,11 +45,12 @@ import {
   type Decisao,
   type Item,
   type LoteComItens,
+  type SituacaoJusbr,
   type StatusLote,
 } from "@/lib/mala-direta/tipos";
 import { cn } from "@/lib/utils";
 import { Seletor } from "../vistagem/seletor";
-import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Secao, Selo, Vazio } from "../vistagem/ui";
+import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Secao, Selo, Vazio, type TomSelo } from "../vistagem/ui";
 import { AcessoMalaDireta, Andamento, PdfPaginas, ROTA_MALA, SeloProtocolo, SeloStatusLote, abrirPdf, baixar, dataCurta, enviarArquivo, malaApi, mensagemDeErro, quando } from "./comum";
 
 /**
@@ -493,6 +495,62 @@ function ProgressoResponsaveis({ progresso }: { progresso: ReturnType<typeof pro
   );
 }
 
+/* ------------------------------------------------------------------ consulta do Jus.br (robô, só leitura) */
+
+const TOM_JUSBR: Record<SituacaoJusbr, TomSelo> = {
+  pode: "sucesso",
+  eproc: "neutro",
+  stj: "alerta",
+  nao_permite: "perigo",
+  nao_encontrado: "alerta",
+  erro: "alerta",
+};
+
+const ORDEM_JUSBR: readonly SituacaoJusbr[] = ["pode", "eproc", "stj", "nao_permite", "nao_encontrado", "erro"];
+
+/** O texto da dica do selo: onde o processo está no Jus.br, o que o robô concluiu e quando. */
+function dicaDoJusbr(jusbr: NonNullable<Item["jusbr"]>): string {
+  const onde = [jusbr.tribunal, jusbr.grau, jusbr.orgao].filter(Boolean).join(" · ");
+  return [onde, jusbr.mensagem, jusbr.sondadoEm ? `Consultado em ${quando(jusbr.sondadoEm)} (só leitura).` : null].filter(Boolean).join("\n");
+}
+
+function SeloJusbr({ item }: { item: Item }) {
+  if (!item.jusbr) return null;
+  return (
+    <Selo tom={TOM_JUSBR[item.jusbr.situacao]} titulo={dicaDoJusbr(item.jusbr)}>
+      {ROTULO_JUSBR[item.jusbr.situacao]}
+      {item.jusbr.tribunal ? ` · ${item.jusbr.tribunal}${item.jusbr.grau ? ` ${item.jusbr.grau}` : ""}` : ""}
+    </Selo>
+  );
+}
+
+/** Quantos processos que recebem o robô já consultou no Jus.br e o que achou; a controladoria pede outra consulta. */
+function ResumoJusbr({ recebem, salvando, onConsultar }: { recebem: Item[]; salvando: boolean; onConsultar: () => void }) {
+  const comCnj = recebem.filter((i) => i.cnj);
+  if (!comCnj.length) return null;
+  const consultados = comCnj.filter((i) => i.jusbr);
+  const contagem = ORDEM_JUSBR.map((s) => [s, consultados.filter((i) => i.jusbr?.situacao === s).length] as const).filter(([, n]) => n > 0);
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-[#e6eef0] px-5 py-2.5 text-xs text-muted-foreground">
+      <span>
+        Jus.br (robô, só leitura): {consultados.length} de {comCnj.length} consultado{comCnj.length === 1 ? "" : "s"}
+        {consultados.length < comCnj.length ? "; o resto entra quando o robô do Jus.br estiver livre" : ""}.
+      </span>
+      {contagem.map(([s, n]) => (
+        <Selo key={s} tom={TOM_JUSBR[s]}>
+          {n} {ROTULO_JUSBR[s].replace(/^Jus\.br: /, "")}
+        </Selo>
+      ))}
+      {consultados.length ? (
+        <Button variant="ghost" size="xs" disabled={salvando} onClick={onConsultar} title="O robô consulta todos os processos de novo no Jus.br (só leitura)">
+          <RotateCcw />
+          Consultar de novo
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ ações da etapa (controladoria) */
 
 function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
@@ -616,6 +674,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             Validar e criar a pasta no SharePoint
           </Button>
         </div>
+        <ResumoJusbr recebem={recebem} salvando={salvando} onConsultar={() => void props.agir({ acao: "jusbr" }, "O robô vai consultar o Jus.br de novo.")} />
       </Painel>
     );
   }
@@ -644,6 +703,9 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             </Button>
           ) : null}
         </div>
+        {lote.status === "validado" ? (
+          <ResumoJusbr recebem={recebem} salvando={salvando} onConsultar={() => void props.agir({ acao: "jusbr" }, "O robô vai consultar o Jus.br de novo.")} />
+        ) : null}
       </Painel>
     );
   }
@@ -712,6 +774,7 @@ function LinhaProcesso({
             {item.situacao && item.situacao !== "Ativo" ? <Selo tom="alerta">{item.situacao}</Selo> : null}
             {item.incluidoManual ? <Selo tom="ia">Incluído à mão</Selo> : null}
             {item.rota && item.rota !== "jusbr" ? <Selo tom={item.rota === "manual" ? "alerta" : "neutro"}>{ROTULO_ROTA[item.rota]}</Selo> : null}
+            <SeloJusbr item={item} />
           </div>
         </div>
 

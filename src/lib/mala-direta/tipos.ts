@@ -10,6 +10,22 @@ export type StatusLote = "conferencia" | "validacao" | "validado" | "concluido" 
 export type Decisao = "pendente" | "recebe" | "nao_recebe";
 /** Por onde o protocolo vai: o Jus.br protocola sozinho; no eproc ele só abre o sistema do tribunal; o resto, à mão. */
 export type Rota = "jusbr" | "eproc" | "manual";
+
+/** O que o robô do Jus.br viu do processo, só lendo (sondagem): ver a migração 20261203130000. */
+export type SituacaoJusbr = "pode" | "eproc" | "stj" | "nao_permite" | "nao_encontrado" | "erro";
+export const SITUACOES_JUSBR: readonly SituacaoJusbr[] = ["pode", "eproc", "stj", "nao_permite", "nao_encontrado", "erro"];
+
+export interface SondagemJusbr {
+  situacao: SituacaoJusbr;
+  /** "TJSP", "TRT2"… */
+  tribunal: string | null;
+  /** "G1", "G2"… */
+  grau: string | null;
+  orgao: string | null;
+  sigilo: number | null;
+  mensagem: string | null;
+  sondadoEm: string | null;
+}
 export type StatusProtocolo = "aguardando" | "fila" | "protocolando" | "protocolada" | "juntada" | "recusada" | "erro" | "manual";
 
 export interface Anexo {
@@ -115,6 +131,8 @@ export interface Item {
   protocoloPor: string | null;
   protocoloErro: string | null;
   temRecibo: boolean;
+  /** A sondagem do robô no Jus.br (null enquanto ninguém consultou). */
+  jusbr: SondagemJusbr | null;
 }
 
 export interface LoteComItens {
@@ -148,6 +166,15 @@ export const ROTULO_STATUS_LOTE: Record<StatusLote, string> = {
 };
 
 export const ROTULO_DECISAO: Record<Decisao, string> = { pendente: "A responder", recebe: "Recebe", nao_recebe: "Não recebe" };
+
+export const ROTULO_JUSBR: Record<SituacaoJusbr, string> = {
+  pode: "Jus.br: peticiona direto",
+  eproc: "Jus.br: termina no eproc",
+  stj: "Jus.br: termina no STJ",
+  nao_permite: "Jus.br: não deixa peticionar",
+  nao_encontrado: "Jus.br: não achou o processo",
+  erro: "Jus.br: consulta falhou",
+};
 
 export const ROTULO_ROTA: Record<Rota, string> = { jusbr: "Jus.br", eproc: "eproc (pelo Jus.br)", manual: "Manual" };
 
