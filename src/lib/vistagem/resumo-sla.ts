@@ -34,10 +34,12 @@ function linhaEmHtml({ texto, destaque }: Linha): string {
 /**
  * Dias de atraso da vistagem. Mesma regra do "Vistado em D+1" do BKP (vistadoD1): vale até 12h (São Paulo)
  * do próximo dia útil depois da disponibilização. Depois disso, 1 dia de atraso mais 1 por dia útil seguinte.
+ * Disponibilizada em dia não útil (ex.: feriado de 20/11/2026), a contagem começa no próximo dia útil.
  */
 export function diasDeAtraso(dia: string, agora: Date, feriados: Iterable<string>): number {
   const ehDiaUtil = criarCalendario(feriados);
-  const limite = somarDiasUteis(dia, 1, ehDiaUtil);
+  const base = ehDiaUtil(dia) ? dia : somarDiasUteis(dia, 1, ehDiaUtil);
+  const limite = somarDiasUteis(base, 1, ehDiaUtil);
   // São Paulo não tem horário de verão desde 2019.
   if (agora.getTime() <= new Date(`${limite}T12:00:00-03:00`).getTime()) return 0;
   const hoje = diaEmSaoPaulo(agora);

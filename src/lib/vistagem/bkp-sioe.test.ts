@@ -85,6 +85,16 @@ describe("vistadoD1 (regra do sync do SIOE)", () => {
     expect(vistadoD1("2026-11-05T02:00:00Z", "2026-11-05T14:00:00Z", FERIADOS)).toBe("Sim");
   });
 
+  it("disponibilizada no feriado conta a partir do próximo dia útil", () => {
+    const comConsciencia = new Set([...FERIADOS, "2026-11-20"]);
+    // sex 20/11 (feriado) 07h43: a contagem começa seg 23/11, limite ter 24/11 12h (15h UTC)
+    expect(vistadoD1("2026-11-20T10:43:46Z", "2026-11-23T15:05:36Z", comConsciencia)).toBe("Sim");
+    expect(vistadoD1("2026-11-20T10:43:46Z", "2026-11-24T15:00:00Z", comConsciencia)).toBe("Sim");
+    expect(vistadoD1("2026-11-20T10:43:46Z", "2026-11-24T15:01:00Z", comConsciencia)).toBe("Não");
+    // sábado 21/11 também começa na segunda
+    expect(vistadoD1("2026-11-21T12:00:00Z", "2026-11-24T14:00:00Z", comConsciencia)).toBe("Sim");
+  });
+
   it("sem vistagem, vazio", () => {
     expect(vistadoD1("2026-11-04T13:31:55Z", null, FERIADOS)).toBeNull();
   });
