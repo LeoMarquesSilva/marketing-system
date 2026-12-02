@@ -91,17 +91,53 @@ describe("andamentoNoRobo", () => {
     expect(andamentoNoRobo(robo, { abertura: linha({ status: "concluido", resultado: { ci_pasta: "61700" } }), tarefas: linha({ status: "enviado" }) }, null)).toBeNull();
   });
 
-  it("abriu e lançou: a conferir, com a pasta e os CIs", () => {
+  it("abriu e lançou: vai ao Check, com a pasta, os CIs, como ficou no VIOS e os avisos da abertura", () => {
     const fim = andamentoNoRobo(
       robo,
       {
-        abertura: linha({ status: "concluido", resultado: { ci_pasta: "61700", processos_id: "61700" } }),
-        tarefas: linha({ status: "concluido", resultado: { tarefas: [{ chave: "p1:1", tarefa: "CONTESTAÇÃO", ci_vios: 950001, data: "10/12/2026" }] } }),
+        abertura: linha({
+          status: "concluido",
+          resultado: {
+            ci_pasta: "61700",
+            processos_id: "61700",
+            tarefas: [{ tarefa: "ATUALIZAÇÃO DE CADASTRO", ci_vios: "950000", data: "03/12/2026" }],
+            avisos: ["Pasta aberta no VIOS: CI 61700.", "As partes ativas e passivas (pessoas do VIOS) não foram incluídas: inclua à mão.", 7],
+          },
+        }),
+        tarefas: linha({
+          status: "concluido",
+          resultado: {
+            tarefas: [{ chave: "p1:1", tarefa: "CONTESTAÇÃO", ci_vios: 950001, data: "10/12/2026" }],
+            tarefas_vios: [{ chave: "p1:1", ci: 950001, tipo: "CONTESTAÇÃO", principal: true, data: "10/12/2026", hora: null, responsaveis: "Ana Souza" }],
+          },
+        }),
       },
       null
     );
-    expect(fim).toMatchObject({ status: "conferir", pastaCi: "61700", robo: { situacao: "feito", tarefas: [{ tarefa: "CONTESTAÇÃO", ci: "950001" }] } });
+    expect(fim).toMatchObject({
+      status: "conferir",
+      pastaCi: "61700",
+      robo: {
+        situacao: "feito",
+        tarefas: [{ tarefa: "CONTESTAÇÃO", ci: "950001" }],
+        tarefasVios: { "p1:1": [{ ci: "950001", data: "2026-12-10", responsaveis: "Ana Souza", principal: true }] },
+        abertura: {
+          tarefas: [{ tarefa: "ATUALIZAÇÃO DE CADASTRO", ci: "950000" }],
+          avisos: ["Pasta aberta no VIOS: CI 61700.", "As partes ativas e passivas (pessoas do VIOS) não foram incluídas: inclua à mão."],
+        },
+      },
+    });
     expect(fim?.linkVios).toContain("processos_id=61700");
+  });
+
+  it("só as tarefas, na pasta que já existia: sem a parte da abertura", () => {
+    const fim = andamentoNoRobo(
+      { situacao: "fila", tarefasIds: ["t1"], pastaJaExistia: true },
+      { abertura: null, tarefas: linha({ status: "concluido", resultado: { tarefas: [{ chave: "p1:1", tarefa: "CONTESTAÇÃO", ci_vios: 950001 }] } }) },
+      "61200"
+    );
+    expect(fim).toMatchObject({ status: "conferir", pastaCi: "61200", robo: { situacao: "feito", abertura: null } });
+    expect(fim?.robo.tarefasVios).toBeUndefined();
   });
 
   it("erro na abertura ou nas tarefas volta ao cadastro com a mensagem do robô", () => {

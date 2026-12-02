@@ -53,7 +53,7 @@ function tarefaDoPedido(linha: LinhaDaTarefa): TarefaDoPedido {
 }
 
 /**
- * Publicação com status "abertura_pasta" (sem pasta no VIOS, conferida): vira um pedido na Abertura de Pastas, que vai
+ * Publicação com status "abertura_pasta" (sem pasta no VIOS, conferida): vira um pedido na Central de Solicitações, que vai
  * ao robô (abre a pasta e lança as tarefas). Antes de 01/12/2026 era um item na Central do SharePoint. O trabalho do
  * jurídico já está gravado: se falhar, o erro fica na publicação (a Conferência mostra, com "Tentar de novo") e o cron
  * da Kurier tenta outra vez. O `central_item_id` guarda "pasta:<id do pedido>"; pedido já criado não é criado de novo.

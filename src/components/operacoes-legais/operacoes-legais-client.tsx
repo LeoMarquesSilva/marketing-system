@@ -22,8 +22,8 @@ const MODULES = [
     href: "/operacoes-legais/pauta",
   },
   {
-    title: "Abertura de Pastas",
-    description: "Pedidos de abertura de pasta e de serviço: fila do cadastro, devolução ao jurídico e conferência.",
+    title: "Central de Solicitações",
+    description: "O jurídico solicita o cadastro e o robô abre a pasta e lança as tarefas; Pendências e Check da controladoria.",
     icon: FolderPlus,
     href: "/operacoes-legais/pastas",
   },

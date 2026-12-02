@@ -2565,7 +2565,7 @@ export async function apontarErroAgendamento(id: string, entrada: Inconsistencia
 }
 
 // ---------------------------------------------------------------------------
-// Pedido de abertura de pasta (Abertura de Pastas): o editor da Vistagem sem publicação
+// Pedido de abertura de pasta (Central de Solicitações): o editor da Vistagem sem publicação
 // ---------------------------------------------------------------------------
 
 /**

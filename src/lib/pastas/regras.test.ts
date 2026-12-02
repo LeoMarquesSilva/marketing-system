@@ -21,18 +21,20 @@ const outro: AtorPastas = { nome: "Renato Rossetti Vallim de Castro", userId: "u
 const pedido = { status: "pendente", assumidoPor: null, solicitante: "Caroline Simel Abdalla", solicitanteUserId: "u-carol" } as const;
 
 describe("acoesPermitidas", () => {
-  it("o cadastro assume, conclui, devolve, edita e cancela o pendente", () => {
-    expect(acoesPermitidas(pedido, cadastro)).toEqual(["assumir", "concluir", "devolver", "editar", "cancelar"]);
+  it("a controladoria conclui, devolve, edita e cancela a pendência, sem assumir", () => {
+    expect(acoesPermitidas(pedido, cadastro)).toEqual(["concluir", "devolver", "editar", "cancelar"]);
+    // Um pedido antigo, assumido no SharePoint, não muda nada: a pendência é da controladoria.
+    expect(acoesPermitidas({ ...pedido, assumidoPor: "Maria Julia Pereira" }, cadastro)).toEqual(["concluir", "devolver", "editar", "cancelar"]);
   });
 
-  it("quem assumiu pode soltar; outro do cadastro pode pegar para si", () => {
-    expect(acoesPermitidas({ ...pedido, assumidoPor: "NATÁLIA BORGES BREVE" }, cadastro)).toContain("soltar");
-    expect(acoesPermitidas({ ...pedido, assumidoPor: "Maria Julia Pereira" }, cadastro)).toContain("assumir");
+  it("com o robô, a controladoria pode tirar dele (seguir à mão) ou cancelar", () => {
+    expect(acoesPermitidas({ ...pedido, status: "robo" }, cadastro)).toEqual(["tirar", "cancelar"]);
+    expect(acoesPermitidas({ ...pedido, status: "robo" }, juridico)).toEqual([]);
   });
 
-  it("quem pediu edita só enquanto ninguém assumiu, e cancela o próprio pedido", () => {
+  it("quem pediu edita a pendência e cancela o próprio pedido", () => {
     expect(acoesPermitidas(pedido, juridico)).toEqual(["editar", "cancelar"]);
-    expect(acoesPermitidas({ ...pedido, assumidoPor: "Maria Julia Pereira" }, juridico)).toEqual(["cancelar"]);
+    expect(acoesPermitidas({ ...pedido, assumidoPor: "Maria Julia Pereira" }, juridico)).toEqual(["editar", "cancelar"]);
     // Pedido importado da lista, só com o nome de quem criou.
     expect(acoesPermitidas({ ...pedido, solicitanteUserId: null }, juridico)).toEqual(["editar", "cancelar"]);
   });
@@ -42,10 +44,13 @@ describe("acoesPermitidas", () => {
     expect(acoesPermitidas({ ...pedido, status: "corrigir" }, outro)).toEqual([]);
   });
 
-  it("o devolvido volta com a correção de quem pediu; a conferência e a reabertura são do cadastro", () => {
+  it("o devolvido volta com a correção de quem pediu; o Check e a reabertura são da controladoria", () => {
     expect(acoesPermitidas({ ...pedido, status: "corrigir" }, juridico)).toEqual(["corrigir", "cancelar"]);
     expect(acoesPermitidas({ ...pedido, status: "conferir" }, juridico)).toEqual([]);
-    expect(acoesPermitidas({ ...pedido, status: "conferir" }, cadastro)).toEqual(["conferir", "voltar"]);
+    expect(acoesPermitidas({ ...pedido, status: "conferir" }, cadastro)).toEqual(["conferir", "apontar", "voltar"]);
+    // Em revisão (erro apontado): "Corrigido: dar check" ou devolver às Pendências.
+    expect(acoesPermitidas({ ...pedido, status: "revisar" }, cadastro)).toEqual(["conferir", "voltar"]);
+    expect(acoesPermitidas({ ...pedido, status: "revisar" }, juridico)).toEqual([]);
     expect(acoesPermitidas({ ...pedido, status: "cumprido" }, cadastro)).toEqual(["reabrir"]);
     expect(acoesPermitidas({ ...pedido, status: "cancelado" }, juridico)).toEqual([]);
   });

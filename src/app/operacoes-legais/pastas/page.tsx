@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { PastasClient } from "@/components/operacoes-legais/pastas/pastas-client";
 
 export const metadata: Metadata = {
-  title: "Abertura de Pastas · Fila do cadastro — ORQESTRAI",
-  description: "Pedidos de abertura de pasta e de serviço na fila do cadastro.",
+  title: "Central de Solicitações · Pendências — ORQESTRAI",
+  description: "O que o robô não fez: pedidos de cadastro que esperam a controladoria.",
   robots: { index: false, follow: false },
 };
 
 export const dynamic = "force-dynamic";
 
 export default function Page() {
-  return <PastasClient visao="fila" />;
+  return <PastasClient visao="pendencias" />;
 }

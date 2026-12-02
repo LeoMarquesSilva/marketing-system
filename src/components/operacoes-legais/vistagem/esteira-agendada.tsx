@@ -114,7 +114,7 @@ function etapasDaCentral(item: ConferenciaItem, naConferencia = false): EtapaEst
         curto: "Central",
         icone: FolderPlus,
         estado: "pendente",
-        texto: "Sem pasta no VIOS: depois da conferência vira pedido na Abertura de Pastas, e o robô abre a pasta e lança as tarefas",
+        texto: "Sem pasta no VIOS: depois da conferência vira pedido na Central de Solicitações, e o robô abre a pasta e lança as tarefas",
         quem: null,
         quando: null,
       },
@@ -140,7 +140,7 @@ function etapasDaCentral(item: ConferenciaItem, naConferencia = false): EtapaEst
       estado: publicacao.centralErro && !chegou ? "problema" : chegou ? "feita" : "atual",
       texto: chegou
         ? publicacao.centralItemId?.startsWith("pasta:")
-          ? "Pedido criado na Abertura de Pastas: o robô abre a pasta e lança as tarefas (o que não conseguir, o cadastro faz)"
+          ? "Pedido criado na Central de Solicitações: o robô abre a pasta e lança as tarefas (o que não conseguir, a controladoria faz)"
           : `Pedido de abertura de pasta criado (item ${publicacao.centralItemId}); a controladoria agenda pela Central`
         : publicacao.centralErro
           ? "O pedido de abertura não foi criado: a controladoria vai tentar de novo"

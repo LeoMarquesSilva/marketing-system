@@ -216,7 +216,7 @@ function Conteudo({
         <div className="space-y-6 px-4 py-5 sm:px-6">
           {situacao === "central" ? (
             <Aviso tom={publicacao.centralErro && !publicacao.centralItemId ? "erro" : "info"} titulo="Sem pasta no VIOS">
-              Vira pedido na Abertura de Pastas: o robô abre a pasta e lança as tarefas (o que ele não conseguir, o cadastro faz).{" "}
+              Vira pedido na Central de Solicitações: o robô abre a pasta e lança as tarefas (o que ele não conseguir, a controladoria faz).{" "}
               <SituacaoNaCentral publicacao={publicacao} />
             </Aviso>
           ) : null}

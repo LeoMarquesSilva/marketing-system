@@ -1018,7 +1018,7 @@ export function CampoResponsaveis({
 }
 
 /**
- * Editor sem publicação (Abertura de Pastas, 01/12/2026): as mesmas tarefas da Vistagem num pedido de abertura de pasta.
+ * Editor sem publicação (Central de Solicitações, 01/12/2026): as mesmas tarefas da Vistagem num pedido de abertura de pasta.
  * `carregar` devolve os dados da área e do processo do pedido (lista do VIOS, fluxo, feriados, pessoas) e `enviar` grava
  * o pedido com as tarefas (o corpo é o mesmo da vistagem). Passe as duas funções estáveis (useCallback): mudar a
  * identidade de `carregar` recarrega o editor.
@@ -2387,7 +2387,7 @@ export function EditorVistagem({
                 {abertura ? (
                   <div className="px-4 pb-3">
                     <Aviso tom="info" titulo="Sem pasta no VIOS">
-                      Ao enviar, as tarefas vão para a conferência da controladoria. Depois de validadas, viram um pedido na Abertura de Pastas: o robô abre a pasta e lança as tarefas nela.
+                      Ao enviar, as tarefas vão para a conferência da controladoria. Depois de validadas, viram um pedido na Central de Solicitações: o robô abre a pasta e lança as tarefas nela.
                     </Aviso>
                   </div>
                 ) : null}
@@ -2885,7 +2885,7 @@ function Juridico() {
           ? "VERIFICAR RENÚNCIA da Operações Legais: foi direto ao robô, sem a Conferência."
           : "Vistagem enviada para a conferência da controladoria."
         : central.itemId
-          ? "Sem pasta no VIOS: pedido de abertura de pasta criado na Abertura de Pastas."
+          ? "Sem pasta no VIOS: pedido de abertura de pasta criado na Central de Solicitações."
           : "Vistagem salva. O pedido de abertura não foi criado: a controladoria vê na Conferência e o sistema tenta de novo."
     );
     setPorEscritorio((atual) => {
@@ -2984,7 +2984,7 @@ function Juridico() {
                 {
                   valor: "abertura",
                   rotulo: "Abertura de pasta",
-                  descricao: "Sem pasta no VIOS: vai para a Abertura de Pastas",
+                  descricao: "Sem pasta no VIOS: vai para a Central de Solicitações",
                   contagem: aberturas,
                   icone: <IconeOpcao icone={FolderPlus} />,
                 },

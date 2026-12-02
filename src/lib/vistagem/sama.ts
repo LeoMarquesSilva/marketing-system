@@ -352,7 +352,7 @@ export async function tipoDeTarefaPorNome(nome: string): Promise<TipoDaTarefaNov
  * `tarefas`: o que o robô cria na pasta nova depois de abri-la (a ATUALIZAÇÃO DE CADASTRO); o robô antigo ignora.
  */
 export async function enfileirarAberturaDePasta(pedido: {
-  /** Origem: a publicação sem pasta (Triagem Manual) ou o pedido da Abertura de Pastas. */
+  /** Origem: a publicação sem pasta (Triagem Manual) ou o pedido da Central de Solicitações. */
   publicacaoId?: string;
   pedidoId?: string;
   capa: CapaDoVios;
@@ -360,7 +360,7 @@ export async function enfileirarAberturaDePasta(pedido: {
   data: string;
   simular: boolean;
   tarefas?: TarefaDaAbertura[];
-  /** Pedido da Abertura de Pastas: a chave do grupo (as tarefas esperam esta linha pelo `depende_de`). */
+  /** Pedido da Central de Solicitações: a chave do grupo (as tarefas esperam esta linha pelo `depende_de`). */
   grupo?: string;
 }): Promise<string> {
   const { data, error } = await sama()
@@ -398,7 +398,7 @@ export function aberturasDaPublicacao(publicacaoId: string): Promise<PedidoDeAbe
   return aberturasPor("publicacao_id", publicacaoId);
 }
 
-/** Pedidos de abertura de um pedido da Abertura de Pastas (abertura.pedido_id), do mais novo para o mais antigo. */
+/** Pedidos de abertura de um pedido da Central de Solicitações (abertura.pedido_id), do mais novo para o mais antigo. */
 export function aberturasDoPedido(pedidoId: string): Promise<PedidoDeAbertura[]> {
   return aberturasPor("pedido_id", pedidoId);
 }

@@ -126,30 +126,33 @@ describe("visibilidade por perfil", () => {
   it("permissão de Vistagem mostra o painel de vistagem e o pedido de abertura de pasta em Operações Legais", () => {
     const nav = buildNav({ role: null, permissions: ["/operacoes-legais/vistagem"] });
     const operacoes = nav.find((front) => front.id === "operacoes-legais");
-    expect(operacoes?.features.map((feature) => feature.id)).toEqual(["vistagem", "abertura-pastas"]);
+    expect(operacoes?.features.map((feature) => feature.id)).toEqual(["vistagem", "central-solicitacoes"]);
     expect(visibleHrefs({ role: null, permissions: ["/operacoes-legais/vistagem"] })).toContain(
       "/operacoes-legais/vistagem/controladoria"
     );
   });
 
-  it("Abertura de Pastas: o advogado pede (Solicitações); a fila e a conferência são de quem tem a chave", () => {
+  it("Central de Solicitações: o advogado só solicita e acompanha; Pendências e Check são de quem tem a chave", () => {
     const advogado = { role: null, permissions: null, department: "Trabalhista" };
-    const pastasDoAdvogado = buildNav(advogado)
+    const centralDoAdvogado = buildNav(advogado)
       .find((front) => front.id === "operacoes-legais")
-      ?.features.find((feature) => feature.id === "abertura-pastas");
-    expect(pastasDoAdvogado?.pages.map((page) => page.href)).toEqual(["/operacoes-legais/pastas/solicitacoes"]);
-    expect(pastasDoAdvogado?.href).toBe("/operacoes-legais/pastas/solicitacoes");
+      ?.features.find((feature) => feature.id === "central-solicitacoes");
+    expect(centralDoAdvogado?.label).toBe("Central de Solicitações");
+    expect(centralDoAdvogado?.pages.map((page) => page.label)).toEqual(["Solicitar cadastro", "Solicitações"]);
+    expect(centralDoAdvogado?.href).toBe("/operacoes-legais/pastas/solicitacoes/novo");
 
-    const cadastro = { role: null, permissions: ["/operacoes-legais/pastas"], department: "Operações Legais" };
-    const pastasDoCadastro = buildNav(cadastro)
+    const controladoria = { role: null, permissions: ["/operacoes-legais/pastas"], department: "Operações Legais" };
+    const centralDaControladoria = buildNav(controladoria)
       .find((front) => front.id === "operacoes-legais")
-      ?.features.find((feature) => feature.id === "abertura-pastas");
-    expect(pastasDoCadastro?.pages.map((page) => page.href)).toEqual([
-      "/operacoes-legais/pastas",
-      "/operacoes-legais/pastas/conferencia",
+      ?.features.find((feature) => feature.id === "central-solicitacoes");
+    expect(centralDaControladoria?.pages.map((page) => page.href)).toEqual([
+      "/operacoes-legais/pastas/solicitacoes/novo",
       "/operacoes-legais/pastas/solicitacoes",
+      "/operacoes-legais/pastas",
+      "/operacoes-legais/pastas/check",
     ]);
-    expect(pastasDoCadastro?.href).toBe("/operacoes-legais/pastas");
+    // A controladoria entra pelas Pendências.
+    expect(centralDaControladoria?.href).toBe("/operacoes-legais/pastas");
 
     // Fora das áreas jurídicas (ex.: Facilities), não aparece.
     expect(visibleHrefs({ role: null, permissions: null, department: "Facilities" })).not.toContain("/operacoes-legais/pastas/solicitacoes");

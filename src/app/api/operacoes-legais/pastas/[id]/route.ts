@@ -16,7 +16,8 @@ export async function GET(_request: Request, { params }: Contexto) {
 
 /**
  * Uma ação da esteira. Corpo: { acao, link?, inconsistencia?, motivo?, dados?, resposta? }. Editar ou corrigir um pedido
- * novo leva também `agendamentos` (as tarefas do editor); a correção volta para o robô.
+ * novo leva também `agendamentos` (as tarefas do editor); a correção volta para o robô. Check: { acao: "conferir", nota? },
+ * { acao: "apontar", tipo, descricao }, { acao: "voltar", motivo }.
  */
 export async function PATCH(request: Request, { params }: Contexto) {
   const { id } = await params;
@@ -24,7 +25,8 @@ export async function PATCH(request: Request, { params }: Contexto) {
     const corpo = await lerJson(request);
     if ((corpo.acao === "editar" || corpo.acao === "corrigir") && Array.isArray(corpo.agendamentos)) {
       await alterarPedido(id, corpo, corpo.acao, ator);
-      if (corpo.acao === "corrigir") after(emSegundoPlano(() => mandarAoRobo(id, { autor: ator.nome, automatico: true })));
+      // A correção (e a edição do que o robô ainda não tentou) vai ao robô; o envio automático só manda o que nunca foi.
+      after(emSegundoPlano(() => mandarAoRobo(id, { autor: ator.nome, automatico: true })));
       return detalheDaSolicitacao(id, ator);
     }
     return agir(id, corpo, ator);

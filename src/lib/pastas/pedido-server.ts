@@ -27,8 +27,9 @@ import { hojeEmSaoPaulo } from "@/lib/vistagem/server";
 import { buscarPastasPorCnj, documentoDoCliente } from "@/lib/vistagem/sioe";
 import { ESCRITORIOS, pastaAtiva, type PastaSioe } from "@/lib/vistagem/triagem";
 import { paraDataVios } from "@/lib/vistagem/agendamento";
-import type { AgendamentoResumo, VistagemDetalhe } from "@/lib/vistagem/types";
+import type { VistagemDetalhe } from "@/lib/vistagem/types";
 import { andamentoNoRobo, cabecalhoDoPedido, cnjDoPedido, departamentoDoPedido, descricaoDasTarefas, lerPedido, linhaDasTarefas, type LinhaDoRobo } from "./pedido";
+import { resumoDaTarefa } from "./check";
 import { ehDoSolicitante } from "./regras";
 import { db, falhou, PastasError } from "./server";
 import type { AtorPastas, ListasDoPedido, RoboDoPedido, TarefaDoPedido } from "./tipos";
@@ -50,35 +51,6 @@ function processoDoPedido(dados: { processo: string; escritorio: string; dataRef
   const cnj = lerCnj(dados.processo);
   if (!cnj) throw new PastasError("Número de processo inválido: o CNJ tem 20 dígitos.", 400);
   return { escritorio: dados.escritorio, cnj: cnj.digitos, tribunal: cnj.tribunal, estado: cnj.uf, dataReferencia: dados.dataReferencia, pasta };
-}
-
-/** A tarefa guardada no pedido no formato que o editor da Vistagem preenche (para editar ou corrigir o pedido). */
-function paraResumo(tarefa: TarefaDoPedido, indice: number): AgendamentoResumo {
-  return {
-    id: String(indice + 1),
-    ordem: indice + 1,
-    etiqueta: tarefa.etiqueta,
-    tarefa: tarefa.tarefa,
-    tarefaId: tarefa.tarefaId,
-    data: tarefa.data,
-    dataFatal: tarefa.dataFatal,
-    diasPrazo: tarefa.diasPrazo,
-    contagemPrazo: tarefa.contagemPrazo,
-    origemPrazo: (tarefa.origemPrazo as AgendamentoResumo["origemPrazo"]) ?? null,
-    hora: tarefa.hora,
-    horaFim: tarefa.horaFim,
-    dataLimite: tarefa.dataLimite,
-    responsavel: tarefa.responsavel,
-    revisor: tarefa.revisor,
-    observacao: tarefa.observacao,
-    viosTarefas: null,
-    fluxoDatas: tarefa.fluxoDatas,
-    envioStatus: "nao_enviado",
-    envioSimulado: null,
-    viosTarefaId: null,
-    envioErro: null,
-    enviadoEm: null,
-  };
 }
 
 async function lerPedidoDoBanco(id: string): Promise<Linha> {
@@ -119,7 +91,8 @@ export async function dadosDoEditor(
     const linha = await lerPedidoDoBanco(parametros.pedidoId);
     garantirQuePodeVer(linha, ator);
     const tarefas = Array.isArray(linha.tarefas) ? (linha.tarefas as TarefaDoPedido[]) : [];
-    detalhe.agendamentos = tarefas.map(paraResumo);
+    // No formato que o editor da Vistagem preenche (para editar ou corrigir o pedido).
+    detalhe.agendamentos = tarefas.map((tarefa, indice) => resumoDaTarefa(tarefa, indice));
   }
   return {
     detalhe,
@@ -200,20 +173,26 @@ export async function criarPedido(corpo: Record<string, unknown>, ator: AtorPast
 }
 
 /**
- * Editar (pendente, antes de alguém assumir) ou corrigir (o cadastro devolveu) um pedido novo, com as tarefas do editor.
- * A correção volta para a fila e para o robô.
+ * Editar (pendência) ou corrigir (a controladoria devolveu) um pedido novo, com as tarefas do editor. A correção volta
+ * para o robô; a edição também, se o robô ainda não tinha tentado (envio desligado) ou parou na capa.
  */
 export async function alterarPedido(id: string, corpo: Record<string, unknown>, acao: "editar" | "corrigir", ator: AtorPastas): Promise<void> {
   const linha = await lerPedidoDoBanco(id);
   garantirQuePodeVer(linha, ator);
   const esperado = acao === "corrigir" ? "corrigir" : "pendente";
   if (linha.status !== esperado) throw new PastasError("Este pedido mudou de situação. Feche e abra de novo.", 409);
-  if (acao === "editar" && !ator.trata && linha.assumido_por) throw new PastasError("O cadastro já assumiu este pedido: peça a ele a mudança.", 409);
   const { colunas } = await pedidoValidado(corpo);
   const agora = new Date().toISOString();
+  const situacao = (linha.robo as RoboDoPedido | null)?.situacao;
+  const deNovoAoRobo = acao === "corrigir" || situacao === "capa" || situacao === "desligado";
   const { data, error } = await db()
     .from("pastas_solicitacoes")
-    .update({ ...colunas, ...(acao === "corrigir" ? { status: "pendente", corrigido_em: agora, robo: null } : {}), atualizado_em: agora })
+    .update({
+      ...colunas,
+      ...(acao === "corrigir" ? { status: "pendente", corrigido_em: agora } : {}),
+      ...(deNovoAoRobo ? { robo: null } : {}),
+      atualizado_em: agora,
+    })
     .eq("id", id)
     .eq("status", esperado)
     .select("id");
@@ -277,13 +256,16 @@ async function capaDoPedidoComListas(linha: Linha, fresco: boolean, esperarDataJ
 /**
  * Manda o pedido ao robô: com a pasta já existente, só as tarefas (lançadas nela); sem pasta, a abertura com a capa e,
  * logo atrás, as tarefas (a fila põe a CI nelas quando a abertura terminar). Com a capa incompleta, a abertura de pasta
- * desligada ou o envio automático desligado (`automatico`), o pedido fica com o cadastro e a situação diz por quê.
+ * desligada ou o envio automático desligado (`automatico`), o pedido fica nas Pendências e a situação diz por quê. O
+ * envio automático só manda o que ainda não foi ao robô: o que voltou dele (erro, tirado, devolvido pelo Check) a
+ * controladoria manda de novo no botão.
  */
 export async function mandarAoRobo(id: string, { autor, automatico }: { autor: string; automatico: boolean }): Promise<RoboDoPedido | null> {
   const linha = await lerPedidoDoBanco(id);
   if (linha.status !== "pendente") return null;
   const anterior = (linha.robo as RoboDoPedido | null) ?? null;
   if (anterior?.situacao === "fila") return anterior;
+  if (automatico && anterior) return null;
   if (automatico && !(await roboLigado())) return null;
   const cnj = lerCnj(String(linha.processo ?? ""));
   if (!cnj) {

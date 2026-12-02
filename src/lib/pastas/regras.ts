@@ -35,8 +35,10 @@ export function ehDoSolicitante(s: Pick<Solicitacao, "solicitante" | "solicitant
 /* ------------------------------------------------------------------ esteira */
 
 /**
- * O que o ator pode fazer com o pedido agora. O cadastro (`trata`) assume, conclui (com o link do VIOS), devolve ao
- * jurídico, confere e reabre; quem pediu edita enquanto ninguém assumiu, corrige o que voltou e cancela o próprio pedido.
+ * O que o ator pode fazer com o pedido agora. A controladoria (`trata`), sem "assumir" (a Pendência é de todos): nas
+ * Pendências conclui (com o link do VIOS), devolve ao jurídico ou cancela; tira do robô o que ficou parado; no Check dá
+ * o check, aponta erro ou devolve às Pendências; reabre o encerrado. Quem pediu edita o pedido pendente, corrige o que
+ * voltou e cancela o próprio pedido.
  */
 export function acoesPermitidas(
   s: Pick<Solicitacao, "status" | "assumidoPor" | "solicitante" | "solicitanteUserId">,
@@ -46,21 +48,20 @@ export function acoesPermitidas(
   const acoes: AcaoSolicitacao[] = [];
   switch (s.status) {
     case "pendente":
-      if (ator.trata) {
-        acoes.push(s.assumidoPor && chavePessoa(s.assumidoPor) === chavePessoa(ator.nome) ? "soltar" : "assumir");
-        acoes.push("concluir", "devolver");
-      }
-      if (ator.trata || (minha && !s.assumidoPor)) acoes.push("editar");
-      if (ator.trata || minha) acoes.push("cancelar");
+      if (ator.trata) acoes.push("concluir", "devolver");
+      if (ator.trata || minha) acoes.push("editar", "cancelar");
       break;
     case "robo":
-      // Com o robô: o cadastro pode tirar dele e seguir à mão (o que já estiver na fila do SAMA continua lá).
-      if (ator.trata) acoes.push("assumir", "cancelar");
+      // Com o robô: a controladoria pode tirar dele e seguir à mão (o que já estiver na fila do SAMA continua lá).
+      if (ator.trata) acoes.push("tirar", "cancelar");
       break;
     case "corrigir":
       if (ator.trata || minha) acoes.push("corrigir", "cancelar");
       break;
     case "conferir":
+      if (ator.trata) acoes.push("conferir", "apontar", "voltar");
+      break;
+    case "revisar":
       if (ator.trata) acoes.push("conferir", "voltar");
       break;
     case "cumprido":
@@ -73,13 +74,13 @@ export function acoesPermitidas(
 
 /** Status de onde cada ação parte (a gravação confere, para duas pessoas não mexerem no mesmo pedido ao mesmo tempo). */
 export const STATUS_DA_ACAO: Record<AcaoSolicitacao, readonly StatusSolicitacao[]> = {
-  assumir: ["pendente", "robo"],
-  soltar: ["pendente"],
+  tirar: ["robo"],
   concluir: ["pendente"],
   devolver: ["pendente"],
   editar: ["pendente"],
-  conferir: ["conferir"],
-  voltar: ["conferir"],
+  conferir: ["conferir", "revisar"],
+  apontar: ["conferir"],
+  voltar: ["conferir", "revisar"],
   cancelar: ["pendente", "robo", "corrigir"],
   corrigir: ["corrigir"],
   reabrir: ["cumprido", "cancelado"],

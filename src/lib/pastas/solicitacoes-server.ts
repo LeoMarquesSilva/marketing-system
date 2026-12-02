@@ -18,12 +18,14 @@ import { db, falhou, PastasError, type AtorDaSessao } from "./server";
 import {
   AREAS,
   DEPARTAMENTOS,
+  ERROS_DO_CHECK,
   INCONSISTENCIAS,
   ROTULO_STATUS,
   STATUS_ABERTOS,
   type AcaoSolicitacao,
   type AtorPastas,
   type DadosDaSolicitacao,
+  type ErroDoCheck,
   type EstadoDaCentral,
   type EventoDaSolicitacao,
   type ListasDoFormulario,
@@ -39,11 +41,12 @@ type Linha = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined || v === "" ? null : String(v));
 const quando = (v: unknown) => (v ? new Date(String(v)).toISOString() : null);
 
-/** Sem a observação, que pode ter a publicação inteira: a lista não precisa dela (o detalhe lê). */
+/** Sem a observação, que pode ter a publicação inteira: a lista não precisa dela (o detalhe lê). As tarefas vão: o Check
+ * compara o pedido com o VIOS já na lista. */
 const COLUNAS_LISTA =
-  "id, tipo, status, origem, processo, descricao, departamento, area, tipo_acao, cliente, demanda_risco, enviar_responsavel, enviar_data, revisar_responsavel, revisar_data, protocolo_responsavel, protocolo_data, solicitante, solicitante_user_id, assumido_por, assumido_em, inconsistencia, inconsistencia_motivo, devolvido_em, devolvido_por, corrigido_em, link_vios, feito_em, feito_por, conferido_em, conferido_por, cancelado_em, cancelado_por, cancelado_motivo, sharepoint_id, sharepoint_status, sharepoint_modificado_em, sharepoint_pendente_desde, sharepoint_erro, sharepoint_anexos, criado_em, atualizado_em, escritorio, data_referencia, pasta_ci, robo, publicacao_id";
-/** O detalhe traz também a observação e as tarefas. */
-const COLUNAS = `${COLUNAS_LISTA}, observacao, tarefas`;
+  "id, tipo, status, origem, processo, descricao, departamento, area, tipo_acao, cliente, demanda_risco, enviar_responsavel, enviar_data, revisar_responsavel, revisar_data, protocolo_responsavel, protocolo_data, solicitante, solicitante_user_id, assumido_por, assumido_em, inconsistencia, inconsistencia_motivo, devolvido_em, devolvido_por, corrigido_em, link_vios, feito_em, feito_por, conferido_em, conferido_por, cancelado_em, cancelado_por, cancelado_motivo, sharepoint_id, sharepoint_status, sharepoint_modificado_em, sharepoint_pendente_desde, sharepoint_erro, sharepoint_anexos, criado_em, atualizado_em, escritorio, data_referencia, pasta_ci, robo, publicacao_id, check_erro, check_nota, tarefas";
+/** O detalhe traz também a observação. */
+const COLUNAS = `${COLUNAS_LISTA}, observacao`;
 
 export function paraSolicitacao(l: Linha): Solicitacao {
   return {
@@ -91,6 +94,8 @@ export function paraSolicitacao(l: Linha): Solicitacao {
     pastaCi: s(l.pasta_ci),
     robo: l.robo && typeof l.robo === "object" ? (l.robo as RoboDoPedido) : null,
     publicacaoId: s(l.publicacao_id),
+    checkErro: l.check_erro && typeof l.check_erro === "object" ? (l.check_erro as ErroDoCheck) : null,
+    checkNota: s(l.check_nota),
   };
 }
 
@@ -191,6 +196,7 @@ function marcasDaEtapa(x: DaCentral, antes: StatusSolicitacao | null): Linha {
     case "pendente":
       return antes === "corrigir" ? { corrigido_em: em } : {};
     case "robo":
+    case "revisar":
       return {};
   }
 }
@@ -351,7 +357,7 @@ const DIAS_ENCERRADOS_CADASTRO = 30;
 const DIAS_ENCERRADOS_JURIDICO = 120;
 
 /**
- * O cadastro vê todos os pedidos abertos e os encerrados dos últimos 30 dias; quem pede vê só os seus (abertos e
+ * A controladoria vê todos os pedidos abertos e os encerrados dos últimos 30 dias; quem pede vê só os seus (abertos e
  * encerrados dos últimos 120 dias), como o "Verificar solicitações" do Power Apps.
  */
 export async function listarSolicitacoes(ator: AtorDaSessao): Promise<DadosDaLista> {
@@ -441,12 +447,12 @@ function textoObrigatorio(valor: unknown, rotulo: string): string {
 }
 
 const ROTULO_ACAO: Record<AcaoSolicitacao, string> = {
-  assumir: "Assumiu",
-  soltar: "Soltou o pedido",
-  concluir: "Abriu no VIOS: a conferir",
+  tirar: "Tirou do robô para seguir à mão",
+  concluir: "Abriu no VIOS: vai para o Check",
   devolver: "Devolveu ao jurídico",
-  conferir: "Conferiu: cumprido",
-  voltar: "Voltou para o cadastro",
+  conferir: "Check OK: cumprido",
+  apontar: "Encontrei erro no Check: em revisão",
+  voltar: "Devolveu do Check para as Pendências",
   cancelar: "Cancelou",
   reabrir: "Reabriu",
   corrigir: "Corrigiu e reenviou",
@@ -466,24 +472,17 @@ export async function agir(id: string, corpo: Record<string, unknown>, ator: Ato
   let mudanca: Linha = {};
   let detalhe: string | null = null;
   switch (acao) {
-    case "assumir":
-      // Tirado do robô: volta à fila do cadastro, com quem assumiu.
-      mudanca = { assumido_por: ator.nome, assumido_em: agora, ...(pedido.status === "robo" ? { status: "pendente" } : {}) };
-      detalhe = pedido.status === "robo" ? "Tirou do robô para seguir à mão" : pedido.assumidoPor ? `Estava com ${pedido.assumidoPor}` : null;
-      break;
-    case "soltar":
-      mudanca = { assumido_por: null, assumido_em: null };
+    case "tirar":
+      // Volta às Pendências; a situação no robô diz por quê (e o envio automático não o manda de novo).
+      mudanca = {
+        status: "pendente",
+        robo: { ...(pedido.robo ?? { situacao: "erro" }), situacao: "erro", erro: `Tirado do robô por ${ator.nome} para seguir à mão.` },
+      };
       break;
     case "concluir": {
       const link = linkDoVios(typeof corpo.link === "string" ? corpo.link : "", pedido.tipo);
       if (!link) throw new PastasError("Cole o link da pasta (ou da tarefa) no VIOS, ou só o CI da pasta.", 400);
-      mudanca = {
-        status: "conferir",
-        link_vios: link,
-        feito_em: agora,
-        feito_por: ator.nome,
-        ...(pedido.assumidoPor ? {} : { assumido_por: ator.nome, assumido_em: agora }),
-      };
+      mudanca = { status: "conferir", link_vios: link, feito_em: agora, feito_por: ator.nome, check_erro: null };
       detalhe = link;
       break;
     }
@@ -497,18 +496,34 @@ export async function agir(id: string, corpo: Record<string, unknown>, ator: Ato
         inconsistencia_motivo: motivo,
         devolvido_em: agora,
         devolvido_por: ator.nome,
-        ...(pedido.assumidoPor ? {} : { assumido_por: ator.nome, assumido_em: agora }),
       };
       detalhe = `${inconsistencia}: ${motivo}`;
       break;
     }
-    case "conferir":
-      mudanca = { status: "cumprido", conferido_em: agora, conferido_por: ator.nome };
+    case "conferir": {
+      const nota = typeof corpo.nota === "string" && corpo.nota.trim() ? corpo.nota.trim().slice(0, 2000) : null;
+      mudanca = { status: "cumprido", conferido_em: agora, conferido_por: ator.nome, check_nota: nota };
+      detalhe = [pedido.status === "revisar" ? "Corrigido depois do erro apontado" : null, nota].filter(Boolean).join(" · ") || null;
       break;
-    case "voltar":
+    }
+    case "apontar": {
+      const tipo = ERROS_DO_CHECK.find((erro) => erro.valor === corpo.tipo);
+      if (!tipo) throw new PastasError("Escolha o tipo do erro.", 400);
+      const descricao = textoObrigatorio(corpo.descricao, "o que está errado");
+      const erro: ErroDoCheck = { tipo: tipo.valor, descricao, por: ator.nome, em: agora };
+      mudanca = { status: "revisar", check_erro: erro };
+      detalhe = `${tipo.rotulo}: ${descricao}`;
+      break;
+    }
+    case "voltar": {
       detalhe = textoObrigatorio(corpo.motivo, "o que falta");
-      mudanca = { status: "pendente" };
+      // Nas Pendências, a situação no robô diz o que o Check encontrou (o envio automático não o manda de novo).
+      mudanca = {
+        status: "pendente",
+        ...(pedido.robo ? { robo: { ...pedido.robo, situacao: "erro", erro: `Devolvido pelo Check: ${detalhe}` } } : {}),
+      };
       break;
+    }
     case "cancelar": {
       const motivo = textoObrigatorio(corpo.motivo, "o motivo do cancelamento");
       mudanca = { status: "cancelado", cancelado_em: agora, cancelado_por: ator.nome, cancelado_motivo: motivo };

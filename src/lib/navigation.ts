@@ -95,8 +95,11 @@ import {
   isPautaPath,
   canSeePastasPath,
   isPastasPath,
+  PASTAS_CHECK_PATH,
   PASTAS_KEY,
   PASTAS_SOLICITACOES_PATH,
+  PASTAS_SOLICITAR_PATH,
+  entradaDaCentral,
   canSeeVistagemPath,
   entradaDaVistagem,
   isAdminRole,
@@ -670,17 +673,20 @@ export const NAV_FRONTS: NavFront[] = [
         configuracoes: { href: "/operacoes-legais/pauta/configuracoes", label: "Equipe, leituras e avisos" },
       },
       {
-        // Abertura de Pastas: a esteira "ABERTURA / ENCERRAMENTO PASTA" da Central de Solicitações do Power Apps.
-        // A fila e a conferência são do cadastro (chave em Usuários); Solicitações abre para quem pede (áreas jurídicas).
-        id: "abertura-pastas",
-        label: "Abertura de Pastas",
-        shortLabel: "Pastas",
+        // Central de Solicitações (antes "Central de Solicitações"): a esteira "ABERTURA / ENCERRAMENTO PASTA" do Power Apps,
+        // na esteira da Vistagem. O jurídico solicita e acompanha (áreas jurídicas); o pedido vai sozinho ao robô; as
+        // Pendências (o que o robô não fez) e o Check são da controladoria (chave em Usuários).
+        id: "central-solicitacoes",
+        label: "Central de Solicitações",
+        shortLabel: "Central",
         icon: FolderPlus,
         pages: [
-          { href: PASTAS_KEY, label: "Fila do cadastro" },
-          { href: `${PASTAS_KEY}/conferencia`, label: "Conferência" },
+          { href: PASTAS_SOLICITAR_PATH, label: "Solicitar cadastro" },
           { href: PASTAS_SOLICITACOES_PATH, label: "Solicitações" },
+          { href: PASTAS_KEY, label: "Pendências" },
+          { href: PASTAS_CHECK_PATH, label: "Check" },
         ],
+        entrada: entradaDaCentral,
       },
       {
         // Cadastro único de pessoas (clientes, partes, sócios, fiadores, advogados), usado por Processos.

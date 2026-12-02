@@ -1,8 +1,9 @@
 import { ETIQUETA_VIOS, paraDataVios, revisorFicaNaTarefa } from "@/lib/vistagem/agendamento";
 import { lerCnj } from "@/lib/vistagem/capa-abertura";
+import { tarefasViosDoResultado } from "@/lib/vistagem/fila-vios";
 import { ESCRITORIOS } from "@/lib/vistagem/triagem";
 import { linkPastaVios } from "@/lib/vistagem/vios-links";
-import type { DadosDoPedido, RoboDoPedido, StatusSolicitacao, TarefaDoPedido } from "./tipos";
+import type { DadosDoPedido, RoboDoPedido, StatusSolicitacao, TarefaCriada, TarefaDoPedido } from "./tipos";
 
 /**
  * O pedido novo de abertura de pasta (01/12/2026): o jurídico informa o processo pelo CNJ, a área, o cliente e a ação,
@@ -162,10 +163,11 @@ function ciDaAbertura(linha: LinhaDoRobo | null): string | null {
 }
 
 /** O que o robô criou, pela linha das tarefas (resultado.tarefas[] com chave, ci_vios, data). */
-function tarefasCriadas(linha: LinhaDoRobo | null): RoboDoPedido["tarefas"] {
+function tarefasCriadas(linha: LinhaDoRobo | null): TarefaCriada[] {
   const lista = (linha?.resultado as { tarefas?: Record<string, unknown>[] } | null)?.tarefas;
   if (!Array.isArray(lista)) return [];
   return lista.map((item) => ({
+    ...(typeof item.chave === "string" ? { chave: item.chave } : {}),
     tarefa: String(item.tarefa ?? ""),
     ci: item.ci_vios !== undefined && item.ci_vios !== null && String(item.ci_vios) !== "" ? String(item.ci_vios) : null,
     data: typeof item.data === "string" ? item.data : null,
@@ -173,9 +175,26 @@ function tarefasCriadas(linha: LinhaDoRobo | null): RoboDoPedido["tarefas"] {
   }));
 }
 
+/** Como as tarefas ficaram no VIOS (resultado.tarefas_vios), pela chave da tarefa no pedido: o Check compara. */
+function tarefasNoVios(linha: LinhaDoRobo | null): RoboDoPedido["tarefasVios"] {
+  const mapa = tarefasViosDoResultado(linha?.resultado ?? null);
+  return mapa.size ? Object.fromEntries(mapa) : undefined;
+}
+
+/** O que a abertura da pasta deixou: a ATUALIZAÇÃO DE CADASTRO (com o CI) e os avisos do robô (o que fazer à mão). */
+function oQueAAberturaDeixou(linha: LinhaDoRobo | null): RoboDoPedido["abertura"] {
+  if (!linha?.resultado) return null;
+  const avisos = (linha.resultado as { avisos?: unknown }).avisos;
+  return {
+    tarefas: tarefasCriadas(linha),
+    avisos: Array.isArray(avisos) ? avisos.filter((aviso): aviso is string => typeof aviso === "string" && aviso.trim() !== "") : [],
+  };
+}
+
 /**
- * Onde o pedido está, pelas linhas da fila: a abertura (se houve) e a das tarefas (se houve). Termina como "Feito, a
- * conferir" com a CI da pasta; qualquer erro devolve o pedido à fila do cadastro com a mensagem do robô.
+ * Onde o pedido está, pelas linhas da fila: a abertura (se houve) e a das tarefas (se houve). Termina "A checar" (o
+ * Check) com a CI da pasta, o que o robô criou e como ficou no VIOS; qualquer erro devolve o pedido às Pendências da
+ * controladoria com a mensagem do robô.
  */
 export function andamentoNoRobo(
   robo: RoboDoPedido,
@@ -206,7 +225,19 @@ export function andamentoNoRobo(
     if (!pastaCi) {
       return { robo: { ...robo, situacao: "erro", erro: "O robô terminou sem a CI da pasta: confira no VIOS." }, status: "pendente", pastaCi, linkVios: link };
     }
-    return { robo: { ...robo, situacao: "feito", erro: null, tarefas: tarefasCriadas(tarefas) }, status: "conferir", pastaCi, linkVios: link };
+    return {
+      robo: {
+        ...robo,
+        situacao: "feito",
+        erro: null,
+        tarefas: tarefasCriadas(tarefas),
+        tarefasVios: tarefasNoVios(tarefas),
+        abertura: abertura ? oQueAAberturaDeixou(abertura) : null,
+      },
+      status: "conferir",
+      pastaCi,
+      linkVios: link,
+    };
   }
   if ((abertura && NA_FILA.has(abertura.status)) || (tarefas && NA_FILA.has(tarefas.status))) return null;
   return null;

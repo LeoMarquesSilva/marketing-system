@@ -7,11 +7,18 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Pedidos de abertura de pasta: o cadastro vê todos os abertos e os encerrados dos últimos 30 dias; quem pede, só os
- * seus. Depois de responder, lê a Central do SharePoint (no máximo a cada 3 minutos) e o andamento no robô.
+ * Pedidos de cadastro: a controladoria vê todos os abertos e os encerrados dos últimos 30 dias; quem pede, só os seus.
+ * Depois de responder, lê a Central do SharePoint (no máximo a cada 3 minutos) e o andamento no robô. `?robo=1` (o
+ * "Atualizar" do Check): traz o andamento do robô antes de responder, para entrar o que ele acabou de gravar.
  */
-export async function GET() {
+export async function GET(request: Request) {
   return comAtor(async (ator) => {
+    if (ator.trata && new URL(request.url).searchParams.get("robo") === "1") {
+      await acompanharRobo().catch((erro: unknown) => console.error("[pastas] andamento no robô:", erro instanceof Error ? erro.message : erro));
+      after(emSegundoPlano(() => sincronizarComCentral()));
+      after(emSegundoPlano(() => enviarPendentesAoRobo()));
+      return listarSolicitacoes(ator);
+    }
     after(emSegundoPlano(() => sincronizarComCentral()));
     after(emSegundoPlano(() => acompanharRobo()));
     after(emSegundoPlano(() => enviarPendentesAoRobo()));

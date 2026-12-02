@@ -574,7 +574,7 @@ function ItemConferencia({
         acao === "validar"
           ? corpo.central
             ? corpo.central.itemId
-              ? "Sem pasta no VIOS: pedido criado na Abertura de Pastas (o robô abre a pasta e lança as tarefas)."
+              ? "Sem pasta no VIOS: pedido criado na Central de Solicitações (o robô abre a pasta e lança as tarefas)."
               : "Sem pasta no VIOS: o pedido de abertura não foi criado. Veja em Abertura de pasta."
             : `${corpo.enviadas} tarefa(s) enviada(s) ao robô${corpo.simulado ? " em modo simulação" : ""}.`
           : acao === "reenviar"

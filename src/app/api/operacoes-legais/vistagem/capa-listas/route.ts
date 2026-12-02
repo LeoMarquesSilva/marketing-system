@@ -16,7 +16,7 @@ const VALIDADE_S = 30 * 60;
  */
 export async function GET() {
   try {
-    // A capa também se completa na Abertura de Pastas (o cadastro, com a chave de lá, sem a da Vistagem).
+    // A capa também se completa na Central de Solicitações (o cadastro, com a chave de lá, sem a da Vistagem).
     await exigirAcessoVistagem().catch(async (erro: unknown) => {
       const ator = await exigirAtor().catch(() => null);
       if (!ator?.trata) throw erro;

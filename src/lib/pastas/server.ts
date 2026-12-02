@@ -35,7 +35,7 @@ export function falhou(contexto: string, erro: { message: string; code?: string 
   console.error(`[pastas] ${contexto}:`, erro?.message);
   // Tabela que ainda não existe: a migração não rodou neste banco.
   if (erro?.code === "42P01" || /pastas_\w+.*(does not exist|schema cache)/i.test(erro?.message ?? "")) {
-    throw new PastasError("As tabelas da Abertura de Pastas ainda não existem neste banco (migração 20261201130000).", 503);
+    throw new PastasError("As tabelas da Central de Solicitações ainda não existem neste banco (migração 20261201130000).", 503);
   }
   throw new PastasError(`Não foi possível ${contexto}.`, 500);
 }
@@ -61,7 +61,7 @@ export async function exigirAtor(): Promise<AtorDaSessao> {
     department: data.department as string | null,
   };
   const trata = hasPastasAccess(perfil);
-  if (!trata && !canRequestPastas(perfil)) throw new PastasError("Sem permissão para a Abertura de Pastas.", 403);
+  if (!trata && !canRequestPastas(perfil)) throw new PastasError("Sem permissão para a Central de Solicitações.", 403);
   return {
     authUserId: user.id,
     userId: String(data.id),
@@ -73,7 +73,7 @@ export async function exigirAtor(): Promise<AtorDaSessao> {
 }
 
 export function exigirQueTrata(ator: AtorPastas): void {
-  if (!ator.trata) throw new PastasError("Só o cadastro (liberação de Abertura de Pastas em Usuários) faz isso.", 403);
+  if (!ator.trata) throw new PastasError("Só a controladoria (chave da Central de Solicitações em Usuários) faz isso.", 403);
 }
 
 export function respostaDeErro(error: unknown): NextResponse {

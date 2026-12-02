@@ -22,7 +22,7 @@ export function SeloAberturaDePasta({ publicacao }: { publicacao: Pick<Publicaca
   );
 }
 
-/** O pedido na Abertura de Pastas (ou, nas antigas, o item da Central do SharePoint), em nova aba. */
+/** O pedido na Central de Solicitações (ou, nas antigas, o item da Central do SharePoint), em nova aba. */
 export function LinkItemCentral({ itemId }: { itemId: string }) {
   const pedido = ehPedidoDePasta(itemId);
   return (
@@ -30,11 +30,11 @@ export function LinkItemCentral({ itemId }: { itemId: string }) {
       href={linkDoItemNaCentral(itemId)}
       target="_blank"
       rel="noopener noreferrer"
-      title={pedido ? "Abrir o pedido na Abertura de Pastas (nova aba)" : "Abrir o item na Central do SharePoint (nova aba)"}
-      aria-label={pedido ? "Abrir o pedido na Abertura de Pastas (nova aba)" : `Abrir o item ${itemId} na Central do SharePoint (nova aba)`}
+      title={pedido ? "Abrir o pedido na Central de Solicitações (nova aba)" : "Abrir o item na Central do SharePoint (nova aba)"}
+      aria-label={pedido ? "Abrir o pedido na Central de Solicitações (nova aba)" : `Abrir o item ${itemId} na Central do SharePoint (nova aba)`}
       className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[#347796] hover:text-[#285f7a] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]/50"
     >
-      <span className="tabular-nums">{pedido ? "Pedido na Abertura de Pastas" : `Item ${itemId} na Central`}</span>
+      <span className="tabular-nums">{pedido ? "Pedido na Central de Solicitações" : `Item ${itemId} na Central`}</span>
       <ExternalLink className="size-3" aria-hidden />
     </a>
   );

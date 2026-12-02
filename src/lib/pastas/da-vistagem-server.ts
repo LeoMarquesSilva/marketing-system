@@ -6,7 +6,7 @@ import type { TarefaDoPedido } from "./tipos";
 
 /**
  * Publicação sem pasta no VIOS, conferida pela controladoria (01/12/2026): no lugar do item na Central do SharePoint,
- * vira um pedido na Abertura de Pastas, com as tarefas como a Vistagem gravou. A fila manda ao robô (abre a pasta e
+ * vira um pedido na Central de Solicitações, com as tarefas como a Vistagem gravou. A fila manda ao robô (abre a pasta e
  * lança as tarefas); o que ele não conseguir fica com o cadastro. Repetir não cria outro: devolve o pedido que já existe.
  * Este arquivo não importa a Vistagem (que o chama), para não fechar um ciclo de módulos.
  */

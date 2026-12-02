@@ -59,7 +59,7 @@ export function NovoPedidoClient() {
 /**
  * O pedido de abertura de pasta no lugar do formulário do Power Apps (01/12/2026): o processo pelo CNJ, a área, o
  * cliente e a ação no topo e, embaixo, as tarefas no mesmo editor da Vistagem. Ao enviar, o pedido vai sozinho ao robô
- * (abre a pasta e lança as tarefas); o que o robô não conseguir fica com o cadastro. `?pedido=<id>&acao=editar|corrigir`
+ * (abre a pasta e lança as tarefas); o que o robô não conseguir fica nas Pendências da controladoria. `?pedido=<id>&acao=editar|corrigir`
  * reabre um pedido para mudar.
  */
 function NovoPedido() {
@@ -191,7 +191,7 @@ function NovoPedido() {
 
   const opcoesDeCliente = useMemo(() => (listas?.clientes ?? []).map((cliente) => ({ id: cliente.nome, nome: cliente.nome, detalhe: cliente.grupo })), [listas]);
   const opcoesDeAcao = useMemo(() => (listas?.acoes ?? []).map((nome) => ({ id: nome, nome })), [listas]);
-  const titulo = acao === "corrigir" ? "Corrigir o pedido" : acao === "editar" ? "Editar o pedido" : "Novo pedido de abertura de pasta";
+  const titulo = acao === "corrigir" ? "Corrigir o pedido" : acao === "editar" ? "Editar o pedido" : "Solicitar cadastro: abertura de pasta";
 
   const topo = (
     <Painel>
@@ -202,7 +202,7 @@ function NovoPedido() {
             {titulo}
           </span>
         }
-        descricao="O robô abre a pasta no VIOS com os dados do tribunal e lança as tarefas. Se faltar algo da capa, o cadastro completa."
+        descricao="O pedido vai sozinho ao robô: ele abre a pasta no VIOS com os dados do tribunal, cria a ATUALIZAÇÃO DE CADASTRO e lança as tarefas. Se faltar algo da capa, a controladoria completa."
       >
         <Button asChild variant="ghost" size="sm">
           <Link href={SOLICITACOES}>
@@ -213,7 +213,7 @@ function NovoPedido() {
       </PainelTopo>
       <div className="space-y-4 px-4 py-4">
         {acao === "corrigir" && original ? (
-          <Aviso tom="alerta" titulo="O que o cadastro pediu para corrigir">
+          <Aviso tom="alerta" titulo="O que a controladoria pediu para corrigir">
             {[original.inconsistencia, original.inconsistenciaMotivo].filter(Boolean).join(": ") || "Sem o motivo."}
           </Aviso>
         ) : null}
@@ -270,11 +270,11 @@ function NovoPedido() {
             </label>
           </Rotulo>
         </div>
-        <Rotulo texto="Observação para o cadastro" erro={erros.observacao}>
-          <Textarea value={campos.observacao} onChange={(e) => mudar("observacao", e.target.value)} rows={3} placeholder="Algo que o cadastro precisa saber (partes, vínculo com outra pasta, protocolo…)" />
+        <Rotulo texto="Observação para a controladoria" erro={erros.observacao}>
+          <Textarea value={campos.observacao} onChange={(e) => mudar("observacao", e.target.value)} rows={3} placeholder="Algo que a controladoria precisa saber (partes, vínculo com outra pasta, protocolo…)" />
         </Rotulo>
         {acao === "corrigir" ? (
-          <Rotulo texto="Recado para o cadastro (opcional)">
+          <Rotulo texto="Recado para a controladoria (opcional)">
             <Input value={resposta} onChange={(e) => setResposta(e.target.value)} placeholder="Ex.: incluí a parte contrária" />
           </Rotulo>
         ) : null}

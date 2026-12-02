@@ -50,8 +50,23 @@ export interface NavegacaoNaFila {
   proxima: string | null;
 }
 
-/** Setas "‹ 3 de 12 ›" na faixa do processo. `separada`: com ações antes, ganha um divisor à esquerda. */
-export function SetasDaFila({ navegacao, onAbrir, separada = false }: { navegacao: NavegacaoNaFila; onAbrir: (id: string) => void; separada?: boolean }) {
+const ROTULOS_DA_PUBLICACAO = { anterior: "Publicação anterior", proxima: "Próxima publicação" };
+
+/**
+ * Setas "‹ 3 de 12 ›" na faixa do processo. `separada`: com ações antes, ganha um divisor à esquerda. `rotulos`: o nome
+ * do item da fila (padrão: publicação).
+ */
+export function SetasDaFila({
+  navegacao,
+  onAbrir,
+  separada = false,
+  rotulos = ROTULOS_DA_PUBLICACAO,
+}: {
+  navegacao: NavegacaoNaFila;
+  onAbrir: (id: string) => void;
+  separada?: boolean;
+  rotulos?: { anterior: string; proxima: string };
+}) {
   return (
     <div className={cn("flex items-center gap-1", separada && "ml-2 border-l border-white/20 pl-2")}>
       <Button
@@ -61,8 +76,8 @@ export function SetasDaFila({ navegacao, onAbrir, separada = false }: { navegaca
         className={NA_FAIXA}
         disabled={!navegacao.anterior}
         onClick={() => navegacao.anterior && onAbrir(navegacao.anterior)}
-        aria-label="Publicação anterior"
-        title="Publicação anterior"
+        aria-label={rotulos.anterior}
+        title={rotulos.anterior}
       >
         <ChevronLeft />
       </Button>
@@ -76,8 +91,8 @@ export function SetasDaFila({ navegacao, onAbrir, separada = false }: { navegaca
         className={NA_FAIXA}
         disabled={!navegacao.proxima}
         onClick={() => navegacao.proxima && onAbrir(navegacao.proxima)}
-        aria-label="Próxima publicação"
-        title="Próxima publicação"
+        aria-label={rotulos.proxima}
+        title={rotulos.proxima}
       >
         <ChevronRight />
       </Button>

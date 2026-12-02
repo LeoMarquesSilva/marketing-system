@@ -1,7 +1,10 @@
+import type { TarefaNoVios } from "@/lib/vistagem/fila-vios";
+
 /**
- * Abertura de Pastas (Operações Legais): a esteira "ABERTURA / ENCERRAMENTO PASTA" da Central de Solicitações do
- * Power Apps, trazida para o Orquestra em 30/11/2026. Pedidos de abertura de pasta (com ou sem agendamentos) e de
- * serviço; o cadastro assume, abre no VIOS (ou devolve ao jurídico) e a conferência marca Cumprido.
+ * Central de Solicitações (Operações Legais): a esteira "ABERTURA / ENCERRAMENTO PASTA" da Central de Solicitações do
+ * Power Apps, trazida para o Orquestra em 30/11/2026 (com este nome desde 02/12/2026). O jurídico solicita o cadastro
+ * (abertura de pasta, com ou sem tarefas) e o pedido vai sozinho ao robô; o que o robô não faz fica nas Pendências da
+ * controladoria, e o que ele fez passa pelo Check, como na Vistagem.
  *
  * A lista do SharePoint (SOLICITAÇÃO DE AGENDAMENTOS E REAGENDAMENTOS) continua recebendo pedidos do Power Apps e dos
  * fluxos do Power Automate durante a transição: o Orquestra importa o que entra por lá e devolve o andamento.
@@ -24,25 +27,28 @@ export const DESCRICAO_TIPO: Record<TipoSolicitacao, string> = {
 };
 
 /**
- * Etapas: o pedido do jurídico vai sozinho ao robô ("Com o robô": abre a pasta e lança as tarefas) e chega como "Feito,
- * a conferir"; o que o robô não consegue (capa incompleta, erro) fica Pendente na fila do cadastro, que abre no VIOS e
- * cola o link. Conferido, Cumprido. Do Pendente pode voltar ao jurídico ("Jurídico - Corrigir") ou ser cancelado.
+ * Etapas, como a esteira da Vistagem: o pedido do jurídico vai sozinho ao robô ("Com o robô": abre a pasta e lança as
+ * tarefas) e chega ao Check ("A checar"). O que o robô não consegue (capa incompleta, erro, envio desligado) e os
+ * pedidos da Central do SharePoint ficam nas Pendências da controladoria, que completa e manda ao robô ou abre no VIOS e
+ * cola o link. No Check: "Check OK" (Cumprido) ou "Encontrei erro" ("Em revisão", até corrigir no VIOS ou devolver às
+ * Pendências). Da Pendência pode voltar ao jurídico ("Jurídico - Corrigir") ou ser cancelado.
  */
-export type StatusSolicitacao = "pendente" | "robo" | "corrigir" | "conferir" | "cumprido" | "cancelado";
+export type StatusSolicitacao = "pendente" | "robo" | "corrigir" | "conferir" | "revisar" | "cumprido" | "cancelado";
 
-export const STATUS: readonly StatusSolicitacao[] = ["pendente", "robo", "corrigir", "conferir", "cumprido", "cancelado"];
+export const STATUS: readonly StatusSolicitacao[] = ["pendente", "robo", "corrigir", "conferir", "revisar", "cumprido", "cancelado"];
 
 export const ROTULO_STATUS: Record<StatusSolicitacao, string> = {
-  pendente: "Pendente",
+  pendente: "Pendência da controladoria",
   robo: "Com o robô",
   corrigir: "Com o jurídico para corrigir",
-  conferir: "Feito, a conferir",
+  conferir: "A checar",
+  revisar: "Em revisão no Check",
   cumprido: "Cumprido",
   cancelado: "Cancelado",
 };
 
 /** Abertas: ainda pedem alguém da esteira (ou o robô). */
-export const STATUS_ABERTOS: readonly StatusSolicitacao[] = ["pendente", "robo", "corrigir", "conferir"];
+export const STATUS_ABERTOS: readonly StatusSolicitacao[] = ["pendente", "robo", "corrigir", "conferir", "revisar"];
 
 /** Motivos da devolução ao jurídico: as opções da coluna "INCONSISTÊNCIA - JURÍDICO" da lista. */
 export const INCONSISTENCIAS = [
@@ -158,7 +164,45 @@ export interface RoboDoPedido {
   faltando?: string[];
   erro?: string | null;
   /** O que o robô criou: a tarefa, o CI no VIOS e a data (ou o erro). */
-  tarefas?: { tarefa: string; ci: string | null; data: string | null; erro?: string | null }[];
+  tarefas?: TarefaCriada[];
+  /**
+   * Como as tarefas ficaram no VIOS (resultado.tarefas_vios do robô), pela chave da tarefa no pedido (`<id>:<n>`): o
+   * Check compara com o pedido, como o da Vistagem.
+   */
+  tarefasVios?: Record<string, TarefaNoVios[]>;
+  /** O que a abertura da pasta deixou: as tarefas da pasta nova (ATUALIZAÇÃO DE CADASTRO) e os avisos do robô. */
+  abertura?: { tarefas: TarefaCriada[]; avisos: string[] } | null;
+}
+
+/** Uma tarefa que o robô criou no VIOS (ou tentou: o erro). */
+export interface TarefaCriada {
+  /** `<id do pedido>:<posição>` (a da fila); sem ela nos pedidos de antes de 02/12/2026 e nas tarefas da pasta nova. */
+  chave?: string;
+  tarefa: string;
+  ci: string | null;
+  data: string | null;
+  erro?: string | null;
+}
+
+/** Tipos do "Encontrei erro" do Check: o que estava errado no que o robô fez (ou no pedido). */
+export const ERROS_DO_CHECK = [
+  { valor: "capa", rotulo: "Capa da pasta", descricao: "Cliente, ação, vara, comarca ou outro campo da pasta errado." },
+  { valor: "cadastro", rotulo: "Cadastro incompleto", descricao: "Faltou a ATUALIZAÇÃO DE CADASTRO, as partes ou o monitoramento." },
+  { valor: "data", rotulo: "Data / horário", descricao: "Data ou horário de uma tarefa diferente do pedido." },
+  { valor: "responsavel", rotulo: "Responsável", descricao: "Pessoa na tarefa diferente da pedida." },
+  { valor: "tarefa", rotulo: "Tarefa errada ou faltando", descricao: "Tarefa ou fluxo no VIOS diferente do pedido." },
+  { valor: "pedido", rotulo: "Erro do pedido", descricao: "O jurídico pediu errado (processo, área ou tarefa)." },
+  { valor: "outro", rotulo: "Outro", descricao: "Outro erro: descreva abaixo." },
+] as const;
+
+export type TipoDeErroDoCheck = (typeof ERROS_DO_CHECK)[number]["valor"];
+
+/** O erro apontado no Check (o pedido fica "Em revisão" até o novo check). */
+export interface ErroDoCheck {
+  tipo: TipoDeErroDoCheck;
+  descricao: string;
+  por: string | null;
+  em: string;
 }
 
 export interface Solicitacao extends DadosDaSolicitacao {
@@ -193,6 +237,10 @@ export interface Solicitacao extends DadosDaSolicitacao {
   canceladoEm: string | null;
   canceladoPor: string | null;
   canceladoMotivo: string | null;
+  /** O erro apontado no Check (Em revisão; depois do check fica no pedido, para o histórico). */
+  checkErro: ErroDoCheck | null;
+  /** Observação do "Check OK". */
+  checkNota: string | null;
   /** Número do item na lista do SharePoint (o "ID" que a equipe conhece). */
   sharepointId: string | null;
   /** Status como está escrito na lista (pode ser um dos antigos, ex.: "Revisar"). */
@@ -208,19 +256,24 @@ export interface EventoDaSolicitacao {
   detalhe: string | null;
 }
 
+/**
+ * Ações da esteira. Sem "assumir" desde 02/12/2026: a Pendência é da controladoria, não de uma pessoa. `tirar`: tira do
+ * robô para seguir à mão; `conferir`: o "Check OK" (na revisão, "Corrigido: dar check"); `apontar`: o "Encontrei
+ * erro" do Check; `voltar`: devolve do Check para as Pendências.
+ */
 export type AcaoSolicitacao =
-  | "assumir"
-  | "soltar"
+  | "tirar"
   | "concluir"
   | "devolver"
   | "conferir"
+  | "apontar"
   | "voltar"
   | "cancelar"
   | "reabrir"
   | "corrigir"
   | "editar";
 
-/** Quem está na tela: `trata` = cadastro/conferência (liberação em Usuários ou admin). */
+/** Quem está na tela: `trata` = controladoria (Pendências e Check; liberação em Usuários ou admin). */
 export interface AtorPastas {
   nome: string;
   userId: string | null;

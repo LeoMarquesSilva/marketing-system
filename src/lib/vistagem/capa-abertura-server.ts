@@ -268,7 +268,7 @@ export async function dataJudParaORobo(numero: string, esperarMs: number): Promi
 /**
  * A capa a partir do número e do que já se sabe do processo (área, grupo, cliente, risco): DJEN, e-SAJ e o par
  * responsável/auxiliar das pastas do grupo, com as edições por cima. Serve à publicação sem pasta e ao pedido de
- * abertura de pasta (Abertura de Pastas, 01/12/2026). `esperarDataJudMs` (a capa que vai ao robô): o DataJud entra
+ * abertura de pasta (Central de Solicitações, 01/12/2026). `esperarDataJudMs` (a capa que vai ao robô): o DataJud entra
  * também, como na tela; sem ele (a tela), fica de fora, porque a tela o pede à parte.
  */
 export async function capaDosDados(
