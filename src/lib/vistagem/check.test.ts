@@ -6,6 +6,7 @@ import {
   notaDoCheckAutomatico,
   revisorEstaNaTarefa,
   situacaoDoCheck,
+  soATarefaNoViosPeloRobo,
   subtipoSugerido,
   tiposDoItem,
 } from "./check";
@@ -337,5 +338,43 @@ describe("VERIFICAR RENÚNCIA que ficou só com o usuário do robô", () => {
     expect(comparacao.situacao).toBe("diverge");
     expect(comparacao.divergencias.map((divergencia) => divergencia.texto)).toEqual(["o VIOS não dividiu entre as estagiárias: ficou com Fênix Agendador"]);
     expect(notaDoCheckAutomatico([renuncia])).toBeNull();
+  });
+});
+
+describe("soATarefaNoViosPeloRobo", () => {
+  // 1000332-10 (02/12/2026): INDICAR ROL DE TESTEMUNHAS com fatal; o VIOS criou só ela.
+  const rol = (campos: Partial<AgendamentoResumo> = {}) =>
+    agendamento({
+      tarefa: "INDICAR ROL DE TESTEMUNHAS",
+      tarefaId: "116",
+      data: "2026-12-11",
+      dataFatal: "2026-12-16",
+      viosTarefas: [gravada({ ci: "947454", tipo: "INDICAR ROL DE TESTEMUNHAS", data: "2026-12-11", dataLimite: "2026-12-11" })],
+      ...campos,
+    });
+
+  it("avisa o Prazo com fatal que ficou só com a tarefa pedida no VIOS", () => {
+    expect(soATarefaNoViosPeloRobo(rol())).toBe(true);
+  });
+
+  it("não avisa quando o VIOS criou o Revisar e o Protocolar", () => {
+    const comFluxo = rol({
+      viosTarefas: [
+        gravada({ ci: "947455", tipo: "MANIFESTAÇÃO - FLUXO D1" }),
+        gravada({ ci: "947456", tipo: "1. CIÊNCIA DOS AGENDAMENTOS", principal: false }),
+        gravada({ ci: "947457", tipo: "2. REVISAR", principal: false }),
+        gravada({ ci: "947458", tipo: "3. PROTOCOLAR", principal: false }),
+      ],
+    });
+    expect(soATarefaNoViosPeloRobo(comFluxo)).toBe(false);
+  });
+
+  it("não avisa sem fatal, fora do Prazo, simulada, não enviada ou sem a tarefa pedida no retorno do robô", () => {
+    expect(soATarefaNoViosPeloRobo(rol({ dataFatal: null }))).toBe(false);
+    expect(soATarefaNoViosPeloRobo(rol({ etiqueta: "PROVIDENCIA", tarefa: "CIÊNCIA NF" }))).toBe(false);
+    expect(soATarefaNoViosPeloRobo(rol({ envioSimulado: true }))).toBe(false);
+    expect(soATarefaNoViosPeloRobo(rol({ envioStatus: "enviado" }))).toBe(false);
+    expect(soATarefaNoViosPeloRobo(rol({ viosTarefas: [gravada({ ci: "950988", tipo: "AGENDAMENTO PUBLICAÇÕES", principal: false })] }))).toBe(false);
+    expect(soATarefaNoViosPeloRobo(rol({ viosTarefas: null }))).toBe(false);
   });
 });

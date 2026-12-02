@@ -5,7 +5,7 @@ import { dataDaCienciaNoEnvio, repetidasNaVistagem } from "./ciencia-agendamento
 import { criarCalendario, criarCalendarioDePrazo } from "./dias-uteis";
 import { carregarFeriados } from "./feriados";
 import { arvoreComResponsavelDaArea, fluxoDoPrazo, fluxoPrevisto, prazoApertado, type PrazoDaPublicacao } from "./fluxo-previsto";
-import { arvoreDaArea, montarFluxo, type TipoNaArvore } from "./fluxo-vios";
+import { arvoreDaArea, montarFluxo, prazoSoComATarefa, type TipoNaArvore } from "./fluxo-vios";
 import { carregarArvoreVios, carregarCatalogoProcessos, catalogoDaArea, type CatalogoArea } from "./sama";
 import type { AgendamentoResumo, TarefaPrevista } from "./types";
 
@@ -94,12 +94,13 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
   base: BaseDoFluxo,
   hoje: string,
   ehDiaUtil: (iso: string) => boolean = criarCalendario(base.feriados)
-): (T & { enviarHoje: string | null; fluxoPrevisto: TarefaPrevista[] })[] {
+): (T & { enviarHoje: string | null; fluxoPrevisto: TarefaPrevista[]; soATarefaNoVios: boolean })[] {
   const arvore = arvoreDaPublicacao(base.arvore, base.catalogos, publicacao);
   const daPublicacao = prazoDaPublicacao(publicacao, base.catalogos, base.feriados);
   return marcarRepetidas(agendamentos, arvore).map(({ repetida, ...resto }) => {
     const agendamento = resto as unknown as T;
     const fluxoDaTarefa = agendamento.tarefaId ? fluxoDoPrazo(montarFluxo(agendamento.tarefaId, arvore), agendamento, daPublicacao) : null;
+    const prazoComFatal = agendamento.etiqueta === "PRAZO" && Boolean(agendamento.dataFatal) && Boolean(agendamento.tarefaId);
     // Prazo curto (ou validado noutro dia): o Enviar vai hoje e o Revisar e o Protocolar ficam antes da fatal.
     const apertada = prazoApertado(agendamento, fluxoDaTarefa, ehDiaUtil, hoje);
     // Ciência dos Agendamentos ainda não enviada, com a data já passada: vai com a do envio (hoje), sem editar.
@@ -112,6 +113,8 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
         datas: agendamento.fluxoDatas,
         apertada,
       }).map((tarefa) => (tarefa.quando === "criacao" && repetida(tarefa.caminho) ? { ...tarefa, repetida: true } : tarefa)),
+      // Prazo que o VIOS cria sem Revisar nem Protocolar: a Conferência avisa (pedido de 02/12/2026).
+      soATarefaNoVios: prazoComFatal && prazoSoComATarefa(fluxoDaTarefa, arvore.has(Number(agendamento.tarefaId))),
     };
   });
 }

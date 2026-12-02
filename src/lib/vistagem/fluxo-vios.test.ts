@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fluxoCriaCiencia } from "./ciencia-agendamentos";
 import { criarCalendario, dataDaTarefaSemPrazo, datasDoPrazo } from "./dias-uteis";
-import { arvoreDaArea, cadeiaDoFluxo, cadeiaDoVios, diasDoPrazo, montarFluxo, papelNoFluxo, semPrazoProprio, type TipoNaArvore } from "./fluxo-vios";
+import { arvoreDaArea, cadeiaDoFluxo, cadeiaDoVios, diasDoPrazo, montarFluxo, papelNoFluxo, prazoSoComATarefa, semPrazoProprio, type TipoNaArvore } from "./fluxo-vios";
 
 // Recorte da árvore do VIOS (processos-etapas-tree.php) em 15/10/2026.
 const ARVORE = new Map<number, TipoNaArvore>([
@@ -19,6 +19,27 @@ const ARVORE = new Map<number, TipoNaArvore>([
   [318, { nome: "4. VALIDAR PROTOCOLO", prazo: null, criacao: [], conclusao: [] }],
   [483, { nome: "4. VALIDAR PROTOCOLO", prazo: null, criacao: [], conclusao: [] }],
 ]);
+
+describe("prazoSoComATarefa", () => {
+  // INDICAR ROL DE TESTEMUNHAS (116): o VIOS não cria nada junto (pedido de 02/12/2026, 1000332-10).
+  const COM_ROL = new Map<number, TipoNaArvore>([
+    ...ARVORE,
+    [116, { nome: "INDICAR ROL DE TESTEMUNHAS", prazo: null, criacao: [], conclusao: [] }],
+    [13, { nome: "SENTENÇA", prazo: null, criacao: [321, 414, 462], conclusao: [] }],
+  ]);
+
+  it("avisa a tarefa de Prazo que o VIOS cria sem Revisar nem Protocolar", () => {
+    expect(prazoSoComATarefa(montarFluxo("116", COM_ROL), COM_ROL.has(116))).toBe(true);
+    expect(prazoSoComATarefa(montarFluxo("47", COM_ROL), COM_ROL.has(47))).toBe(true);
+  });
+
+  it("não avisa a que cria o Protocolar, a SENTENÇA nem o tipo fora da árvore lida", () => {
+    expect(prazoSoComATarefa(montarFluxo("452", COM_ROL), true)).toBe(false);
+    expect(prazoSoComATarefa(montarFluxo("612", COM_ROL), true)).toBe(false);
+    expect(prazoSoComATarefa(montarFluxo("13", COM_ROL), true)).toBe(false);
+    expect(prazoSoComATarefa(montarFluxo("999", COM_ROL), COM_ROL.has(999))).toBe(false);
+  });
+});
 
 describe("tarefa de Prazo sem prazo próprio", () => {
   // SENTENÇA (13): não cria 3. PROTOCOLAR, e os Embargos e o Recurso Ordinário que ela cria têm o seu.

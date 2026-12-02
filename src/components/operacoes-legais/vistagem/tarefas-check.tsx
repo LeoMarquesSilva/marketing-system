@@ -6,7 +6,7 @@ import { Bot, CalendarDays, CircleCheck, Clock, Flag, Info, TriangleAlert, UserC
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { RESPONSAVEL_PELO_VIOS, ROTULO_ETIQUETA, chaveNome, nomesDasPessoas, responsavelFicaComOVios, revisorFicaNaTarefa } from "@/lib/vistagem/agendamento";
-import { compararTarefa, revisorEstaNaTarefa, type ComparacaoDaTarefa, type SituacaoCampo, type SituacaoCheck } from "@/lib/vistagem/check";
+import { compararTarefa, revisorEstaNaTarefa, soATarefaNoViosPeloRobo, type ComparacaoDaTarefa, type SituacaoCampo, type SituacaoCheck } from "@/lib/vistagem/check";
 import { nomeCurto } from "@/lib/vistagem/como-fica-no-vios";
 import { ROTULO_CONTAGEM } from "@/lib/vistagem/dias-uteis";
 import type { AgendamentoResumo } from "@/lib/vistagem/types";
@@ -15,6 +15,7 @@ import { AvatarPessoa } from "./combobox-busca";
 import {
   AgendaNoVios,
   AjustesDaTarefa,
+  AvisoSoATarefaNoVios,
   DiaNaAgenda,
   ESTILO_CLASSE,
   ICONE_CLASSE,
@@ -405,6 +406,8 @@ export function CartoesCheck({
             <div className="space-y-3 px-4 py-3.5">
               {/* Alterada na Conferência (data, horário, responsável): o "Pedido" abaixo já é o ajustado (pedido de 18/11/2026). */}
               {item.ajustes?.length ? <AjustesDaTarefa ajustes={item.ajustes} /> : null}
+              {/* Prazo que ficou sem Revisar e Protocolar no VIOS (pedido de 02/12/2026, 1000332-10). */}
+              {soATarefaNoViosPeloRobo(item) ? <AvisoSoATarefaNoVios item={item} depoisDoRobo /> : null}
               {!comparacao.gravada ? (
                 <p className="flex items-start gap-1.5 rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2 text-xs text-muted-foreground">
                   <Info className="mt-0.5 size-3.5 shrink-0 text-[#3e84a8]" aria-hidden />

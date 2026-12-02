@@ -2128,10 +2128,13 @@ export function EditorVistagem({
                                     ]}
                                   />
                                 ) : null}
+                                {/* Era uma linha cinza; virou alerta depois da 1000332-10 (pedido de 02/12/2026): no VIOS ficou só a
+                                    INDICAR ROL DE TESTEMUNHAS, sem ninguém para revisar e protocolar. */}
                                 {tarefaId && !cadeiaFluxo ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    O VIOS não cria Revisar nem Protocolar para esta tarefa: ela vai com a data do protocolo (1 dia útil antes da fatal).
-                                  </p>
+                                  <Aviso tom="alerta" titulo="O VIOS não cria Revisar nem Protocolar para esta tarefa">
+                                    Vai só {linha.tarefa}, com a data do protocolo (1 dia útil antes da fatal). Se o prazo precisa de revisão e protocolo,
+                                    inclua também uma tarefa que os crie (ex.: MANIFESTAÇÃO - FLUXO D1).
+                                  </Aviso>
                                 ) : null}
                                 {cadeiaFluxo?.antecipada && cadeia && !cadeia.ajustada ? (
                                   <p className="text-xs text-muted-foreground">
