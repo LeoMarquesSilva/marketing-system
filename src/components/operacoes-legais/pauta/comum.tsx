@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CircleCheck, CircleHelp, CircleX, Clock, ExternalLink, ListFilter, LoaderCircle, MapPin, MessageCircle, Mail, Search, Video, X } from "lucide-react";
+import { Check, CircleCheck, CircleHelp, CircleX, Clock, Copy, ExternalLink, ListFilter, LoaderCircle, MapPin, MessageCircle, Mail, Search, Video, X } from "lucide-react";
 import { Avatar as AvatarUi, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -449,35 +449,68 @@ export function LinkDoVios({ aud, className }: { aud: Audiencia; className?: str
 
 /**
  * O número do processo que abre a consulta pública do tribunal em nova aba, como na Vistagem (lupa + número). Onde
- * a consulta é só por formulário, o clique também copia o número para colar. Dentro de linha clicável: não abre a
- * audiência. Sem endereço conhecido, fica só o número.
+ * a consulta é só por formulário, o clique também copia o número para colar. Ao lado, o botão de copiar o número
+ * (pedido da equipe, 02/12/2026: com o número virando link, ficou difícil selecionar). Dentro de linha clicável: nem
+ * o link nem o botão abrem a audiência. Sem endereço conhecido, fica só o número, também com o botão de copiar.
  */
 export function CnjNoTribunal({ cnj, tribunal = null, className }: { cnj: string; tribunal?: string | null; className?: string }) {
   const consulta = consultaProcessual(tribunal, cnj);
-  if (!consulta) return <span className={cn("font-mono tabular-nums", className)}>{cnj}</span>;
+  if (!consulta)
+    return (
+      <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+        <span className={cn("font-mono tabular-nums", className)}>{cnj}</span>
+        <CopiarCnj cnj={cnj} />
+      </span>
+    );
   const dica = consulta.copiar
     ? `Abrir ${consulta.onde}: o número (${consulta.copiar}) vai copiado, é só colar no campo do processo`
     : `Abrir o processo ${consulta.onde}`;
   return (
-    <a
-      href={consulta.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={dica}
+    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+      <a
+        href={consulta.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={dica}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (consulta.copiar) void navigator.clipboard?.writeText(consulta.copiar);
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-sm font-mono tabular-nums underline decoration-current/40 underline-offset-2 hover:text-[#0f5f9e] hover:decoration-[#0f5f9e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]",
+          className
+        )}
+      >
+        <Search className="size-3 shrink-0" aria-hidden />
+        {cnj}
+        <span className="sr-only"> ({consulta.copiar ? `abre ${consulta.onde} em nova aba e copia o número` : `abre ${consulta.onde} em nova aba`})</span>
+      </a>
+      <CopiarCnj cnj={cnj} />
+    </span>
+  );
+}
+
+/** Botão pequeno que copia o número do processo; vira um "✓" por 1,5 s. Não abre a linha em que está. */
+function CopiarCnj({ cnj }: { cnj: string }) {
+  const [copiado, setCopiado] = useState(false);
+  return (
+    <button
+      type="button"
+      title={copiado ? "Copiado" : "Copiar o número do processo"}
+      aria-label={copiado ? "Número do processo copiado" : `Copiar o número do processo ${cnj}`}
       onClick={(e) => {
         e.stopPropagation();
-        if (consulta.copiar) void navigator.clipboard?.writeText(consulta.copiar);
+        void navigator.clipboard?.writeText(cnj).then(() => {
+          setCopiado(true);
+          window.setTimeout(() => setCopiado(false), 1500);
+        });
       }}
       onKeyDown={(e) => e.stopPropagation()}
-      className={cn(
-        "inline-flex items-center gap-1 rounded-sm font-mono tabular-nums underline decoration-current/40 underline-offset-2 hover:text-[#0f5f9e] hover:decoration-[#0f5f9e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]",
-        className
-      )}
+      className="inline-grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-[#e6eef0] hover:text-[#0f5f9e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]"
     >
-      <Search className="size-3 shrink-0" aria-hidden />
-      {cnj}
-      <span className="sr-only"> ({consulta.copiar ? `abre ${consulta.onde} em nova aba e copia o número` : `abre ${consulta.onde} em nova aba`})</span>
-    </a>
+      {copiado ? <Check className="size-3.5 text-emerald-600" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+    </button>
   );
 }
 
