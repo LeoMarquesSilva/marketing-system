@@ -11,8 +11,9 @@ function texto(valor: unknown): string {
 }
 
 /**
- * acao=ok (check com nota opcional), acao=erro (tipo, subtipo e descrição da inconsistência) ou acao=devolver (a
- * publicação em revisão volta para a Vistagem e o robô cancela no VIOS o que tinha agendado).
+ * acao=ok (check com nota opcional), acao=erro (tipo, subtipo e descrição da inconsistência; com checar=true, registra
+ * e já dá o check, para o erro que já foi corrigido no VIOS: pedido de 02/12/2026) ou acao=devolver (a publicação em
+ * revisão volta para a Vistagem e o robô cancela no VIOS o que tinha agendado).
  */
 export async function POST(request: Request, context: RouteContext) {
   try {
@@ -22,6 +23,7 @@ export async function POST(request: Request, context: RouteContext) {
     if (corpo?.acao === "ok") await checarPublicacao(id, texto(corpo.nota) || null, authUserId);
     else if (corpo?.acao === "erro") {
       await apontarErroAgendamento(id, { tipo: texto(corpo.tipo), subtipo: texto(corpo.subtipo), descricao: texto(corpo.descricao) }, authUserId);
+      if (corpo.checar === true) await checarPublicacao(id, null, authUserId);
     } else if (corpo?.acao === "devolver") {
       return NextResponse.json({ ok: true, ...(await devolverPeloCheck(id, authUserId)) });
     } else return NextResponse.json({ error: "Informe acao: ok, erro ou devolver." }, { status: 400 });
