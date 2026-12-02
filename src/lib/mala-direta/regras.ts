@@ -1,0 +1,209 @@
+import { dataPorExtenso } from "./datas";
+import type { Item, Lote, Rota } from "./tipos";
+
+/** Para comparar nomes: sem acento, minúsculo, espaços simples. */
+export function chaveDeNome(nome: string | null | undefined): string {
+  return (nome ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Os 20 dígitos do CNJ, ou null. */
+export function digitosDoCnj(cnj: string | null | undefined): string | null {
+  const d = (cnj ?? "").replace(/\D/g, "");
+  return d.length === 20 ? d : null;
+}
+
+/** "0001234-56.2024.8.26.0100". */
+export function mascaraCnj(digitos: string): string {
+  return `${digitos.slice(0, 7)}-${digitos.slice(7, 9)}.${digitos.slice(9, 13)}.${digitos.slice(13, 14)}.${digitos.slice(14, 16)}.${digitos.slice(16, 20)}`;
+}
+
+/** Dígito verificador do CNJ (Resolução CNJ 65/2008: módulo 97). */
+export function cnjConfere(digitos: string): boolean {
+  if (!/^\d{20}$/.test(digitos)) return false;
+  const numero = digitos.slice(0, 7);
+  const dv = digitos.slice(7, 9);
+  const resto = digitos.slice(9);
+  const base = `${numero}${resto}00`;
+  let modulo = 0;
+  for (const c of base) modulo = (modulo * 10 + Number(c)) % 97;
+  return String(98 - modulo).padStart(2, "0") === dv;
+}
+
+/**
+ * Por onde o protocolo vai, pelo sistema do tribunal que o SIOE conhece (o robô confere na ficha do Jus.br antes):
+ * PJe e e-SAJ pelo Jus.br; eproc pelo Jus.br, que termina no eproc do tribunal; sem sistema, tenta o Jus.br pelo
+ * CNJ; o resto (Projudi, STJ, administrativo, físico…) à mão.
+ */
+export function rotaDoSistema(sistema: string | null | undefined, cnj: string | null | undefined): Rota {
+  if (!digitosDoCnj(cnj)) return "manual";
+  const s = chaveDeNome(sistema);
+  if (!s) return "jusbr";
+  if (s === "pje" || s.startsWith("e saj") || s === "esaj") return "jusbr";
+  if (s.startsWith("e proc") || s === "eproc") return "eproc";
+  return "manual";
+}
+
+const PROIBIDOS_NO_SHAREPOINT = /["*:<>?/\\|#%~&{}]+/g;
+
+/** Nome que o SharePoint aceita: sem os caracteres proibidos, sem espaço ou ponto no fim, até 120 letras. */
+export function nomeSeguro(nome: string): string {
+  const limpo = nome.replace(PROIBIDOS_NO_SHAREPOINT, " ").replace(/\s+/g, " ").trim().slice(0, 120);
+  return limpo.replace(/[.\s]+$/, "") || "SEM NOME";
+}
+
+/** "GRUPO PAGUE MENOS - 02.12.2026" (o dia é AAAA-MM-DD). */
+export function nomeDaPastaDoLote(grupo: string, dia: string): string {
+  return nomeSeguro(`${grupo.toLocaleUpperCase("pt-BR")} - ${dia.slice(8, 10)}.${dia.slice(5, 7)}.${dia.slice(0, 4)}`);
+}
+
+/** "DOC1, DOC2, DOC3": um por anexo da petição. */
+export function textoDosAnexos(quantos: number): string {
+  return Array.from({ length: Math.max(0, quantos) }, (_, i) => `DOC${i + 1}`).join(", ");
+}
+
+/** Os valores dos campos do modelo para um processo. `dia` é a data da peça (AAAA-MM-DD). */
+export function valoresDoItem(lote: Pick<Lote, "grupoCliente" | "anexos">, item: Item, dia: string): Record<string, string> {
+  const digitos = digitosDoCnj(item.cnj);
+  return {
+    N_CNJ: digitos ? mascaraCnj(digitos) : (item.cnj ?? ""),
+    CLIENTE: (item.clientePeca ?? item.cliente ?? "").trim(),
+    GRUPO: lote.grupoCliente.replace(/^grupo\s+/i, ""),
+    CI: item.ci ?? "",
+    AREA: item.area ?? "",
+    ACAO: item.acao ?? "",
+    ADVOGADO: item.advogadoResponsavel ?? "",
+    ANEXOS: textoDosAnexos(lote.anexos.length),
+    DATA: dataPorExtenso(dia),
+  };
+}
+
+/** O que a controladoria precisa olhar antes de validar um processo que recebe. */
+export function alertasDoItem(item: Item, repetidos: ReadonlySet<string>): string[] {
+  const alertas: string[] = [];
+  const digitos = digitosDoCnj(item.cnj);
+  if (!item.cnj?.trim()) alertas.push("Sem CNJ na pasta");
+  else if (!digitos) alertas.push("CNJ incompleto");
+  else if (!cnjConfere(digitos)) alertas.push("Dígito do CNJ não confere");
+  if (digitos && repetidos.has(digitos)) alertas.push("CNJ repetido no lote");
+  if (!(item.clientePeca ?? item.cliente)?.trim()) alertas.push("Sem nome do cliente para a peça");
+  if (item.situacao && chaveDeNome(item.situacao) !== "ativo") alertas.push(`Situação no VIOS: ${item.situacao}`);
+  if (item.rota === "manual") alertas.push("Protocolo à mão (fora do Jus.br)");
+  if (item.pecaErro) alertas.push(`Peça: ${item.pecaErro}`);
+  return alertas;
+}
+
+/** CNJs que aparecem em mais de um processo que recebe. */
+export function cnjsRepetidos(itens: Item[]): Set<string> {
+  const vistos = new Set<string>();
+  const repetidos = new Set<string>();
+  for (const item of itens) {
+    if (item.decisao !== "recebe") continue;
+    const d = digitosDoCnj(item.cnj);
+    if (!d) continue;
+    if (vistos.has(d)) repetidos.add(d);
+    vistos.add(d);
+  }
+  return repetidos;
+}
+
+export interface ProgressoDoResponsavel {
+  responsavel: string;
+  total: number;
+  respondidos: number;
+  recebe: number;
+}
+
+/** Quanto cada advogado responsável já respondeu, quem falta mais primeiro. */
+export function progressoPorResponsavel(itens: Item[]): ProgressoDoResponsavel[] {
+  const mapa = new Map<string, ProgressoDoResponsavel>();
+  for (const item of itens) {
+    const nome = item.advogadoResponsavel?.trim() || "Sem responsável no VIOS";
+    const atual = mapa.get(nome) ?? { responsavel: nome, total: 0, respondidos: 0, recebe: 0 };
+    atual.total++;
+    if (item.decisao !== "pendente") atual.respondidos++;
+    if (item.decisao === "recebe") atual.recebe++;
+    mapa.set(nome, atual);
+  }
+  return [...mapa.values()].sort((a, b) => b.total - b.respondidos - (a.total - a.respondidos) || a.responsavel.localeCompare(b.responsavel, "pt-BR"));
+}
+
+/** O item é do responsável (pela grafia do nome no SIOE). */
+export function ehDoResponsavel(item: Pick<Item, "advogadoResponsavel">, chaves: ReadonlySet<string>): boolean {
+  return chaves.has(chaveDeNome(item.advogadoResponsavel));
+}
+
+/** Data de hoje em Brasília (AAAA-MM-DD). */
+export function hojeEmBrasilia(agora = Date.now()): string {
+  return new Date(agora - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function dataBr(iso: string | null): string {
+  if (!iso) return "";
+  const t = new Date(Date.parse(iso) - 3 * 60 * 60 * 1000).toISOString();
+  return `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)}`;
+}
+
+/**
+ * As linhas da base validada (.xlsx do SharePoint), na ordem das colunas da "PLANILHA PADRÃO MALA DIRETA E CADASTRO"
+ * (aba 2. MANIFESTAÇÕES - RENÚNCIAS) mais o que o Orquestra sabe da pasta. `recebem` e `naoRecebem` viram duas abas.
+ */
+export function linhasDaBase(lote: Pick<Lote, "grupoCliente" | "modeloNome">, itens: Item[]): { recebem: Record<string, string>[]; naoRecebem: Record<string, string>[] } {
+  const ordenados = [...itens].sort((a, b) => (a.cnj ?? "").localeCompare(b.cnj ?? ""));
+  const recebem = ordenados
+    .filter((item) => item.decisao === "recebe")
+    .map((item) => {
+      const digitos = digitosDoCnj(item.cnj);
+      return {
+        "ÁREA DO PROCESSO": item.area ?? "",
+        N_CNJ: digitos ? mascaraCnj(digitos) : (item.cnj ?? ""),
+        "SITUAÇÃO DO PROCESSO": item.situacao ?? "",
+        "TIPO DA AÇÃO": item.acao ?? "",
+        "FASE PROCESSUAL": item.faseProcessual ?? "",
+        "QUEM DEVEMOS HABILITAR? NOME DO CLIENTE": (item.clientePeca ?? item.cliente ?? "").trim(),
+        "HABILITAR/RENUNCIAR PELA MALA DIRETA?": "SIM",
+        CI: item.ci ?? "",
+        GRUPO: lote.grupoCliente,
+        "CLIENTE NA PASTA": item.cliente ?? "",
+        "ADVOGADO RESPONSÁVEL": item.advogadoResponsavel ?? "",
+        "SISTEMA DO TRIBUNAL": item.sistemaTribunal ?? "",
+        PROTOCOLO: item.rota === "manual" ? "À mão" : item.rota === "eproc" ? "eproc (pelo Jus.br)" : "Jus.br",
+        "CONFERIDO POR": item.decididoPor ?? "",
+        "CONFERIDO EM": dataBr(item.decididoEm),
+        MODELO: lote.modeloNome,
+      };
+    });
+  const naoRecebem = ordenados
+    .filter((item) => item.decisao === "nao_recebe")
+    .map((item) => ({
+      N_CNJ: item.cnj ?? "",
+      CI: item.ci ?? "",
+      "CLIENTE NA PASTA": item.cliente ?? "",
+      "ADVOGADO RESPONSÁVEL": item.advogadoResponsavel ?? "",
+      MOTIVO: item.motivo ?? "",
+      "CONFERIDO POR": item.decididoPor ?? "",
+      "CONFERIDO EM": dataBr(item.decididoEm),
+    }));
+  return { recebem, naoRecebem };
+}
+
+/** Nome do arquivo da petição de um processo: "<CNJ>.pdf", como a macro de hoje. */
+export function nomeDaPeca(item: Pick<Item, "cnj" | "ci">): string {
+  const digitos = digitosDoCnj(item.cnj);
+  return nomeSeguro(`${digitos ? mascaraCnj(digitos) : item.cnj || `CI ${item.ci}`}.pdf`);
+}
+
+/** Subpasta do processo: o CNJ (ou a CI, sem CNJ). */
+export function nomeDaSubpasta(item: Pick<Item, "cnj" | "ci">): string {
+  const digitos = digitosDoCnj(item.cnj);
+  return nomeSeguro(digitos ? mascaraCnj(digitos) : item.cnj || `CI ${item.ci}`);
+}
+
+/** "COMPROVANTE - 2026120212345.pdf". */
+export function nomeDoComprovante(numero: string | null): string {
+  return nomeSeguro(`COMPROVANTE - ${numero?.trim() || "PROTOCOLO"}.pdf`);
+}

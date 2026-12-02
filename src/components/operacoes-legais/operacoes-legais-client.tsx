@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { CalendarCheck, CalendarClock, FileSpreadsheet, FolderPlus, Gavel, LoaderCircle, Scale, SquareKanban, StickyNote, Tags } from "lucide-react";
+import { CalendarCheck, CalendarClock, FileSpreadsheet, FileStack, FolderPlus, Gavel, LoaderCircle, Scale, SquareKanban, StickyNote, Tags } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { hasOperacoesLegaisAccess } from "@/lib/access-control";
 
@@ -26,6 +26,12 @@ const MODULES = [
     description: "O jurídico solicita o cadastro e o robô abre a pasta e lança as tarefas; Pendências e Check da controladoria.",
     icon: FolderPlus,
     href: "/operacoes-legais/pastas",
+  },
+  {
+    title: "Mala Direta",
+    description: "Petição em massa (substabelecimento, renúncia…): o jurídico confere os processos, a controladoria valida e salva no SharePoint.",
+    icon: FileStack,
+    href: "/operacoes-legais/mala-direta",
   },
   {
     title: "Planner de Operações Legais",

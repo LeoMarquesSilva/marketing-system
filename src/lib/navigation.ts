@@ -30,6 +30,7 @@ import {
   Crosshair,
   Film,
   FolderPlus,
+  FileStack,
   Heart,
   House,
   IdCard,
@@ -95,6 +96,12 @@ import {
   isPautaPath,
   canSeePastasPath,
   isPastasPath,
+  canSeeMalaDiretaPath,
+  isMalaDiretaPath,
+  MALA_DIRETA_KEY,
+  MALA_DIRETA_NOVA_PATH,
+  MALA_DIRETA_CONFERENCIA_PATH,
+  MALA_DIRETA_MODELOS_PATH,
   PASTAS_CHECK_PATH,
   PASTAS_KEY,
   PASTAS_SOLICITACOES_PATH,
@@ -689,6 +696,20 @@ export const NAV_FRONTS: NavFront[] = [
         entrada: entradaDaCentral,
       },
       {
+        // Mala Direta: petição igual em muitos processos de um grupo cliente (substabelecimento, renúncia…). O jurídico
+        // pede e confere os seus processos; a controladoria (chave em Usuários) valida, cria a pasta no SharePoint e protocola.
+        id: "mala-direta",
+        label: "Mala Direta",
+        shortLabel: "Mala Direta",
+        icon: FileStack,
+        pages: [
+          { href: MALA_DIRETA_KEY, label: "Malas diretas" },
+          { href: MALA_DIRETA_NOVA_PATH, label: "Nova mala direta" },
+          { href: MALA_DIRETA_CONFERENCIA_PATH, label: "Conferência jurídico" },
+        ],
+        configuracoes: { href: MALA_DIRETA_MODELOS_PATH, label: "Modelos" },
+      },
+      {
         // Cadastro único de pessoas (clientes, partes, sócios, fiadores, advogados), usado por Processos.
         id: "cadastro-pessoas",
         label: "Pessoas",
@@ -889,6 +910,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
       if (isProcessosPath(href)) return canSeeProcessosPath(profile, href);
       if (isPautaPath(href)) return hasPautaAccess(profile);
       if (isPastasPath(href)) return canSeePastasPath(profile, href);
+      if (isMalaDiretaPath(href)) return canSeeMalaDiretaPath(profile, href);
       if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
       if (href.startsWith("/operacoes-legais")) return hasOperacoesLegaisAccess(profile);
       if (href === "/icp") return hasIcpAccess(profile);
@@ -913,6 +935,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
       if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
       // Advogado sem nenhuma chave marcada também pede abertura de pasta (pela área).
       if (isPastasPath(href)) return canSeePastasPath(profile, href);
+      if (isMalaDiretaPath(href)) return canSeeMalaDiretaPath(profile, href);
       if (href === "/rh/ferias") return feriasView;
       if (href === "/conteudo/gustavo") return gustavo;
       if (href === TEAM_POSTS_PATH) return teamPosts;
@@ -931,6 +954,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
     if (isProcessosPath(href)) return canSeeProcessosPath(profile, href);
     if (isPautaPath(href)) return hasPautaAccess(profile);
     if (isPastasPath(href)) return canSeePastasPath(profile, href);
+    if (isMalaDiretaPath(href)) return canSeeMalaDiretaPath(profile, href);
     if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
     if (href.startsWith("/operacoes-legais/")) return hasOperacoesLegaisAccess(profile);
     switch (href) {
