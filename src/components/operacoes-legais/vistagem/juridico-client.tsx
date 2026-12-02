@@ -2700,6 +2700,8 @@ function Juridico() {
   const [etiqueta, setEtiqueta] = useState("");
   /** Dia em que a publicação chegou no Orquestra (AAAA-MM-DD); vazio é "Todas as datas". */
   const [dataImportacao, setDataImportacao] = useState("");
+  /** Data da publicação no diário (AAAA-MM-DD); vazio é "Todas as datas" (pedido de 02/12/2026, como no Check e na Conferência). */
+  const [dataPublicacao, setDataPublicacao] = useState("");
   /** A fila abre sempre recolhida (a publicação ocupa a tela); o botão à esquerda do número do processo mostra. */
   const [filaRecolhida, setFilaRecolhida] = useState(true);
   /** Na fila, cada grupo vem recolhido (menos o da publicação aberta); aqui ficam os que a pessoa inverteu. */
@@ -2752,11 +2754,14 @@ function Juridico() {
   const etiquetaAtiva = etiquetasDaFila.some(([nome]) => nome === etiqueta) ? etiqueta : "";
   const importacoesDaFila = useMemo(() => (publicacoes ?? []).map((publicacao) => publicacao.dataImportacao), [publicacoes]);
   const importacaoAtiva = dataNaLista(dataImportacao, importacoesDaFila);
+  const publicacoesDaFila = useMemo(() => (publicacoes ?? []).map((publicacao) => publicacao.dataPublicacao), [publicacoes]);
+  const publicacaoAtiva = dataNaLista(dataPublicacao, publicacoesDaFila);
   // O que a busca olha em cada publicação (inclui as partes do texto): montado uma vez por carga, não a cada letra.
   const camposDeBusca = useMemo(() => new Map((publicacoes ?? []).map((publicacao) => [publicacao.id, camposDaPublicacao(publicacao)])), [publicacoes]);
   const filtradas = useMemo(() => {
     return (publicacoes ?? []).filter((publicacao) => {
       if (importacaoAtiva && publicacao.dataImportacao !== importacaoAtiva) return false;
+      if (publicacaoAtiva && publicacao.dataPublicacao !== publicacaoAtiva) return false;
       if (grupoAtivo && (publicacao.grupoCliente?.trim() || SEM_GRUPO) !== grupoAtivo) return false;
       if (tribunalAtivo && tribunalDe(publicacao) !== tribunalAtivo) return false;
       if (etiquetaAtiva && !(publicacao.etiquetas ?? []).includes(etiquetaAtiva)) return false;
@@ -2766,8 +2771,8 @@ function Juridico() {
       if (pasta === "com_pasta" && ehAberturaDePasta(publicacao)) return false;
       return combinaCampos(camposDeBusca.get(publicacao.id) ?? [], busca);
     });
-  }, [publicacoes, busca, grupoAtivo, tribunalAtivo, etiquetaAtiva, risco, pasta, importacaoAtiva, camposDeBusca]);
-  const filtrosAtivos = Boolean(busca.trim() || grupoAtivo || tribunalAtivo || etiquetaAtiva || risco || pasta || importacaoAtiva);
+  }, [publicacoes, busca, grupoAtivo, tribunalAtivo, etiquetaAtiva, risco, pasta, importacaoAtiva, publicacaoAtiva, camposDeBusca]);
+  const filtrosAtivos = Boolean(busca.trim() || grupoAtivo || tribunalAtivo || etiquetaAtiva || risco || pasta || importacaoAtiva || publicacaoAtiva);
   const aberturas = useMemo(() => (publicacoes ?? []).filter(ehAberturaDePasta).length, [publicacoes]);
   const grupos = useMemo(() => agruparFila(filtradas), [filtradas]);
   // Mesma ordem da lista: é por ela que o editor anda para a anterior e a próxima.
@@ -2810,6 +2815,7 @@ function Juridico() {
     setPasta("");
     setTribunal("");
     setDataImportacao("");
+    setDataPublicacao("");
     setAviso("Vistagem reaberta: altere o que precisar e vista de novo para ela voltar à Conferência.");
     void carregar(escritorio).then(() => setSelecionada(id));
   }
@@ -2864,6 +2870,7 @@ function Juridico() {
     setRisco("");
     setPasta("");
     setDataImportacao("");
+    setDataPublicacao("");
   }
 
   function transferida(destino: string) {
@@ -2933,6 +2940,14 @@ function Juridico() {
               datas={importacoesDaFila}
               valor={importacaoAtiva}
               onChange={setDataImportacao}
+            />
+            <FiltroData
+              rotulo="Data Publicação"
+              rotuloCurto="Publicação"
+              className={FILTRO_COMPACTO}
+              datas={publicacoesDaFila}
+              valor={publicacaoAtiva}
+              onChange={setDataPublicacao}
             />
             <SeletorBusca
               rotulo="Grupo do cliente"
