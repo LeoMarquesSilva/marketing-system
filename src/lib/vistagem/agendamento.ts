@@ -791,12 +791,13 @@ export function problemaNaRecorrencia(primeira: string, pedidas: readonly (Repet
  * As tarefas do Prazo recorrente, a primeira inclusive, em ordem de data: cada mês com a fatal pedida e o Enviar pela
  * regra do fluxo, como numa fatal escolhida no calendário. A origem da fatal é a repetição mensal ou, na data mudada pela
  * pessoa, o calendário. As datas do fluxo que o jurídico mudou valem só para a primeira (nas outras, o VIOS conta pela
- * fatal de cada mês); os responsáveis escolhidos no fluxo valem para todas.
+ * fatal de cada mês); os responsáveis escolhidos no fluxo valem para todas. O INFORMAR CLIENTE + INTERESSE RECURSAL +
+ * GUIA de cada parcela vai 5 dias úteis antes do Enviar dela (`comInformarAntesDoEnviar`).
  */
 function repeticoesDoPrazo(
   primeiro: AgendamentoValidado,
   pedidas: readonly RepeticaoPedida[],
-  contexto: Pick<Parameters<typeof validarAgendamentos>[1], "ehDiaUtil" | "cadeiaDaTarefa" | "hoje">
+  contexto: Pick<Parameters<typeof validarAgendamentos>[1], "ehDiaUtil" | "ehDiaDoVios" | "cadeiaDaTarefa" | "caminhosDaTarefa" | "hoje" | "depoisDoHorario">
 ): AgendamentoValidado[] {
   const vezes = pedidas.length + 1;
   const fluxoSemDatas = primeiro.fluxoDatas.flatMap((item) => (item.responsaveis?.length ? [{ caminho: item.caminho, responsaveis: item.responsaveis }] : []));
@@ -805,18 +806,56 @@ function repeticoesDoPrazo(
     .sort((a, b) => a.fatal.localeCompare(b.fatal))
     .map(({ fatal, editada }, indice): AgendamentoValidado => {
       const cadeia = contexto.cadeiaDaTarefa(primeiro.tarefaId, { dataFatal: fatal, diasPrazo: null });
+      const data = datasDoPrazo(fatal, contexto.ehDiaUtil, cadeia, contexto.hoje ?? null).enviar;
       return {
         ...primeiro,
-        data: datasDoPrazo(fatal, contexto.ehDiaUtil, cadeia, contexto.hoje ?? null).enviar,
+        data,
         dataFatal: fatal,
         diasPrazo: null,
         contagemPrazo: null,
         origemPrazo: editada ? "calendario" : "repeticao",
         observacao: observacaoDaRepeticao(primeiro.observacao, indice + 2, vezes),
-        fluxoDatas: fluxoSemDatas,
+        fluxoDatas: comInformarAntesDoEnviar(fluxoSemDatas, primeiro.tarefaId, data, contexto),
       };
     });
-  return [{ ...primeiro, observacao: observacaoDaRepeticao(primeiro.observacao, 1, vezes) }, ...seguintes];
+  return [
+    {
+      ...primeiro,
+      observacao: observacaoDaRepeticao(primeiro.observacao, 1, vezes),
+      fluxoDatas: comInformarAntesDoEnviar(primeiro.fluxoDatas, primeiro.tarefaId, primeiro.data, contexto),
+    },
+    ...seguintes,
+  ];
+}
+
+/** A tarefa do fluxo do COMPROVAR PAGAMENTO que avisa o cliente da parcela. */
+export const INFORMAR_DA_PARCELA = "INFORMAR CLIENTE + INTERESSE RECURSAL + GUIA";
+/** Quantos dias úteis antes do Enviar da parcela vai o INFORMAR (pedido da equipe, 02/12/2026; o VIOS punha em D+1). */
+export const DIAS_UTEIS_INFORMAR_ANTES_DO_ENVIAR = 5;
+
+/**
+ * Na repetição mensal, o INFORMAR CLIENTE + INTERESSE RECURSAL + GUIA de cada parcela vai 5 dias úteis antes do Enviar
+ * dela (no calendário do VIOS para o processo). Data que o jurídico já escolheu para ele fica. Nunca antes de hoje (nem
+ * do dia útil seguinte, depois das 18h); se nem assim fica antes do Enviar, vai a do VIOS. Só quando o fluxo do tipo cria
+ * essa tarefa.
+ */
+export function comInformarAntesDoEnviar(
+  fluxo: DataDoFluxo[],
+  tarefaId: string,
+  enviar: string,
+  contexto: Pick<Parameters<typeof validarAgendamentos>[1], "ehDiaUtil" | "ehDiaDoVios" | "caminhosDaTarefa" | "hoje" | "depoisDoHorario">
+): DataDoFluxo[] {
+  const caminho = [INFORMAR_DA_PARCELA];
+  const chave = chaveDoCaminho(caminho);
+  if (!dataValida(enviar) || (contexto.caminhosDaTarefa && !contexto.caminhosDaTarefa(tarefaId).has(chave))) return fluxo;
+  const atual = fluxo.find((item) => chaveDoCaminho(item.caminho) === chave);
+  if (atual?.data) return fluxo;
+  const ehDia = contexto.ehDiaDoVios ?? contexto.ehDiaUtil;
+  let data = somarDiasUteis(enviar, -DIAS_UTEIS_INFORMAR_ANTES_DO_ENVIAR, ehDia);
+  const minimo = [contexto.hoje, contexto.depoisDoHorario].filter((d): d is string => Boolean(d)).sort().at(-1);
+  if (minimo && data < minimo) data = ehDia(minimo) ? minimo : somarDiasUteis(minimo, 1, ehDia);
+  if (data >= enviar) return fluxo;
+  return atual ? fluxo.map((item) => (item === atual ? { ...item, data } : item)) : [...fluxo, { caminho, data }];
 }
 
 /** Referência curta da publicação (só para a linha da fila do robô, não vai para a tarefa). */
