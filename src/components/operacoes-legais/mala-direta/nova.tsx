@@ -123,7 +123,7 @@ function Nova() {
   const pastaAtual = pastas?.[indice] ?? null;
   const anexosProntos = anexos.filter((a) => a.path);
 
-  // Prévia da peça da pasta escolhida (o modelo preenchido e convertido em PDF/A pelo servidor).
+  // Prévia da peça da pasta escolhida (o modelo preenchido e convertido em PDF pelo SharePoint).
   useEffect(() => {
     if (!modeloId) {
       setPrevia(null);

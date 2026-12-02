@@ -6,7 +6,7 @@ export const maxDuration = 60;
 
 type Contexto = { params: Promise<{ id: string }> };
 
-/** Gera um bloco de peças em PDF/A: { itemIds } (até 6) ou { refazer: true } para zerar e escrever a data de hoje. */
+/** Gera um bloco de peças em PDF: { itemIds } (até 6) ou { refazer: true } para zerar e escrever a data de hoje. */
 export async function POST(request: Request, { params }: Contexto) {
   const { id } = await params;
   return comAtor(async (ator) => gerarPecas(id, await lerJson(request), ator));

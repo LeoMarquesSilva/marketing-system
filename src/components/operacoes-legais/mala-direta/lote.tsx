@@ -53,7 +53,7 @@ import { AcessoMalaDireta, Andamento, PdfPaginas, ROTA_MALA, SeloProtocolo, Selo
 
 /**
  * Uma mala direta: a conferência do jurídico (cada advogado diz quais dos seus processos recebem), a validação da
- * controladoria (gera as peças em PDF/A, confere na prévia e valida), a pasta no SharePoint e o protocolo de cada
+ * controladoria (gera as peças em PDF, confere na prévia e valida), a pasta no SharePoint e o protocolo de cada
  * processo com o comprovante.
  */
 
@@ -552,7 +552,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
         <div className="flex flex-wrap items-center gap-4 px-5 py-4">
           <Loader2 className="size-5 animate-spin text-[#3e84a8]" aria-hidden />
           <div className="min-w-56 flex-1">
-            <p className="text-sm font-medium">{trabalho.tipo === "pecas" ? "Gerando as peças em PDF/A" : "Criando as subpastas e subindo as peças no SharePoint"}</p>
+            <p className="text-sm font-medium">{trabalho.tipo === "pecas" ? "Gerando as peças em PDF" : "Criando as subpastas e subindo as peças no SharePoint"}</p>
             <Andamento feito={trabalho.feito} total={trabalho.total} />
           </div>
           <Button variant="outline" size="sm" onClick={() => (parar.current = true)}>
@@ -580,7 +580,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             <p className="text-sm font-medium">Validação da controladoria</p>
             <p className="text-sm text-muted-foreground">
               {!dados.conversor
-                ? "O conversor de PDF/A ainda não está ligado: as peças não saem. Confira pelo .docx na prévia."
+                ? "A conversão em PDF pelo SharePoint não está configurada: as peças não saem. Confira pelo .docx na prévia."
                 : semPeca.length
                   ? `Gere as peças (${semPeca.length} faltando), confira na prévia e valide. A validação cria a pasta no SharePoint.`
                   : "Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças."}
@@ -890,7 +890,7 @@ function PreviaDaPeca({
   const bytes = atual?.bytes ?? null;
   const carregando = Boolean(chave && !atual);
   const erro = !conversor
-    ? "O conversor de PDF/A ainda não está ligado. Baixe o .docx preenchido para conferir."
+    ? "A conversão em PDF pelo SharePoint não está configurada. Baixe o .docx preenchido para conferir."
     : (atual?.erro ?? (erroLocal && erroLocal.chave === chave ? erroLocal.mensagem : null));
   const setErro = (mensagem: string) => setErroLocal({ chave, mensagem });
 
@@ -1028,7 +1028,7 @@ function Dialogos(props: PropsTela) {
   return (
     <>
       <DialogoNaoRecebe
-        key={dialogos.dialogoNao?.join(",") ?? "fechado"}
+        key={`nao-${dialogos.dialogoNao?.join(",") ?? ""}`}
         ids={dialogos.dialogoNao}
         onFechar={() => dialogos.setDialogoNao(null)}
         salvando={salvando}
@@ -1069,7 +1069,7 @@ function Dialogos(props: PropsTela) {
         }}
       />
       <DialogoProtocolo
-        key={dialogos.dialogoProtocolo?.id ?? "fechado"}
+        key={`protocolo-${dialogos.dialogoProtocolo?.id ?? ""}`}
         item={dialogos.dialogoProtocolo}
         salvando={salvando}
         onFechar={() => dialogos.setDialogoProtocolo(null)}

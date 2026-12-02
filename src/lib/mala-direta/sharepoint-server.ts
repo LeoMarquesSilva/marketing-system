@@ -1,5 +1,6 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import * as XLSX from "xlsx-js-style";
 import type { CellStyle, WorkSheet } from "xlsx-js-style";
 import { tokenGraph } from "@/lib/vistagem/sharepoint";
@@ -34,9 +35,19 @@ interface ItemGraph {
   parentReference?: { driveId?: string };
 }
 
+let tokenGuardado: { valor: Promise<string>; ate: number } | null = null;
+
+/** O token do aplicativo, guardado por 45 minutos na instância (um bloco de peças não pede 6 tokens). */
 async function token(): Promise<string> {
+  if (!tokenGuardado || Date.now() > tokenGuardado.ate) {
+    const valor = tokenGraph();
+    tokenGuardado = { valor, ate: Date.now() + 45 * 60_000 };
+    valor.catch(() => {
+      tokenGuardado = null;
+    });
+  }
   try {
-    return await tokenGraph();
+    return await tokenGuardado.valor;
   } catch (erro) {
     throw new MalaDiretaError(erro instanceof Error ? erro.message : "Falha ao autenticar no Microsoft Graph.", 502);
   }
@@ -126,6 +137,64 @@ async function subirArquivo(tk: string, driveId: string, paiId: string, nome: st
   }
   if (!final) throw new MalaDiretaError(`O SharePoint não confirmou o envio de ${nome}.`, 502);
   return final;
+}
+
+/* ------------------------------------------------------------------ .docx → PDF */
+
+/** Pasta de trabalho na Força Tarefa: o .docx preenchido fica ali só os segundos da conversão. */
+const PASTA_DE_CONVERSAO = "_ORQUESTRA - conversão de peças (temporário)";
+let pastaDeConversao: { driveId: string; itemId: string } | null = null;
+
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Converte o .docx em PDF pelo próprio Microsoft 365, sem servidor nosso: sobe o arquivo numa pasta de trabalho, pede
+ * a versão em PDF (`/content?format=pdf`, o mesmo motor do Word, com as fontes do Office) e apaga o .docx. Sai PDF
+ * comum, como a macro do Word de hoje (ExportAsFixedFormat sem a opção PDF/A).
+ */
+export async function docxParaPdfPeloSharePoint(docx: Uint8Array): Promise<Uint8Array> {
+  const tk = await token();
+  if (!pastaDeConversao) {
+    const { driveId, itemId } = await pastaRaiz(tk);
+    const pasta = await pastaFilha(tk, driveId, itemId, PASTA_DE_CONVERSAO);
+    pastaDeConversao = { driveId, itemId: pasta.id };
+  }
+  const { driveId, itemId } = pastaDeConversao;
+  let arquivo: ItemGraph;
+  try {
+    arquivo = await subirArquivo(tk, driveId, itemId, `${randomUUID()}.docx`, docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+  } catch (erro) {
+    pastaDeConversao = null; // a pasta pode ter sido apagada: na próxima vez, cria de novo
+    throw erro;
+  }
+  try {
+    let ultimo = "";
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      const resposta = await fetch(`${GRAPH}/drives/${driveId}/items/${arquivo.id}/content?format=pdf`, {
+        headers: { Authorization: `Bearer ${tk}` },
+        redirect: "manual",
+        cache: "no-store",
+        signal: AbortSignal.timeout(40_000),
+      });
+      // O Graph responde 302 para o PDF pronto (URL já autorizada, sem o token).
+      const final = resposta.status === 302 && resposta.headers.get("location") ? await fetch(resposta.headers.get("location")!, { cache: "no-store", signal: AbortSignal.timeout(40_000) }) : resposta;
+      if (final.ok) {
+        const pdf = new Uint8Array(await final.arrayBuffer());
+        if (Buffer.from(pdf.subarray(0, 5)).toString("latin1") === "%PDF-") return pdf;
+        ultimo = "o SharePoint não devolveu um PDF";
+      } else {
+        const json = await final.json().catch(() => null);
+        ultimo = erroDoGraph("converter a peça em PDF", final.status, json).message;
+        if (final.status < 500 && final.status !== 404 && final.status !== 423 && final.status !== 429) break;
+      }
+      await esperar(tentativa * 1500);
+    }
+    throw new MalaDiretaError(ultimo || "O SharePoint não converteu a peça em PDF.", 502);
+  } finally {
+    // O .docx de trabalho sai de vez (não vai para a lixeira do site).
+    const apagado = await graph(tk, "POST", `/drives/${driveId}/items/${arquivo.id}/permanentDelete`).catch(() => null);
+    if (!apagado || apagado.status >= 300) await graph(tk, "DELETE", `/drives/${driveId}/items/${arquivo.id}`).catch(() => null);
+  }
 }
 
 /* ------------------------------------------------------------------ base validada */

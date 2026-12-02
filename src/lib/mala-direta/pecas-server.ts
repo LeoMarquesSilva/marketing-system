@@ -3,49 +3,22 @@ import "server-only";
 import { preencherModelo } from "./docx";
 import { contar, detalheDoLote, lerItensRow, lerLoteRow, paraItem, paraLote, type ItemRow, type LoteRow } from "./lotes-server";
 import { hojeEmBrasilia, mascaraCnj, nomeDaPeca, valoresDoItem, digitosDoCnj } from "./regras";
-import { MalaDiretaError, baixarDoBucket, db, exigirQueTrata, falhou, registrar, subirNoBucket, texto } from "./server";
+import { MalaDiretaError, baixarDoBucket, conversorConfigurado, db, exigirQueTrata, falhou, registrar, subirNoBucket, texto } from "./server";
+import { docxParaPdfPeloSharePoint } from "./sharepoint-server";
 import { LIMITE_ARQUIVO_MB, type Ator, type Contagem, type Item } from "./tipos";
 
 /**
- * As peças da Mala Direta: o modelo .docx preenchido com os dados de cada processo e convertido em PDF/A (o Jus.br só
- * aceita PDF/A na petição principal). A conversão é do Gotenberg (LibreOffice num serviço do Easypanel), porque a
- * Vercel não tem o Word nem o LibreOffice. A tela pede as peças em blocos pequenos, para cada chamada caber no tempo
- * da Vercel e o andamento aparecer na tela.
+ * As peças da Mala Direta: o modelo .docx preenchido com os dados de cada processo e convertido em PDF pelo SharePoint
+ * (Microsoft 365, o mesmo motor do Word), sem servidor de conversão nosso. A tela pede as peças em blocos pequenos,
+ * para cada chamada caber no tempo da Vercel e o andamento aparecer na tela.
  */
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const POR_CHAMADA = 6;
 
-export function conversorConfigurado(): boolean {
-  return Boolean(process.env.CONVERSOR_PDF_URL?.trim());
-}
-
-/** .docx → PDF/A-2b pelo Gotenberg (`/forms/libreoffice/convert`), com usuário e senha quando o serviço pede. */
-export async function docxParaPdfA(docx: Uint8Array): Promise<Uint8Array> {
-  const base = process.env.CONVERSOR_PDF_URL?.trim().replace(/\/+$/, "");
-  if (!base) throw new MalaDiretaError("O conversor de PDF ainda não está ligado (CONVERSOR_PDF_URL). Baixe o .docx para conferir.", 503);
-  const usuario = process.env.CONVERSOR_PDF_USUARIO?.trim();
-  const senha = process.env.CONVERSOR_PDF_SENHA?.trim();
-  const form = new FormData();
-  form.append("files", new Blob([Buffer.from(docx)], { type: DOCX }), "peca.docx");
-  form.append("pdfa", "PDF/A-2b");
-  let resposta: Response;
-  try {
-    resposta = await fetch(`${base}/forms/libreoffice/convert`, {
-      method: "POST",
-      body: form,
-      headers: usuario ? { Authorization: `Basic ${Buffer.from(`${usuario}:${senha ?? ""}`).toString("base64")}` } : undefined,
-      signal: AbortSignal.timeout(50_000),
-      cache: "no-store",
-    });
-  } catch (erro) {
-    throw new MalaDiretaError(`O conversor de PDF não respondeu (${erro instanceof Error ? erro.message : erro}).`, 502);
-  }
-  if (!resposta.ok) {
-    const detalhe = (await resposta.text().catch(() => "")).slice(0, 200);
-    throw new MalaDiretaError(`O conversor de PDF respondeu ${resposta.status}${detalhe ? `: ${detalhe}` : ""}.`, 502);
-  }
-  return new Uint8Array(await resposta.arrayBuffer());
+async function docxParaPdf(docx: Uint8Array): Promise<Uint8Array> {
+  if (!conversorConfigurado()) throw new MalaDiretaError("A conversão em PDF pelo SharePoint não está configurada (MICROSOFT_*). Baixe o .docx para conferir.", 503);
+  return docxParaPdfPeloSharePoint(docx);
 }
 
 const cacheDeModelos = new Map<string, { bytes: Uint8Array; em: number }>();
@@ -110,7 +83,7 @@ export async function gerarPecas(loteId: string, corpo: Record<string, unknown>,
     alvo.map(async (item) => {
       const agora = new Date().toISOString();
       try {
-        const pdf = await docxParaPdfA(await docxDoItem(lote, item, dia));
+        const pdf = await docxParaPdf(await docxDoItem(lote, item, dia));
         if (pdf.byteLength > LIMITE_ARQUIVO_MB * 1024 * 1024) throw new MalaDiretaError(`a peça passou de ${LIMITE_ARQUIVO_MB} MB`, 400);
         const caminho = caminhoDaPeca(loteId, item.id);
         await subirNoBucket(caminho, pdf, "application/pdf");
@@ -152,7 +125,7 @@ export async function pecaDoItem(loteId: string, itemId: string, formato: string
   const dia = lote.dataPeca ?? hojeEmBrasilia();
   const docx = await docxDoItem(row, item, dia);
   if (formato === "docx") return { bytes: docx, tipo: DOCX, nome: nome.replace(/\.pdf$/, ".docx") };
-  return { bytes: await docxParaPdfA(docx), tipo: "application/pdf", nome };
+  return { bytes: await docxParaPdf(docx), tipo: "application/pdf", nome };
 }
 
 /**
@@ -183,7 +156,7 @@ export async function previaDoPedido(corpo: Record<string, unknown>): Promise<Ar
   const docx = await preencherModelo(modelo, valores, dia);
   const nome = nomeDaPeca({ cnj: item.cnj, ci: item.ci });
   if (corpo.formato === "docx") return { bytes: docx, tipo: DOCX, nome: nome.replace(/\.pdf$/, ".docx") };
-  return { bytes: await docxParaPdfA(docx), tipo: "application/pdf", nome };
+  return { bytes: await docxParaPdf(docx), tipo: "application/pdf", nome };
 }
 
 /** Resposta HTTP com o arquivo (inline: o navegador mostra o PDF). */

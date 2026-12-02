@@ -126,7 +126,7 @@ export interface LoteComItens {
   trata: boolean;
   /** Quem pediu a mala direta (responde por qualquer processo durante a conferência). */
   souSolicitante: boolean;
-  /** O conversor de PDF/A está ligado (sem ele, as peças não saem). */
+  /** A conversão em PDF pelo SharePoint está configurada (sem ela, as peças não saem). */
   conversor: boolean;
 }
 

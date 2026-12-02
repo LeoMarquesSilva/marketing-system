@@ -19,6 +19,11 @@ export class MalaDiretaError extends Error {
 
 export const BUCKET = "mala-direta";
 
+/** As peças viram PDF pelo SharePoint (Microsoft Graph do aplicativo): sem as credenciais, só o .docx. */
+export function conversorConfigurado(): boolean {
+  return ["MICROSOFT_TENANT_ID", "MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"].every((k) => Boolean(process.env[k]?.trim()));
+}
+
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 let cliente: SupabaseClient | null = null;

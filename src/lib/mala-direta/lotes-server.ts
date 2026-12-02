@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSioeClient } from "@/lib/sioe-sync-server";
 import { padraoSemAcento } from "@/lib/vistagem/sioe";
 import { chaveDeNome, digitosDoCnj, ehDoResponsavel, mascaraCnj, nomeSeguro, rotaDoSistema } from "./regras";
-import { BUCKET, MalaDiretaError, db, exigirQueTrata, falhou, registrar, texto, urlDeEnvio } from "./server";
+import { BUCKET, MalaDiretaError, conversorConfigurado, db, exigirQueTrata, falhou, registrar, texto, urlDeEnvio } from "./server";
 import {
   LIMITE_ARQUIVO_MB,
   SITUACOES_DO_SIOE,
@@ -224,7 +224,7 @@ export async function detalheDoLote(id: string, ator: Ator): Promise<LoteComIten
     meusResponsaveis: meus,
     trata: ator.trata,
     souSolicitante: row.solicitante_id === ator.userId,
-    conversor: Boolean(process.env.CONVERSOR_PDF_URL?.trim()),
+    conversor: conversorConfigurado(),
   };
 }
 

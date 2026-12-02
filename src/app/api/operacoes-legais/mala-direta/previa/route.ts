@@ -4,7 +4,7 @@ import { exigirAtor, lerJson, respostaDeErro } from "@/lib/mala-direta/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Prévia do pedido: o modelo com os dados de uma pasta do grupo (PDF/A, ou o .docx com formato "docx"). */
+/** Prévia do pedido: o modelo com os dados de uma pasta do grupo (PDF, ou o .docx com formato "docx"). */
 export async function POST(request: Request) {
   try {
     await exigirAtor();
