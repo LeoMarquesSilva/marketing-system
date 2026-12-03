@@ -510,7 +510,8 @@ export function responsavelFicaComOVios(tarefa: string | null | undefined, respo
  * Data que o tipo de tarefa já traz ao ser escolhido. A CIÊNCIA NF vai para o dia útil seguinte ao da vistagem
  * (pedido de 11/11/2026; era o que o jurídico preenchia à mão), como o Inserir E-social. Na Operações Legais, a
  * VERIFICAR RENÚNCIA vai para 2 dias úteis depois (`renunciaComDataFixa`). Os outros tipos começam vazios (null).
- * Recebe o nome como está no VIOS e a área da publicação.
+ * Recebe o nome como está no VIOS e a área da publicação. `hoje` é o dia de trabalho da vistagem: às 18h ou depois, o
+ * dia útil seguinte (`primeiroDiaDaTarefa`, pedido de 03/12/2026). A CIÊNCIA NF vistada às 19h de 02/12 vai para 04/12.
  */
 export function dataPadraoDaTarefa(
   nomeDaTarefa: string | null | undefined,

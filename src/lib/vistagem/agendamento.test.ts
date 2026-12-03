@@ -215,6 +215,17 @@ describe("validarAgendamentos", () => {
       expect(dataPadraoDaTarefa(null, "2026-11-11", ehDiaUtil)).toBeNull();
     });
 
+    it("vistada às 18h ou depois, conta do próximo dia de trabalho (2363545-63: 02/12 às 19h59 → 04/12)", () => {
+      const ehDiaUtil = criarCalendario([]);
+      const doDia = (hoje: string, hora: number) => dataPadraoDaTarefa("CIÊNCIA NF", primeiroDiaDaTarefa(hoje, hora, ehDiaUtil), ehDiaUtil);
+      expect(doDia("2026-12-02", 17)).toBe("2026-12-03");
+      expect(doDia("2026-12-02", 19)).toBe("2026-12-04");
+      // sexta à noite: o dia de trabalho é segunda, e a CIÊNCIA NF vai para terça
+      expect(doDia("2026-12-04", 18)).toBe("2026-12-08");
+      // a VERIFICAR RENÚNCIA (2 dias úteis) também
+      expect(dataPadraoDaTarefa("VERIFICAR RENÚNCIA", primeiroDiaDaTarefa("2026-12-02", 19, ehDiaUtil), ehDiaUtil, "Operações Legais")).toBe("2026-12-07");
+    });
+
     it("reconhece o tipo pelo nome do VIOS, sem acento e sem diferença de caixa", () => {
       expect(observacaoObrigatoria("CIÊNCIA NF")).toBe(true);
       expect(observacaoObrigatoria(" ciencia nf ")).toBe(true);

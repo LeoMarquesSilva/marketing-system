@@ -907,10 +907,11 @@ export async function validarTarefasDaPublicacao(
   });
   if (!validacao.ok) throw new VistagemError(validacao.erros.join(" "));
   // Operações Legais: a VERIFICAR RENÚNCIA vai sempre para 2 dias úteis depois do dia em que vistou, mesmo que a tela
-  // tenha sido aberta noutro dia (pedido de 18/11/2026).
+  // tenha sido aberta noutro dia (pedido de 18/11/2026). Às 18h ou depois, o dia da vistagem é o próximo dia de trabalho
+  // (`primeiroDia`), como na CIÊNCIA NF (03/12/2026).
   const itensVistados = validacao.itens.map((item) =>
     renunciaComDataFixa(item.tarefa, areaDaPasta)
-      ? { ...item, data: dataPadraoDaTarefa(item.tarefa, hoje, criarCalendario(feriados), areaDaPasta) ?? item.data }
+      ? { ...item, data: dataPadraoDaTarefa(item.tarefa, primeiroDia, criarCalendario(feriados), areaDaPasta) ?? item.data }
       : item
   );
   // Trabalhista: classificação eSocial (só na publicação, não vai para o VIOS) e, se pedir, a tarefa Inserir E-social.

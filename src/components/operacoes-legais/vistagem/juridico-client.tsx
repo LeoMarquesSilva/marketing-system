@@ -1353,11 +1353,16 @@ export function EditorVistagem({
     };
   }
 
-  /** Data que o tipo já traz (CIÊNCIA NF: dia útil seguinte), pelo nome como está no VIOS. */
+  /**
+   * Data que o tipo já traz (CIÊNCIA NF: dia útil seguinte), pelo nome como está no VIOS. Conta a partir do dia de
+   * trabalho: às 18h ou depois é o dia útil seguinte (`primeiroDia`), então a CIÊNCIA NF vistada à noite vai para o
+   * outro dia útil (pedido de 03/12/2026: 2363545-63, vistada às 19h59 de 02/12, ficou para 03/12 e a Conferência
+   * passou à mão para 04/12, como em 79 das 116 vistadas depois das 18h desde 13/11).
+   */
   function dataPadrao(etiqueta: Etiqueta, tarefa: string): string | null {
     if (!detalhe || !tarefa || etiqueta === "PRAZO") return null;
     const opcao = detalhe.catalogo?.tarefas[etiqueta].find((item) => item.nome === tarefa);
-    return dataPadraoDaTarefa(opcao ? opcao.nomeVios ?? opcao.nome : tarefa, detalhe.hoje, ehDiaUtil, areaDaPublicacao);
+    return dataPadraoDaTarefa(opcao ? opcao.nomeVios ?? opcao.nome : tarefa, primeiroDia || detalhe.hoje, ehDiaUtil, areaDaPublicacao);
   }
 
   /** Operações Legais: a VERIFICAR RENÚNCIA tem a data fixa, 2 dias úteis depois de hoje; null nas outras tarefas. */
