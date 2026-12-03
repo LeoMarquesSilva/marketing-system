@@ -181,7 +181,8 @@ describe("lugares da festa", () => {
 
   it("separa equipe, consultores, clientes e família dos sócios (inclusive quem entra pelo grupo de um cliente)", () => {
     expect(headcountCategoryOf("colaborador", "Cadastro do escritório · Trabalhista")).toBe("equipe");
-    expect(headcountCategoryOf("colaborador", "Consultoria Estratégica (consultor, sem ficha no RH)")).toBe("consultores");
+    expect(headcountCategoryOf("colaborador", "Consultoria Estratégica (consultor, sem ficha no RH)")).toBe("consultores_internos");
+    expect(headcountCategoryOf("colaborador", "Consultor do Financeiro (sem ficha no RH).")).toBe("consultores_internos");
     expect(headcountCategoryOf("parceiro", null)).toBe("consultores");
     expect(headcountCategoryOf("cliente", "Grupo Olivetto, família do Ricardo")).toBe("familia");
     expect(headcountCategoryOf("convidado_externo", "Familiar de sócio · Família do Gustavo (mãe)")).toBe("familia");

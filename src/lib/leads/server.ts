@@ -1,7 +1,7 @@
 import "server-only";
 
 /**
- * Leads dos materiais de produto (server-only).
+ * Leads dos materiais de produto (server-only), para todos os materiais do catálogo (src/lib/leads/produtos.ts).
  * - Pelo e-mail da campanha (?r=<destinatário>) a pessoa já vem identificada e responde as 5 perguntas.
  * - Pelos outros canais (Linktree/Instagram, WhatsApp, direto) preenche nome, WhatsApp, e-mail e "Você é:",
  *   baixa na hora e pode responder as 5 perguntas depois (opcional).
@@ -10,36 +10,49 @@ import "server-only";
 
 import { getAdminClient } from "@/lib/email-marketing-server";
 import {
-  classificarLead,
-  PRODUTO_6X1,
-  validarRespostas,
+  classificarCom,
+  pediuContato,
+  validarRespostasDe,
   type RespostasQualificacao,
   type Temperatura,
-} from "@/lib/leads/qualificacao-6x1";
+} from "@/lib/leads/qualificacao";
+import { MATERIAIS, type MaterialProduto } from "@/lib/leads/produtos";
 import { ehPerfil, normalizarTelefone, type EventoMaterial, type Origem, type Perfil } from "@/lib/leads/materiais";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Materiais que aceitam eventos da página pública. */
-export const PRODUTOS_COM_EVENTOS = new Set([PRODUTO_6X1]);
+export const PRODUTOS_COM_EVENTOS = new Set(MATERIAIS.map((m) => m.id));
 
 const uuidOuNulo = (valor: string | null | undefined) => (valor && UUID_RE.test(valor) ? valor : null);
 const corta = (valor: string | null | undefined, max: number) => valor?.trim().slice(0, max) || null;
 
+/** Cookie de sessão do Supabase (sb-<projeto>-auth-token, às vezes em pedaços .0, .1…). */
+const SESSAO_RE = /(?:^|;\s*)sb-[a-z0-9]+-auth-token(?:\.\d+)?=/i;
+
+/**
+ * O pedido vem de alguém logado no ORQESTRAI (a página do material está no mesmo domínio)? Então é teste
+ * da equipe e fica fora da conta. Só olha o cookie, sem consultar o Supabase: quem forjar o cookie só
+ * tira a si mesmo da conta.
+ */
+export function acessoDaEquipe(request: Request): boolean {
+  return SESSAO_RE.test(request.headers.get("cookie") ?? "");
+}
+
 /** Link do PDF do e-book (bucket público dos e-mails). */
-export function ebook6x1Url(): string {
+export function ebookUrl(material: MaterialProduto): string {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") ?? "";
-  return `${base}/storage/v1/object/public/MARKETING-SYSTEM-EMAILS/produtos/ebook-fim-da-escala-6x1-bismarchi-pires.pdf`;
+  return `${base}/storage/v1/object/public/MARKETING-SYSTEM-EMAILS/produtos/${material.pdf}`;
 }
 
 /** Link do botão de download: passa pelo ORQESTRAI, que conta e abre o PDF. */
-export function downloadLink6x1(leadId: string | null, visitorId?: string | null): string {
+export function downloadLink(material: MaterialProduto, leadId: string | null, visitorId?: string | null): string {
   const params = new URLSearchParams();
   if (leadId) params.set("l", leadId);
   if (visitorId) params.set("v", visitorId);
   const query = params.toString();
-  return `/api/materiais/fim-da-escala-6x1/baixar${query ? `?${query}` : ""}`;
+  return `/api/materiais/${material.slug}/baixar${query ? `?${query}` : ""}`;
 }
 
 export interface MaterialEventInput {
@@ -51,6 +64,8 @@ export interface MaterialEventInput {
   utmSource?: string | null;
   referrer?: string | null;
   userAgent?: string | null;
+  /** Alguém logado no ORQESTRAI (teste da equipe). */
+  internal?: boolean;
 }
 
 /** Registra um passo do funil; falha em silêncio (contar não pode atrapalhar quem baixa). */
@@ -66,6 +81,7 @@ export async function recordMaterialEvent(input: MaterialEventInput): Promise<vo
       utm_source: corta(input.utmSource, 80),
       referrer: corta(input.referrer, 300),
       user_agent: corta(input.userAgent, 300),
+      internal: Boolean(input.internal),
     })
     .then(
       () => undefined,
@@ -111,12 +127,16 @@ export interface LeadInput {
   visitorId?: string | null;
   utmSource?: string | null;
   userAgent?: string | null;
+  internal?: boolean;
 }
 
 /** Fluxo do e-mail (e quem prefere responder tudo de uma vez): 5 perguntas + dados, já qualificado. */
-export async function saveLead6x1(input: LeadInput): Promise<{ id: string; temperature: Temperatura; wantsContact: boolean }> {
+export async function saveLead(
+  material: MaterialProduto,
+  input: LeadInput
+): Promise<{ id: string; temperature: Temperatura; wantsContact: boolean }> {
   const answers = limparRespostas(input.answers);
-  const invalid = validarRespostas(answers);
+  const invalid = validarRespostasDe(material.perguntas, answers);
   if (invalid) throw new Error(invalid);
 
   const admin = getAdminClient();
@@ -149,12 +169,12 @@ export async function saveLead6x1(input: LeadInput): Promise<{ id: string; tempe
   if (!EMAIL_RE.test(email)) throw new Error("Informe um e-mail válido.");
   if (!recipientId && !name) throw new Error("Informe seu nome.");
 
-  const result = classificarLead(answers);
+  const result = classificarCom(material.perguntas, material.regra, answers);
   const source: Origem = recipientId ? "email" : input.source ?? "direto";
   const { data: row, error } = await admin
     .from("product_lead_responses")
     .insert({
-      product: PRODUTO_6X1,
+      product: material.id,
       campaign_id: campaignId,
       recipient_id: recipientId,
       contact_id: contactId,
@@ -171,16 +191,25 @@ export async function saveLead6x1(input: LeadInput): Promise<{ id: string; tempe
       utm_source: corta(input.utmSource, 80),
       qualified_at: new Date().toISOString(),
       user_agent: input.userAgent?.slice(0, 300) ?? null,
+      internal: Boolean(input.internal),
     })
     .select("id")
     .single();
   if (error || !row) throw new Error("Não foi possível registrar suas respostas. Tente de novo.");
 
   const id = row.id as string;
-  const base = { product: PRODUTO_6X1, source, visitorId: input.visitorId, leadId: id, utmSource: input.utmSource, userAgent: input.userAgent };
+  const base = {
+    product: material.id,
+    source,
+    visitorId: input.visitorId,
+    leadId: id,
+    utmSource: input.utmSource,
+    userAgent: input.userAgent,
+    internal: input.internal,
+  };
   await recordMaterialEvent({ ...base, event: "lead" });
   await recordMaterialEvent({ ...base, event: "qualificacao" });
-  return { id, temperature: result.temperatura, wantsContact: answers.contato === "sim" };
+  return { id, temperature: result.temperatura, wantsContact: pediuContato(material.regra, answers) };
 }
 
 export interface QuickLeadInput {
@@ -192,10 +221,11 @@ export interface QuickLeadInput {
   visitorId?: string | null;
   utmSource?: string | null;
   userAgent?: string | null;
+  internal?: boolean;
 }
 
 /** Fluxo curto (Linktree/Instagram e outros canais): nome, WhatsApp, e-mail e "Você é:" liberam o PDF. */
-export async function saveQuickLead6x1(input: QuickLeadInput): Promise<{ id: string; profile: Perfil }> {
+export async function saveQuickLead(material: MaterialProduto, input: QuickLeadInput): Promise<{ id: string; profile: Perfil }> {
   const name = input.name?.trim() ?? "";
   const email = input.email?.trim().toLowerCase() ?? "";
   const phone = normalizarTelefone(input.phone);
@@ -208,7 +238,7 @@ export async function saveQuickLead6x1(input: QuickLeadInput): Promise<{ id: str
   const { data: row, error } = await getAdminClient()
     .from("product_lead_responses")
     .insert({
-      product: PRODUTO_6X1,
+      product: material.id,
       name: name.slice(0, 160),
       email: email.slice(0, 200),
       phone,
@@ -218,6 +248,7 @@ export async function saveQuickLead6x1(input: QuickLeadInput): Promise<{ id: str
       visitor_id: uuidOuNulo(input.visitorId),
       utm_source: corta(input.utmSource, 80),
       user_agent: input.userAgent?.slice(0, 300) ?? null,
+      internal: Boolean(input.internal),
     })
     .select("id")
     .single();
@@ -225,37 +256,46 @@ export async function saveQuickLead6x1(input: QuickLeadInput): Promise<{ id: str
 
   const id = row.id as string;
   await recordMaterialEvent({
-    product: PRODUTO_6X1,
+    product: material.id,
     event: "lead",
     source,
     visitorId: input.visitorId,
     leadId: id,
     utmSource: input.utmSource,
     userAgent: input.userAgent,
+    internal: input.internal,
   });
   return { id, profile: input.profile };
 }
 
 /** As 5 perguntas respondidas depois do download (opcional): classifica o lead que já existe. */
-export async function qualifyLead6x1(input: {
-  leadId?: string | null;
-  visitorId?: string | null;
-  answers: RespostasQualificacao;
-}): Promise<{ temperature: Temperatura; wantsContact: boolean }> {
+export async function qualifyLead(
+  material: MaterialProduto,
+  input: {
+    leadId?: string | null;
+    visitorId?: string | null;
+    answers: RespostasQualificacao;
+    internal?: boolean;
+  }
+): Promise<{ temperature: Temperatura; wantsContact: boolean }> {
   const leadId = uuidOuNulo(input.leadId);
   if (!leadId) throw new Error("Não encontramos seu cadastro. Recarregue a página e tente de novo.");
   const answers = limparRespostas(input.answers);
-  const invalid = validarRespostas(answers);
+  const invalid = validarRespostasDe(material.perguntas, answers);
   if (invalid) throw new Error(invalid);
 
   const admin = getAdminClient();
-  const { data: lead } = await admin.from("product_lead_responses").select("id, source, visitor_id, utm_source").eq("id", leadId).maybeSingle();
+  const { data: lead } = await admin
+    .from("product_lead_responses")
+    .select("id, product, source, visitor_id, utm_source, internal")
+    .eq("id", leadId)
+    .maybeSingle();
   // Só quem criou o cadastro (mesmo navegador) pode completar as respostas.
-  if (!lead || (lead.visitor_id && lead.visitor_id !== uuidOuNulo(input.visitorId))) {
+  if (!lead || lead.product !== material.id || (lead.visitor_id && lead.visitor_id !== uuidOuNulo(input.visitorId))) {
     throw new Error("Não encontramos seu cadastro. Recarregue a página e tente de novo.");
   }
 
-  const result = classificarLead(answers);
+  const result = classificarCom(material.perguntas, material.regra, answers);
   const { error } = await admin
     .from("product_lead_responses")
     .update({
@@ -269,31 +309,43 @@ export async function qualifyLead6x1(input: {
   if (error) throw new Error("Não foi possível registrar suas respostas. Tente de novo.");
 
   await recordMaterialEvent({
-    product: PRODUTO_6X1,
+    product: material.id,
     event: "qualificacao",
     source: lead.source as Origem,
     visitorId: input.visitorId,
     leadId,
     utmSource: lead.utm_source as string | null,
+    internal: Boolean(input.internal || lead.internal),
   });
-  return { temperature: result.temperatura, wantsContact: answers.contato === "sim" };
+  return { temperature: result.temperatura, wantsContact: pediuContato(material.regra, answers) };
 }
 
 /** Conta o download (no lead e no funil) antes de abrir o PDF. */
-export async function registerDownload6x1(input: { leadId?: string | null; visitorId?: string | null; userAgent?: string | null }) {
+export async function registerDownload(
+  material: MaterialProduto,
+  input: {
+    leadId?: string | null;
+    visitorId?: string | null;
+    userAgent?: string | null;
+    internal?: boolean;
+  }
+) {
   const admin = getAdminClient();
   const leadId = uuidOuNulo(input.leadId);
   let source: Origem = "direto";
   let utmSource: string | null = null;
+  let internal = Boolean(input.internal);
   if (leadId) {
     const { data: lead } = await admin
       .from("product_lead_responses")
-      .select("source, utm_source, download_count, first_download_at")
+      .select("source, utm_source, download_count, first_download_at, internal")
       .eq("id", leadId)
+      .eq("product", material.id)
       .maybeSingle();
     if (lead) {
       source = lead.source as Origem;
       utmSource = (lead.utm_source as string | null) ?? null;
+      internal = internal || Boolean(lead.internal);
       const now = new Date().toISOString();
       await admin
         .from("product_lead_responses")
@@ -306,12 +358,13 @@ export async function registerDownload6x1(input: { leadId?: string | null; visit
     }
   }
   await recordMaterialEvent({
-    product: PRODUTO_6X1,
+    product: material.id,
     event: "download",
     source,
     visitorId: input.visitorId,
     leadId,
     utmSource,
     userAgent: input.userAgent,
+    internal,
   });
 }

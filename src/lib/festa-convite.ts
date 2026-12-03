@@ -9,8 +9,7 @@ import { DIETARY_NEEDS_DETAIL, DIETARY_NONE, hasDietaryRestriction } from "@/lib
 export const CONVITE_PATH_PREFIX = "/convite";
 /** Página de demonstração: mostra o convite sem cliente e sem gravar nada. */
 export const CONVITE_SAMPLE_TOKEN = "exemplo";
-/** Tela de envio dos remetentes (com login). */
-export const CONVITES_FESTA_PATH = "/convites-festa";
+export { CONVITES_FESTA_PATH } from "@/lib/festa-convite-menu";
 /** Os links enviados aos clientes apontam sempre para o site publicado. */
 export const CONVITE_PUBLIC_ORIGIN = "https://www.orqestrai.com.br";
 
@@ -234,7 +233,7 @@ export interface BoardInvite {
 }
 
 /** Categorias do quadro de lugares. Cada pessoa ocupa um lugar; o acompanhante é uma pessoa à parte. */
-export type HeadcountCategory = "equipe" | "consultores" | "clientes" | "familia" | "convidados" | "acompanhantes";
+export type HeadcountCategory = "equipe" | "consultores_internos" | "consultores" | "clientes" | "familia" | "convidados" | "acompanhantes";
 
 export interface HeadcountGroup {
   key: HeadcountCategory;
@@ -291,14 +290,15 @@ export interface Headcount {
 
 export const HEADCOUNT_LABEL: Record<HeadcountCategory, string> = {
   equipe: "Equipe",
-  consultores: "Consultores",
+  consultores_internos: "Consultores internos",
+  consultores: "Consultores parceiros",
   clientes: "Clientes",
   familia: "Família dos sócios",
   convidados: "Outros convidados",
   acompanhantes: "Acompanhantes",
 };
 
-const HEADCOUNT_ORDER: HeadcountCategory[] = ["equipe", "consultores", "clientes", "familia", "convidados", "acompanhantes"];
+export const HEADCOUNT_ORDER: HeadcountCategory[] = ["equipe", "consultores_internos", "consultores", "clientes", "familia", "convidados", "acompanhantes"];
 
 const FAMILY_NOTE = /fam[ií]lia d[oa] |familiar de s[óo]cio|noiva do /i;
 
@@ -307,7 +307,8 @@ const FAMILY_NOTE = /fam[ií]lia d[oa] |familiar de s[óo]cio|noiva do /i;
  * "Consultores"; família dos sócios vale também para quem entra pelo grupo de um cliente (os Serafim).
  */
 export function headcountCategoryOf(guestType: string, notes: string | null): Exclude<HeadcountCategory, "acompanhantes"> {
-  if (guestType === "colaborador") return /consultor/i.test(notes ?? "") ? "consultores" : "equipe";
+  // Consultor do escritório (Camila, Zamboni, Marcos do Financeiro): entra como colaborador, sem ficha no RH.
+  if (guestType === "colaborador") return /consultor/i.test(notes ?? "") ? "consultores_internos" : "equipe";
   if (guestType === "parceiro") return "consultores";
   if (FAMILY_NOTE.test(notes ?? "")) return "familia";
   if (guestType === "cliente") return "clientes";
@@ -320,8 +321,8 @@ export function headcountStatusOf(status: string): HeadcountStatus {
 
 /**
  * Pessoas da festa: cada convidado e, logo depois, o acompanhante dele quando existe. Quem confirmou leva o
- * acompanhante que informou; quem ainda não respondeu e pode levar alguém (cliente, consultor parceiro ou convite
- * que libera) já tem o lugar do acompanhante reservado. Quem não vai não leva ninguém.
+ * acompanhante que informou; quem ainda não respondeu e pode levar alguém (cliente ou convite que libera; consultor
+ * parceiro não leva) já tem o lugar do acompanhante reservado. Quem não vai não leva ninguém.
  */
 export function buildHeadcountPeople(invites: HeadcountInvite[]): HeadcountPerson[] {
   const people: HeadcountPerson[] = [];

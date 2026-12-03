@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { PRODUTOS_COM_EVENTOS, recordMaterialEvent } from "@/lib/leads/server";
+import { acessoDaEquipe, PRODUTOS_COM_EVENTOS, recordMaterialEvent } from "@/lib/leads/server";
 import { EVENTOS_DA_PAGINA, normalizarOrigem, type EventoMaterial } from "@/lib/leads/materiais";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +34,7 @@ export async function POST(request: Request) {
     utmSource: body.utm,
     referrer: body.ref,
     userAgent: request.headers.get("user-agent"),
+    internal: acessoDaEquipe(request),
   });
   return new NextResponse(null, { status: 204 });
 }

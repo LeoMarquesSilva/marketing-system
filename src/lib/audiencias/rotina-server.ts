@@ -4,6 +4,7 @@ import { avisarAlertasGraves, avisarPautaDoDia, horaDeBrasilia } from "./avisos-
 import { conferirComVios, conferirComViosSeDevido, conferirNoDjen, ORIGEM_AUTOMATICA } from "./conferencia-server";
 import { lerRespostas, lerRespostasSeDevido, sincronizarConvites, sincronizarConvitesDe } from "./convites-server";
 import { acertarPartesContrarias } from "./partes-server";
+import { acertarTiposDePericia } from "./pericias-server";
 import { lerPreviasDoOutlook } from "./previas-server";
 
 /**
@@ -27,6 +28,7 @@ export async function rodarRotina(agora = new Date(), opcoes: { forcarVios?: boo
   // Prévias que o cliente (ou a equipe) marcou nas agendas do Outlook entram antes dos convites e dos avisos.
   await passo("previas", () => lerPreviasDoOutlook(agora));
   await passo("partes", () => acertarPartesContrarias(agora, { todas: true }));
+  await passo("pericias", () => acertarTiposDePericia(agora));
   await passo("convites", () => sincronizarConvites());
   await passo("respostas", () => lerRespostas());
   const hora = horaDeBrasilia(agora);

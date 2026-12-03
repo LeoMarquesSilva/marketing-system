@@ -32,7 +32,7 @@
     },
     {
       "path": "/api/cron/email-campaigns",
-      "schedule": "0 8 * * *"
+      "schedule": "*/5 8-23 * * *"
     },
     {
       "path": "/api/cron/sioe-sync-responsibles",

@@ -57,12 +57,12 @@ describe("mesclarComVios", () => {
 
 describe("recorte da carga", () => {
   it("o padrão é a Recuperação de Crédito, todos os grupos", () => {
-    expect(lerRecorte({})).toEqual({ areas: ["Recuperação de Crédito"], grupos: null });
-    expect(lerRecorte({ PROCESSOS_GRUPOS: "Grupo PST" })).toEqual({ areas: ["Recuperação de Crédito"], grupos: ["Grupo PST"] });
+    expect(lerRecorte({})).toEqual({ areas: ["Recuperação de Crédito"], grupos: null, gruposTodasAreas: [] });
+    expect(lerRecorte({ PROCESSOS_GRUPOS: "Grupo PST" })).toEqual({ areas: ["Recuperação de Crédito"], grupos: ["Grupo PST"], gruposTodasAreas: [] });
   });
 
   it("aceita lista e asterisco", () => {
-    expect(lerRecorte({ PROCESSOS_AREAS: "Cível, Trabalhista", PROCESSOS_GRUPOS: "*" })).toEqual({ areas: ["Cível", "Trabalhista"], grupos: null });
+    expect(lerRecorte({ PROCESSOS_AREAS: "Cível, Trabalhista", PROCESSOS_GRUPOS: "*" })).toEqual({ areas: ["Cível", "Trabalhista"], grupos: null, gruposTodasAreas: [] });
   });
 
   it("compara sem acento nem caixa", () => {

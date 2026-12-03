@@ -8,6 +8,7 @@ import { resolveRsvpViewer, rsvpAdminClient, type RsvpViewer } from "@/lib/event
 import { loadPeopleDirectory } from "@/lib/rh/people-directory";
 import { RhHttpError } from "@/lib/rh/qualifications/server";
 import { openLinkOrigin } from "@/lib/festa-convite-links-server";
+import { awaitingSend, type ConvitesResumo } from "@/lib/festa-convite-menu";
 import {
   CONVITE_SAMPLE_TOKEN,
   classifyPhone,
@@ -294,7 +295,10 @@ function headcountDetail(row: { guest_type: string; company: string | null; note
     if (department) return department;
     const area = notes.match(/Cadastro do escritório · ([^\n]+)/)?.[1];
     if (area) return area.trim();
-    return /consultor/i.test(notes) ? "Consultor" : null;
+    // Consultor interno: a frente da 1ª linha das notas ("Consultoria Estratégica", "Consultor do Financeiro").
+    if (!/consultor/i.test(notes)) return null;
+    const front = notes.split("\n")[0].split(" (")[0].trim();
+    return front && front.length <= 40 ? front : "Consultor interno";
   }
   if (row.guest_type === "parceiro") return "Consultor parceiro";
   const origin = openLinkOrigin(notes);
@@ -418,6 +422,35 @@ async function buildBoard(db: SupabaseClient, viewer: RsvpViewer, asUserId: stri
     preview: previewPerson ? { userId: viewerId, name: previewPerson.short_name } : null,
     senders,
   };
+}
+
+/** Resumo para o menu e a tela inicial: se a pessoa é responsável por algum convite e quantos faltam enviar. */
+export async function convitesResumoDe(db: SupabaseClient, userId: string): Promise<ConvitesResumo> {
+  const { data, error } = await db
+    .from("event_invites")
+    .select("phone, sent_at, responded_at, confirmation_status")
+    .eq("event_id", EVENT_ID)
+    .in("guest_type", INVITE_GUEST_TYPES)
+    .eq("sender_user_id", userId);
+  if (error) {
+    console.error(`[${LOG}] resumo:`, error);
+    fail("Não foi possível carregar os convites.", 500, "QUERY_FAILED");
+  }
+  const rows = data ?? [];
+  const ready = rows.filter((row) =>
+    awaitingSend({
+      phoneKind: classifyPhone(row.phone as string | null).kind,
+      sentAt: row.sent_at as string | null,
+      attending: row.responded_at ? attendingOf(row.confirmation_status as string) : null,
+    })
+  ).length;
+  return { sender: rows.length > 0, ready };
+}
+
+export async function getConvitesResumo(): Promise<ConvitesResumo> {
+  const db = rsvpAdminClient();
+  const viewer = await resolveRsvpViewer(db);
+  return convitesResumoDe(db, viewer.profileId);
 }
 
 export async function getConvitesBoard(asUserId: string | null = null): Promise<ConvitesBoard> {

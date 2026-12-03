@@ -8,6 +8,7 @@ import { COLUNAS_PROCESSO, type ValorCampo, type Valores } from "./campos";
 import { ProcessosError } from "./errors";
 import { catalogoDeEtiquetas, juntarFontes, lerCsvProcessos, lerEtiquetasSioe, registroDoSioe } from "./import-vios";
 import { opcoesDaLista } from "./opcoes-server";
+import { configuracaoDoSaneamento } from "./saneamento-config-server";
 import { chaveNome } from "./pessoas";
 import { listarEnvios } from "./processos-server";
 import { db, emLotes, falhou, gravacaoSimulada, type Ator } from "./server";
@@ -42,14 +43,26 @@ export function decodificarCsv(bytes: Uint8Array): string {
 async function carregarDoSioe(recorte: Recorte): Promise<Record<string, unknown>[]> {
   const sioe = getSioeClient();
   const linhas: Record<string, unknown>[] = [];
-  for (let inicio = 0; ; inicio += 1000) {
-    let consulta = sioe.from("processos_completo").select("*").order("ci").range(inicio, inicio + 999);
-    if (recorte.areas) consulta = consulta.in("area", recorte.areas);
-    if (recorte.grupos) consulta = consulta.in("grupo_cliente", recorte.grupos);
-    const { data, error } = await consulta;
-    if (error) throw new Error(error.message);
-    linhas.push(...((data ?? []) as Record<string, unknown>[]));
-    if (!data || data.length < 1000) break;
+  const vistos = new Set<unknown>();
+  // O recorte de área e grupo e, à parte, os grupos que entram com todas as áreas.
+  const consultas = [
+    { areas: recorte.areas, grupos: recorte.grupos },
+    ...(recorte.gruposTodasAreas.length ? [{ areas: null, grupos: recorte.gruposTodasAreas }] : []),
+  ];
+  for (const filtro of consultas) {
+    for (let inicio = 0; ; inicio += 1000) {
+      let consulta = sioe.from("processos_completo").select("*").order("ci").range(inicio, inicio + 999);
+      if (filtro.areas) consulta = consulta.in("area", filtro.areas);
+      if (filtro.grupos) consulta = consulta.in("grupo_cliente", filtro.grupos);
+      const { data, error } = await consulta;
+      if (error) throw new Error(error.message);
+      for (const linha of (data ?? []) as Record<string, unknown>[]) {
+        if (vistos.has(linha.ci)) continue;
+        vistos.add(linha.ci);
+        linhas.push(linha);
+      }
+      if (!data || data.length < 1000) break;
+    }
   }
   return linhas;
 }
@@ -229,6 +242,8 @@ export async function sincronizarProcessos(opcoes: {
   soVazios?: boolean;
 }): Promise<ResultadoSync> {
   const recorte = lerRecorte();
+  // Grupos em saneamento da carteira inteira (configuração do banco), além dos da variável de ambiente.
+  recorte.gruposTodasAreas = (await configuracaoDoSaneamento()).gruposTodasAreas;
   const avisos: string[] = [];
   const iniciadoEm = new Date().toISOString();
   const base = {
@@ -345,7 +360,7 @@ export async function situacaoDaImportacao(): Promise<SituacaoImportacao> {
     ),
     envios,
     gravacaoSimulada: gravacaoSimulada(),
-    recorte: lerRecorte(),
+    recorte: { ...lerRecorte(), gruposTodasAreas: (await configuracaoDoSaneamento()).gruposTodasAreas },
     totalProcessos: total.count ?? 0,
   };
 }

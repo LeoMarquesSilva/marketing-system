@@ -313,7 +313,10 @@ export function opcoesDeTroca(aud: Audiencia, papel: "titular" | "backup", ctx: 
       continue;
     }
     const conflito = conflitoDaPessoa(pessoa.id, aud, ctx.todas, ctx.duracoes);
-    if (conflito?.tipo === "choque") opcoes.push({ pessoa, estado: "choque", texto: `Conflito de horário · ${rotulo(conflito.com)}` });
+    // A backup não precisa estar livre (pedido da equipe, 01/12/2026): o conflito só avisa. Ex.: a dona do processo não
+    // pode ir porque tem outra audiência no horário, outra pessoa vai e ela fica de backup.
+    if (conflito?.tipo === "choque" && papel === "backup") opcoes.push({ pessoa, estado: "atencao", texto: `Em outra audiência no horário · ${rotulo(conflito.com)}` });
+    else if (conflito?.tipo === "choque") opcoes.push({ pessoa, estado: "choque", texto: `Conflito de horário · ${rotulo(conflito.com)}` });
     else if (conflito) opcoes.push({ pessoa, estado: "atencao", texto: `Deslocamento · ${rotulo(conflito.com)}` });
     else {
       const dia = compromissosDoDia(pessoa.id, local(aud.inicio).dia, ctx.todas, aud.id);

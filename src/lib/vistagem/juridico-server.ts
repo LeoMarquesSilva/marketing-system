@@ -40,7 +40,7 @@ import {
 } from "./ciencia-agendamentos";
 import { alteracaoDaVistagem, inicioDaConferenciaSegura, reabertaParaAlterar } from "./alterar-vistagem";
 import { criarCalendario, criarCalendarioDePrazo, type ContagemPrazo } from "./dias-uteis";
-import { RESPONSAVEL_ESOCIAL, pedeEsocial, tarefaEsocialDaLista, validarEsocial } from "./esocial";
+import { RESPONSAVEL_ESOCIAL, pedeEsocial, tarefaEsocialDaLista, validarEsocial, type ClassificacaoEsocial } from "./esocial";
 import { registrarDecisaoDaIa } from "./ia-registro-server";
 import {
   areaComSugestaoIa,
@@ -74,6 +74,7 @@ import { validarInconsistencia, type InconsistenciaEntrada } from "./inconsisten
 import { ehCienciaNf, linhasParaFila, modoDaPublicacao, podeTerGravadoNoVios, responsavelQueOViosPos, type TarefaNoVios } from "./fila-vios";
 import { avisarErrosDoRobo } from "./aviso-erro-robo-server";
 import { LIMITE_TRECHO_SINTESE, materiasDaLista, precisaDeMateria, precisaDeSistema, sistemaDaLista } from "./dados-processo";
+import { mascararCnj } from "./processo";
 import { cadastroDaPasta, semMateria, semSistema, sinteseECadastroDaPasta, type CadastroDaPasta } from "./sioe";
 import { ESCRITORIOS, ehPastaDeAtendimento, tipoDaPastaDaPublicacao, type PastaSioe, type Pendencia } from "./triagem";
 import { montarHistorico, type HistoricoPublicacao } from "./historico";
@@ -748,56 +749,7 @@ export async function salvarVistagem(
     garantirArea(publicacao, areas, veRisco);
     if (publicacao.status !== "juridico_vistar") throw new VistagemError("Esta publicação não está aguardando vistagem.", 409);
   }
-  const catalogos = await catalogosDaPasta(publicacao);
-  const catalogo = catalogoParaPublicacao(catalogos, publicacao);
-  if (!catalogo) throw new VistagemError("Não há lista de tarefas do VIOS para a área desta pasta. Avise a controladoria.", 422);
-
-  // A data do Prazo depende do fluxo do VIOS (dias do 3. PROTOCOLAR): sem ele, não grava.
-  const [feriados, arvoreInteira, diasVios] = await Promise.all([carregarFeriados(), carregarArvoreVios(), diasSemTarefaDaPublicacao(publicacao)]);
-  const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
-  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados);
-  // Depois das 18h nada fica para hoje: as datas vão a partir do dia útil seguinte (pedido de 13/11/2026).
-  const hoje = hojeEmSaoPaulo();
-  const primeiroDia = primeiroDiaDaTarefa(hoje, horaEmSaoPaulo(), criarCalendario(feriados));
-  // Operações Legais: a VERIFICAR RENÚNCIA vai sem responsável (o VIOS divide entre as estagiárias).
-  const areaDaPasta = publicacao.escritorio_responsavel ?? catalogo.area;
-  const validacao = validarAgendamentos(entrada.agendamentos, {
-    area: areaDaPasta,
-    tarefas: catalogo.tarefas,
-    usuarios: catalogo.usuarios,
-    ehDiaUtil: criarCalendario(feriados),
-    ehDiaDoVios: criarCalendario([...feriados, ...diasVios]),
-    problemaDaFatal: problemaDaFatalNoTribunal(publicacao, feriados),
-    cadeiaDaTarefa: (tarefaId, prazo) => cadeiaDoFluxo(fluxoDoPrazo(montarFluxo(tarefaId, arvore), prazo, daPublicacao)),
-    caminhosDaTarefa: (tarefaId) => caminhosDoFluxo(montarFluxo(tarefaId, arvore)),
-    semPrazoProprio: (tarefaId) => semPrazoProprio(montarFluxo(tarefaId, arvore)),
-    hoje: primeiroDia,
-    depoisDoHorario: primeiroDia > hoje ? primeiroDia : null,
-  });
-  if (!validacao.ok) throw new VistagemError(validacao.erros.join(" "));
-  // Operações Legais: a VERIFICAR RENÚNCIA vai sempre para 2 dias úteis depois do dia em que vistou, mesmo que a tela
-  // tenha sido aberta noutro dia (pedido de 18/11/2026).
-  const itensVistados = validacao.itens.map((item) =>
-    renunciaComDataFixa(item.tarefa, areaDaPasta)
-      ? { ...item, data: dataPadraoDaTarefa(item.tarefa, hoje, criarCalendario(feriados), areaDaPasta) ?? item.data }
-      : item
-  );
-  // Trabalhista: classificação eSocial (só na publicação, não vai para o VIOS) e, se pedir, a tarefa Inserir E-social.
-  const esocial = validarEsocial({
-    areaDoCatalogo: catalogo.area,
-    classificacao: entrada.publicacaoEsocial,
-    providencias: catalogo.tarefas.PROVIDENCIA,
-    itens: itensVistados,
-  });
-  if (!esocial.ok) throw new VistagemError(esocial.erro);
-  // Ciência dos Agendamentos em todo agendamento: se o fluxo do VIOS das tarefas não cria, o Orquestra cria.
-  const ciencia = await cienciaParaGravar(itensVistados, {
-    arvore,
-    catalogo,
-    area: areaDaPasta,
-    ehDiaUtil: criarCalendario(feriados),
-  });
-  const itensParaGravar = ciencia ? [...itensVistados, ciencia] : itensVistados;
+  const { catalogo, arvore, feriados, areaDaPasta, itensVistados, itensParaGravar, esocial } = await validarTarefasDaPublicacao(publicacao, entrada);
   // Mede o acerto da IA: o jurídico usou a sugestão como veio, alterou ou não usou. Vale a sugestão como a tela mostrou,
   // sem o que o fluxo de outra sugerida já cria.
   const sugestaoDaTela = publicacao.sugestao_ia
@@ -808,7 +760,7 @@ export async function salvarVistagem(
         usou: entrada.sugestaoUsada === true,
         sugestao: sugestaoDaTela,
         itens: itensVistados,
-        esocial: esocial.valor,
+        esocial,
         tarefaEsocialId: tarefaEsocialDaLista(catalogo.tarefas.PROVIDENCIA)?.id ?? null,
         dataPublicacao: publicacao.data_publicacao,
         ehDiaDePrazo: criarCalendarioDePrazo(feriados),
@@ -865,7 +817,7 @@ export async function salvarVistagem(
     .update({
       status: "controladoria_vistar",
       observacao_vistagem: entrada.observacao?.trim() || null,
-      publicacao_esocial: esocial.valor,
+      publicacao_esocial: esocial,
       sugestao_ia_resultado: resultadoIa,
       ...quemVistou,
     })
@@ -897,6 +849,81 @@ export async function salvarVistagem(
     }
   }
   return { central: null };
+}
+
+/**
+ * As tarefas que valem para a publicação, como o servidor grava: a lista do VIOS da área, o fluxo (Enviar recalculado),
+ * os feriados e o expediente do tribunal, a regra das 18h, a VERIFICAR RENÚNCIA, o eSocial (Trabalhista) e a 1. CIÊNCIA
+ * DOS AGENDAMENTOS. Também serve ao pedido de abertura de pasta (`publicacaoDoPedido`), que não tem eSocial.
+ */
+export async function validarTarefasDaPublicacao(
+  publicacao: PublicacaoComArea,
+  entrada: { agendamentos: AgendamentoEntrada[]; publicacaoEsocial?: string | null },
+  opcoes: { esocial?: boolean } = {}
+): Promise<{
+  catalogo: CatalogoVistagem;
+  arvore: Map<number, TipoNaArvore>;
+  feriados: string[];
+  areaDaPasta: string;
+  itensVistados: AgendamentoValidado[];
+  itensParaGravar: AgendamentoValidado[];
+  esocial: ClassificacaoEsocial | null;
+}> {
+  const catalogos = await catalogosDaPasta(publicacao);
+  const catalogo = catalogoParaPublicacao(catalogos, publicacao);
+  if (!catalogo) throw new VistagemError("Não há lista de tarefas do VIOS para a área desta pasta. Avise a controladoria.", 422);
+
+  // A data do Prazo depende do fluxo do VIOS (dias do 3. PROTOCOLAR): sem ele, não grava.
+  const [feriados, arvoreInteira, diasVios] = await Promise.all([carregarFeriados(), carregarArvoreVios(), diasSemTarefaDaPublicacao(publicacao)]);
+  const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
+  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados);
+  // Depois das 18h nada fica para hoje: as datas vão a partir do dia útil seguinte (pedido de 13/11/2026).
+  const hoje = hojeEmSaoPaulo();
+  const primeiroDia = primeiroDiaDaTarefa(hoje, horaEmSaoPaulo(), criarCalendario(feriados));
+  // Operações Legais: a VERIFICAR RENÚNCIA vai sem responsável (o VIOS divide entre as estagiárias).
+  const areaDaPasta = publicacao.escritorio_responsavel ?? catalogo.area;
+  const validacao = validarAgendamentos(entrada.agendamentos, {
+    area: areaDaPasta,
+    tarefas: catalogo.tarefas,
+    usuarios: catalogo.usuarios,
+    ehDiaUtil: criarCalendario(feriados),
+    ehDiaDoVios: criarCalendario([...feriados, ...diasVios]),
+    problemaDaFatal: problemaDaFatalNoTribunal(publicacao, feriados),
+    cadeiaDaTarefa: (tarefaId, prazo) => cadeiaDoFluxo(fluxoDoPrazo(montarFluxo(tarefaId, arvore), prazo, daPublicacao)),
+    caminhosDaTarefa: (tarefaId) => caminhosDoFluxo(montarFluxo(tarefaId, arvore)),
+    semPrazoProprio: (tarefaId) => semPrazoProprio(montarFluxo(tarefaId, arvore)),
+    hoje: primeiroDia,
+    depoisDoHorario: primeiroDia > hoje ? primeiroDia : null,
+  });
+  if (!validacao.ok) throw new VistagemError(validacao.erros.join(" "));
+  // Operações Legais: a VERIFICAR RENÚNCIA vai sempre para 2 dias úteis depois do dia em que vistou, mesmo que a tela
+  // tenha sido aberta noutro dia (pedido de 18/11/2026).
+  const itensVistados = validacao.itens.map((item) =>
+    renunciaComDataFixa(item.tarefa, areaDaPasta)
+      ? { ...item, data: dataPadraoDaTarefa(item.tarefa, hoje, criarCalendario(feriados), areaDaPasta) ?? item.data }
+      : item
+  );
+  // Trabalhista: classificação eSocial (só na publicação, não vai para o VIOS) e, se pedir, a tarefa Inserir E-social.
+  // O pedido de abertura de pasta não tem publicação: sem eSocial.
+  const esocial =
+    opcoes.esocial === false
+      ? { ok: true as const, valor: null }
+      : validarEsocial({
+          areaDoCatalogo: catalogo.area,
+          classificacao: entrada.publicacaoEsocial,
+          providencias: catalogo.tarefas.PROVIDENCIA,
+          itens: itensVistados,
+        });
+  if (!esocial.ok) throw new VistagemError(esocial.erro);
+  // Ciência dos Agendamentos em todo agendamento: se o fluxo do VIOS das tarefas não cria, o Orquestra cria.
+  const ciencia = await cienciaParaGravar(itensVistados, {
+    arvore,
+    catalogo,
+    area: areaDaPasta,
+    ehDiaUtil: criarCalendario(feriados),
+  });
+  const itensParaGravar = ciencia ? [...itensVistados, ciencia] : itensVistados;
+  return { catalogo, arvore, feriados, areaDaPasta, itensVistados, itensParaGravar, esocial: esocial.valor };
 }
 
 /**
@@ -2535,4 +2562,165 @@ export async function apontarErroAgendamento(id: string, entrada: Inconsistencia
   if (error) falhou("registrar a inconsistência", error);
   const { error: erroStatus } = await db.from("vistagem_publicacoes").update({ status: "revisar" }).eq("id", id).in("status", ["agendado", "revisar"]);
   if (erroStatus) falhou("colocar a publicação em revisão", erroStatus);
+}
+
+// ---------------------------------------------------------------------------
+// Pedido de abertura de pasta (Central de Solicitações): o editor da Vistagem sem publicação
+// ---------------------------------------------------------------------------
+
+/**
+ * O processo de um pedido de abertura de pasta. Sem publicação, o editor da Vistagem usa a área (lista de tarefas do
+ * VIOS), o tribunal e a UF do CNJ (feriados e expediente), a data que o jurídico informar (os atalhos de dias contam
+ * dela) e a pasta, quando o processo já tem uma no SIOE (responsável e revisor sugeridos).
+ */
+export interface ProcessoDoPedido {
+  escritorio: string;
+  /** CNJ só com os dígitos (20). */
+  cnj: string;
+  tribunal: string | null;
+  estado: string | null;
+  dataReferencia: string | null;
+  pasta: PastaSioe | null;
+}
+
+/** Uma "publicação" só em memória, com o que o editor e a validação das tarefas leem; nada disso é gravado. */
+export function publicacaoDoPedido(pedido: ProcessoDoPedido): PublicacaoComArea {
+  const base: PublicacaoComArea = {
+    id: "00000000-0000-0000-0000-000000000000",
+    kurier_arquivo_id: null,
+    linha_arquivo: null,
+    numero_processo: pedido.cnj.length === 20 ? mascararCnj(pedido.cnj) : pedido.cnj,
+    numero_processo_original: pedido.cnj,
+    tribunal: pedido.tribunal,
+    justica: null,
+    data_divulgacao: null,
+    data_publicacao: pedido.dataReferencia,
+    nome_localizado: null,
+    djen_id_comunicacao: null,
+    djen_orgao: null,
+    djen_tipo_comunicacao: null,
+    djen_intimados: null,
+    status: "juridico_vistar",
+    motivo_descarte: null,
+    duplicidade_de: null,
+    duplicidade_resultado: null,
+    duplicidade_criterio: null,
+    documento_ids: null,
+    duplicidade_revisada_por: null,
+    duplicidade_revisada_em: null,
+    pasta_ci: null,
+    pasta_vinculo: null,
+    cliente: null,
+    grupo_cliente: null,
+    advogado_responsavel: null,
+    situacao_processo: null,
+    acao_processo: null,
+    fase_processual: null,
+    valor_acao: null,
+    valor_acao_atualizado: null,
+    escritorio_responsavel: pedido.escritorio,
+    demanda_risco: null,
+    etiquetas: null,
+    pendencia: null,
+    pastas_candidatas: null,
+    triada_em: null,
+    observacao_vistagem: null,
+    vistado_por: null,
+    vistado_em: null,
+    conferido_por: null,
+    conferido_em: null,
+    devolucao_motivo: null,
+    devolvido_em: null,
+    devolvido_por: null,
+    revistado_por: null,
+    revistado_em: null,
+    checado_em: null,
+    check_nota: null,
+    transferido_de: null,
+    transferido_em: null,
+    transferencia_motivo: null,
+    publicacao_esocial: null,
+    central_item_id: null,
+    central_enviada_em: null,
+    central_erro: null,
+    sugestao_triagem: null,
+    teor: "",
+    area_processo: null,
+    estado: pedido.estado,
+    devolucoes: 0,
+    sugestao_ia: null,
+    djen_partes: null,
+  };
+  return pedido.pasta ? { ...base, ...dadosDaPasta(pedido.pasta), escritorio_responsavel: pedido.escritorio } : base;
+}
+
+/**
+ * Os dados do editor de tarefas para um pedido de abertura de pasta: o mesmo `VistagemDetalhe` da publicação, sem o
+ * que só existe nela (devolução, síntese, sugestão da IA, eSocial).
+ */
+export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<VistagemDetalhe> {
+  if (!(ESCRITORIOS as readonly string[]).includes(pedido.escritorio)) throw new VistagemError("Escolha a área do pedido.");
+  const publicacao = publicacaoDoPedido(pedido);
+  let catalogoErro: string | null = null;
+  const areas = await catalogosDaPasta(publicacao).catch((erro: unknown) => {
+    catalogoErro = erro instanceof Error ? erro.message : String(erro);
+    return [] as CatalogoArea[];
+  });
+  const catalogo = areas.length ? catalogoParaPublicacao(areas, publicacao) : null;
+  if (!catalogo && !catalogoErro) catalogoErro = `Não há lista de tarefas do VIOS para a área "${pedido.escritorio}".`;
+  let fluxosErro: string | null = null;
+  const [feriados, pastaVios, arvore, estagiarios, nomesVios, nomesSioe] = await Promise.all([
+    carregarFeriados().catch(() => [] as string[]),
+    publicacao.pasta_ci ? buscarPastasVios([publicacao.pasta_ci]) : Promise.resolve(new Map<string, { vinculo: string | null; auxiliarSigla: string | null }>()),
+    carregarArvoreVios().catch((erro: unknown) => {
+      fluxosErro = erro instanceof Error ? erro.message : String(erro);
+      return null;
+    }),
+    catalogo && ehReestruturacao(pedido.escritorio) ? estagiariosNoVios() : Promise.resolve(new Set<string>()),
+    feriadosViosDaPublicacao(publicacao),
+    carregarNomesDosFeriados().catch(() => ({}) as Record<string, string>),
+  ]);
+  const auxiliar = publicacao.pasta_ci ? pastaVios.get(publicacao.pasta_ci)?.auxiliarSigla ?? null : null;
+  const responsavel = catalogo ? responsavelSugerido(publicacao.advogado_responsavel, catalogo.usuarios)?.nome ?? null : null;
+  const revisor = catalogo ? usuarioPorSigla(auxiliar, catalogo.usuarios)?.nome ?? null : null;
+  const pessoas = await pessoasPorNome([publicacao.advogado_responsavel, ...(catalogo?.usuarios.map((usuario) => usuario.nome) ?? [])]).catch(
+    (erro: unknown): PessoasPorNome => {
+      console.error("[pastas] fotos e áreas das pessoas", erro instanceof Error ? erro.message : erro);
+      return { fotos: {}, areas: {}, rotulos: {} };
+    }
+  );
+  const fluxos = catalogo && arvore ? fluxosDoCatalogo(catalogo, arvoreDaPublicacao(arvore, areas, publicacao)) : {};
+  return {
+    publicacao: publicacaoResumo(publicacao, null),
+    agendamentos: [],
+    inconsistencias: [],
+    sintese: null,
+    sinteseErro: null,
+    sintesesPedidas: [],
+    materiaVazia: false,
+    materiaAtual: null,
+    materiasVios: [],
+    sistemaVazio: false,
+    sistemaAtual: null,
+    sistemasVios: [],
+    catalogo,
+    catalogoErro,
+    responsavelSugerido: responsavel,
+    revisorSugerido: revisor,
+    fotos: pessoas.fotos,
+    pessoasDaArea: catalogo ? pessoasDaArea(catalogo.usuarios, pessoas.areas, [pedido.escritorio, catalogo.area], [responsavel, revisor]) : null,
+    areaDasPessoas: pessoas.rotulos,
+    feriados,
+    feriadosVios: Object.keys(nomesVios).sort(),
+    nomesDosFeriados: { ...nomesSioe, ...nomesVios },
+    diasSemExpediente: diasSemExpedienteDaPublicacao(publicacao),
+    devolucao: null,
+    fluxos,
+    fluxosErro,
+    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    esocial: null,
+    sugestaoIa: null,
+    sugestaoIaDisponivel: false,
+    hoje: hojeEmSaoPaulo(),
+  };
 }

@@ -4,6 +4,7 @@ import { descartarVencidos } from "@/lib/processos/autos-server";
 import { atualizarIndicesSeVelhos } from "@/lib/processos/indices-server";
 import { atualizarIndicesTrabalhistasSeVelhos } from "@/lib/processos/indices-trabalhistas-server";
 import { sincronizarPessoasComVios } from "@/lib/processos/pessoas-sync-server";
+import { aceitarPendentesDosGrupos } from "@/lib/processos/sugestoes-server";
 import { sincronizarProcessos } from "@/lib/processos/sync-server";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,9 @@ export async function GET(request: Request) {
     const processos = await sincronizarProcessos({ origem: "sharepoint" });
     // As partes novas nascem só com o nome: a carga de pessoas liga ao VIOS e junta com quem já existe.
     const pessoas = await sincronizarPessoasComVios().catch((erro: unknown) => ({ erro: erro instanceof Error ? erro.message : String(erro) }));
-    return NextResponse.json({ processos, pessoas, autos, indices, indicesTrabalhistas });
+    // Sugestões da IA que ficaram pendentes nos grupos com aceite automático (leitura que estourou o tempo).
+    const aceite = await aceitarPendentesDosGrupos(40_000).catch((erro: unknown) => ({ erro: erro instanceof Error ? erro.message : String(erro) }));
+    return NextResponse.json({ processos, pessoas, autos, indices, indicesTrabalhistas, aceite });
   } catch (erro) {
     console.error("[cron/processos-sync]", erro instanceof Error ? erro.message : erro);
     return NextResponse.json({ error: "Falha ao sincronizar os processos." }, { status: 500 });

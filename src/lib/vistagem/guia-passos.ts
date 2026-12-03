@@ -447,7 +447,7 @@ export const PASSOS_GUIA: Record<ModuloGuia, PassoGuia[]> = {
       alternativa: "ck-vazio",
       titulo: "Check OK ou Encontrei erro",
       texto:
-        "\"Check OK\" confirma que a esteira e o agendamento no VIOS estão certos; o check fica com o seu nome. \"Encontrei erro\" registra uma inconsistência de agendamento e a publicação vai para \"Em revisão\"; depois de corrigir no VIOS, o botão vira \"Corrigido: dar check\".",
+        "\"Check OK\" confirma que a esteira e o agendamento no VIOS estão certos; o check fica com o seu nome. \"Encontrei erro\" registra uma inconsistência de agendamento e a publicação vai para \"Em revisão\"; depois de corrigir no VIOS, o botão vira \"Corrigido: dar check\". Se o erro já foi corrigido no VIOS, o \"Encontrei erro\" também tem \"Registrar e checar\" (em \"A checar\" e em \"Em revisão\"): registra o erro e já dá o check.",
     },
     {
       id: "resumo",

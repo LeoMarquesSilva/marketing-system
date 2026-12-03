@@ -1,16 +1,20 @@
 import { NextResponse } from "next/server";
-import { downloadLink6x1, qualifyLead6x1, saveLead6x1, saveQuickLead6x1 } from "@/lib/leads/server";
+import { acessoDaEquipe, downloadLink, qualifyLead, saveLead, saveQuickLead } from "@/lib/leads/server";
 import { normalizarOrigem } from "@/lib/leads/materiais";
+import { materialPorSlug } from "@/lib/leads/produtos";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Formulário público do e-book "Fim da escala 6x1".
+ * Formulário público de cada material (e-book) do catálogo: /api/materiais/<slug>.
  * - etapa "lead": nome, WhatsApp, e-mail e "Você é:" liberam o PDF na hora (Linktree/Instagram e outros canais).
- * - etapa "qualificacao": as 5 perguntas depois do download, no cadastro que acabou de ser criado.
- * - sem etapa (e-mail da campanha, ?r=): as 5 perguntas + dados de uma vez, como antes.
+ * - etapa "qualificacao": as perguntas depois do download, no cadastro que acabou de ser criado.
+ * - sem etapa (e-mail da campanha, ?r=): as perguntas + dados de uma vez, como combinado com a área.
  */
-export async function POST(request: Request) {
+export async function POST(request: Request, { params }: { params: Promise<{ produto: string }> }) {
+  const material = materialPorSlug((await params).produto);
+  if (!material) return NextResponse.json({ error: "Material não encontrado." }, { status: 404 });
+
   try {
     const body = (await request.json().catch(() => ({}))) as {
       etapa?: "lead" | "qualificacao";
@@ -30,11 +34,13 @@ export async function POST(request: Request) {
     };
     const userAgent = request.headers.get("user-agent");
     const source = normalizarOrigem(body.origem, body.utm);
+    // Alguém logado no ORQESTRAI testando a página: o cadastro fica marcado e sai da conta.
+    const internal = acessoDaEquipe(request);
 
-    if (body.site) return NextResponse.json({ ok: true, downloadUrl: downloadLink6x1(null), leadId: null, wantsContact: false });
+    if (body.site) return NextResponse.json({ ok: true, downloadUrl: downloadLink(material, null), leadId: null, wantsContact: false });
 
     if (body.etapa === "lead") {
-      const { id, profile } = await saveQuickLead6x1({
+      const { id, profile } = await saveQuickLead(material, {
         name: body.nome,
         email: body.email,
         phone: body.telefone,
@@ -43,16 +49,22 @@ export async function POST(request: Request) {
         visitorId: body.visitante,
         utmSource: body.utm,
         userAgent,
+        internal,
       });
-      return NextResponse.json({ ok: true, leadId: id, profile, downloadUrl: downloadLink6x1(id, body.visitante) });
+      return NextResponse.json({ ok: true, leadId: id, profile, downloadUrl: downloadLink(material, id, body.visitante) });
     }
 
     if (body.etapa === "qualificacao") {
-      const { wantsContact } = await qualifyLead6x1({ leadId: body.lead, visitorId: body.visitante, answers: body.respostas ?? {} });
+      const { wantsContact } = await qualifyLead(material, {
+        leadId: body.lead,
+        visitorId: body.visitante,
+        answers: body.respostas ?? {},
+        internal,
+      });
       return NextResponse.json({ ok: true, wantsContact });
     }
 
-    const { id, wantsContact } = await saveLead6x1({
+    const { id, wantsContact } = await saveLead(material, {
       recipientId: body.r ?? null,
       source,
       name: body.nome,
@@ -63,9 +75,10 @@ export async function POST(request: Request) {
       visitorId: body.visitante,
       utmSource: body.utm,
       userAgent,
+      internal,
     });
     // A temperatura fica só para a equipe; quem respondeu recebe o e-book.
-    return NextResponse.json({ ok: true, leadId: id, downloadUrl: downloadLink6x1(id, body.visitante), wantsContact });
+    return NextResponse.json({ ok: true, leadId: id, downloadUrl: downloadLink(material, id, body.visitante), wantsContact });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Não foi possível enviar suas respostas.";
     return NextResponse.json({ error: msg }, { status: 400 });

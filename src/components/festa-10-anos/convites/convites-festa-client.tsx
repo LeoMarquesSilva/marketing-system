@@ -13,6 +13,7 @@ import {
   Eye,
   Handshake,
   Heart,
+  Lightbulb,
   LoaderCircle,
   Mail,
   MessageCircle,
@@ -36,6 +37,8 @@ import { PersonFace } from "@/components/pesquisas/shared";
 import { getInitials } from "@/lib/ferias/filters";
 import { cn } from "@/lib/utils";
 import { formatRsvpDeadline } from "@/lib/event-rsvp";
+import { awaitingSend } from "@/lib/festa-convite-menu";
+import { publishConvitesResumo } from "@/hooks/use-convites-festa-resumo";
 import {
   CONVITE_SAMPLE_TOKEN,
   buildInviteMessage,
@@ -108,6 +111,7 @@ export function ConsultantBadge() {
 
 export const GROUP_ICON: Record<HeadcountCategory, LucideIcon> = {
   equipe: Briefcase,
+  consultores_internos: Lightbulb,
   consultores: Handshake,
   clientes: Building2,
   familia: Heart,
@@ -500,6 +504,16 @@ function AreaSenders({
   );
 }
 
+/** Atualiza o item "Convites da festa" do menu com o que a tela já tem (sem outra consulta). */
+function syncMenu(board: ConvitesBoard) {
+  if (board.preview) return;
+  const mine = board.invites.filter((invite) => invite.senderUserId === board.viewer.userId);
+  publishConvitesResumo(board.viewer.userId, {
+    sender: mine.length > 0,
+    ready: mine.filter((invite) => awaitingSend({ phoneKind: invite.phone.kind, sentAt: invite.sentAt, attending: invite.attending })).length,
+  });
+}
+
 export function ConvitesFestaClient() {
   const [board, setBoard] = useState<ConvitesBoard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -524,6 +538,7 @@ export function ConvitesFestaClient() {
       const data = (await response.json().catch(() => null)) as (ConvitesBoard & { error?: string }) | null;
       if (!response.ok || !data) throw new Error(data?.error ?? "Não foi possível carregar os convites.");
       setBoard(data);
+      syncMenu(data);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : "Não foi possível carregar os convites.");
     } finally {
@@ -547,6 +562,7 @@ export function ConvitesFestaClient() {
       const data = (await response.json().catch(() => null)) as (ConvitesBoard & { error?: string }) | null;
       if (!response.ok || !data) throw new Error(data?.error ?? "Não foi possível salvar. Tente de novo.");
       setBoard(data);
+      syncMenu(data);
       setNotice(success ? { tone: "ok", text: success } : null);
       return true;
     } catch (actionError) {

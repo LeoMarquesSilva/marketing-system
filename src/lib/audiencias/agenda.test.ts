@@ -51,7 +51,7 @@ function aud(p: Partial<Audiencia>): Audiencia {
     correspondente: null,
     observacao: null,
     exCliente: false,
-    naoComparecer: false,
+    naoComparecer: false, periciaTipo: null,
     lidaEm: "2026-11-18T12:00:00.000Z",
     ...p,
   };
@@ -105,6 +105,14 @@ describe("conflitos", () => {
       ["vera", "atencao"],
       ["helena", "choque"],
     ]);
+  });
+
+  it("na backup, o conflito de horário só avisa (01/12/2026)", () => {
+    const a = aud({ inicio: "2026-11-19T13:15:00.000Z", tipo: "una", titularId: "helena", backupId: null });
+    const b = aud({ inicio: "2026-11-19T13:20:00.000Z" });
+    const helena = opcoesDeTroca(b, "backup", { pessoas, todas: [a, b] }).find((o) => o.pessoa.id === "helena");
+    expect(helena).toMatchObject({ estado: "atencao" });
+    expect(helena?.texto).toMatch(/^Em outra audiência no horário/);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   sendAllPendingBatches,
   isEmailMarketingConfigured,
   loadCampaign,
+  scheduleCampaign,
 } from "@/lib/email-marketing-server";
 import { advanceBroadcastCampaign } from "@/lib/email-marketing-broadcast";
 import { advanceMailboxCampaign } from "@/lib/email-marketing-mailbox";
@@ -17,7 +18,7 @@ export const maxDuration = 60;
  * Broadcast (padrão): cada chamada põe uma leva de destinatários no segmento do Resend e devolve
  * o progresso; a tela chama de novo enquanto `phase` for "syncing". Ao terminar, o broadcast sai.
  * Caixa do remetente (Microsoft 365): manda um e-mail por pessoa, espaçados, e devolve o progresso
- * ("sending" até acabar).
+ * ("sending" até acabar). Com `scheduledAt`, só agenda: o cron dispara no horário.
  * Lotes (legado): envia em lotes transacionais até o tempo acabar; o cron retoma o resto.
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -28,6 +29,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const campaign = await loadCampaign(id);
 
     if (campaign.send_mode === "mailbox") {
+      // Agendada: o cron começa na hora marcada e segue em levas (ver processScheduledMailboxCampaigns).
+      if (body.scheduledAt && (campaign.status === "draft" || campaign.status === "failed")) {
+        if (!campaign.from_email?.trim()) throw new Error("Informe o e-mail do remetente (a caixa que vai enviar).");
+        await scheduleCampaign(id, body.scheduledAt);
+        return NextResponse.json({ success: true, mode: "mailbox", phase: "scheduled", scheduledAt: body.scheduledAt });
+      }
       const progress = await advanceMailboxCampaign(id);
       return NextResponse.json({ success: true, mode: "mailbox", ...progress });
     }

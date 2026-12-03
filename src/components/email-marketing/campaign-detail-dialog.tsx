@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Bot,
   Building2,
   CalendarClock,
   Check,
@@ -47,6 +48,8 @@ function unsupportedMailboxTags(...textos: string[]): string[] {
 }
 import { CampaignStatusPill, useCampaignSender, type CampaignAudience } from "./campaigns-tab";
 import { isOfficeMailbox, MAILBOX_SECONDS_PER_EMAIL, mailboxDuration, MicrosoftMark, SendModeBadge } from "./send-mode";
+import { useHumanEngagement } from "./use-human-engagement";
+import type { EngajamentoDestinatario } from "@/lib/email-marketing-bots";
 import { useCampaignPreviewDoc } from "./campaign-thumbnail";
 import { isDomainReady } from "./sending-health";
 import { senderDomain, type SendingHealth } from "./use-sending-health";
@@ -166,10 +169,22 @@ function ByClient({ recipients, contactById }: { recipients: EmailCampaignRecipi
   );
 }
 
+/** Destinatário com o status de pessoa: abertura e clique só contam se não foram do robô de segurança. */
+type RecipientReal = EmailCampaignRecipient & { soRobo: boolean; cliquesPessoa: number };
+
+function comStatusReal(r: EmailCampaignRecipient, eng: EngajamentoDestinatario | undefined, carregado: boolean): RecipientReal {
+  if (!carregado || (r.status !== "opened" && r.status !== "clicked")) return { ...r, soRobo: false, cliquesPessoa: r.clickCount };
+  const status: EmailRecipientStatus = eng?.clicou ? "clicked" : eng?.abriu ? "opened" : r.sentAt ? "sent" : r.status;
+  return { ...r, status, soRobo: !eng?.abriu, cliquesPessoa: eng?.cliques ?? 0 };
+}
+
 function ResultsPanel({ campaign, stats, contacts }: { campaign: EmailCampaign; stats: EmailCampaignStats | null; contacts: EmailContact[] }) {
-  const [recipients, setRecipients] = useState<EmailCampaignRecipient[] | null>(null);
+  const [rawRecipients, setRecipients] = useState<EmailCampaignRecipient[] | null>(null);
   const [filter, setFilter] = useState("todos");
   const contactById = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts]);
+  // Aberturas e cliques de pessoas: os filtros de segurança dos servidores dos clientes ficam fora da conta.
+  const engagement = useHumanEngagement([campaign.id]);
+  const eng = engagement?.get(campaign.id) ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -181,10 +196,15 @@ function ResultsPanel({ campaign, stats, contacts }: { campaign: EmailCampaign; 
     };
   }, [campaign.id]);
 
+  const recipients = useMemo(
+    () => rawRecipients?.map((r) => comStatusReal(r, eng?.porDestinatario.get(r.id), Boolean(eng))) ?? null,
+    [rawRecipients, eng]
+  );
   const s = stats;
   const base = s?.sent || s?.total || 0;
   const rows = (recipients ?? []).filter((r) => RECIPIENT_FILTERS.find((f) => f.id === filter)!.match(r.status));
   const problems = s ? s.bounced + s.complained + s.failed + s.skipped : 0;
+  const automaticos = eng ? eng.aberturasAutomaticas + eng.cliquesAutomaticos : 0;
 
   return (
     <>
@@ -196,8 +216,8 @@ function ResultsPanel({ campaign, stats, contacts }: { campaign: EmailCampaign; 
               campaign.sendMode === "mailbox"
                 ? { label: "Enviados", value: s.sent, base: s.total || s.sent, tone: "bg-[#347796]" }
                 : { label: "Entregues", value: s.delivered, base, tone: "bg-[#347796]" },
-              { label: "Abriram", value: s.opened, base, tone: "bg-[#47cdd0]" },
-              { label: "Clicaram", value: s.clicked, base, tone: "bg-[#48466e]" },
+              { label: "Abriram", value: eng ? eng.abriram : s.opened, base, tone: "bg-[#47cdd0]" },
+              { label: "Clicaram", value: eng ? eng.clicaram : s.clicked, base, tone: "bg-[#48466e]" },
             ].map((row) => (
               <div key={row.label} className="space-y-1">
                 <div className="flex items-baseline justify-between text-sm">
@@ -214,6 +234,16 @@ function ResultsPanel({ campaign, stats, contacts }: { campaign: EmailCampaign; 
                 </span>
               </div>
             ))}
+            {automaticos > 0 && (
+              <p className="flex items-start gap-2 rounded-md bg-[#f7fafb] px-3 py-2 text-xs text-[#3b5560]">
+                <Bot className="mt-0.5 size-3.5 shrink-0 text-[#3e84a8]" />
+                <span>
+                  Fora da conta: {eng!.aberturasAutomaticas} aberturas e {eng!.cliquesAutomaticos} cliques de robôs de segurança (os
+                  antivírus dos servidores dos clientes abrem os links assim que o e-mail chega)
+                  {eng!.soAutomatico > 0 && <>. Em {eng!.soAutomatico} e-mails, só o robô abriu até agora</>}.
+                </span>
+              </p>
+            )}
             {campaign.sendMode === "mailbox" && (
               <p className="text-xs text-muted-foreground">
                 Saiu da caixa de {campaign.fromEmail}: respostas e avisos de não entrega chegam lá, não aqui.
@@ -272,15 +302,23 @@ function ResultsPanel({ campaign, stats, contacts }: { campaign: EmailCampaign; 
                     </p>
                   </div>
                 </div>
-                <span
-                  className={cn(
-                    "shrink-0 rounded-full px-2 py-0.5 text-xs",
-                    RECIPIENT_TONE[r.status] ?? "bg-[#eef2f4] text-[#4b5b66]"
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {r.soRobo && (
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full bg-[#f1f5f7] px-2 py-0.5 text-xs text-[#5a717b]"
+                      title="O filtro de segurança do servidor abriu o e-mail; a pessoa ainda não"
+                    >
+                      <Bot className="size-3" />
+                      só robô
+                    </span>
                   )}
-                  title={r.failedReason ?? undefined}
-                >
-                  {EMAIL_RECIPIENT_STATUS_LABEL[r.status]}
-                  {r.clickCount > 1 && ` · ${r.clickCount}×`}
+                  <span
+                    className={cn("rounded-full px-2 py-0.5 text-xs", RECIPIENT_TONE[r.status] ?? "bg-[#eef2f4] text-[#4b5b66]")}
+                    title={r.failedReason ?? undefined}
+                  >
+                    {EMAIL_RECIPIENT_STATUS_LABEL[r.status]}
+                    {r.cliquesPessoa > 1 && ` · ${r.cliquesPessoa}×`}
+                  </span>
                 </span>
               </li>
               );
@@ -351,8 +389,9 @@ export function CampaignDetailDialog({
   const canSend = ["draft", "failed", "sending", "paused"].includes(campaign.status);
   const audience = stats?.total || campaign.totalRecipients || audienceEstimate;
   const sendBlocked = !domainReady || !campaign.subject.trim();
-  // A caixa do remetente envia na hora (um por um); agendar é só pelo Resend.
-  const willSchedule = scheduleOn && !isMailbox;
+  // Pela caixa do remetente dá para agendar enquanto o envio não começou: o cron dispara no horário.
+  const mailboxCanSchedule = isMailbox && (campaign.status === "draft" || campaign.status === "failed");
+  const willSchedule = scheduleOn && (!isMailbox || mailboxCanSchedule);
 
   const handleSendTest = async () => {
     setBusy("test");
@@ -389,7 +428,9 @@ export function CampaignDetailDialog({
         type: "success",
         text:
           result.phase === "scheduled"
-            ? `Agendada para ${new Date(scheduledAt).toLocaleString("pt-BR")}. O Resend dispara sozinho no horário.`
+            ? result.mode === "mailbox"
+              ? `Agendada para ${new Date(scheduledAt).toLocaleString("pt-BR")}. Sai sozinha da caixa de ${campaign.fromEmail} no horário, sem precisar desta tela aberta.`
+              : `Agendada para ${new Date(scheduledAt).toLocaleString("pt-BR")}. O Resend dispara sozinho no horário.`
             : result.mode === "mailbox"
               ? `Enviada pela caixa de ${campaign.fromEmail} para ${result.sent ?? audience} contatos${
                   result.failed ? ` (${result.failed} não saíram)` : ""
@@ -612,13 +653,55 @@ export function CampaignDetailDialog({
 
                 {canSend && isMailbox && (
                   <Section title="Quando enviar">
-                    <p className="text-sm text-[#0d2a38]">
-                      Sai na hora, um e-mail a cada {String(MAILBOX_SECONDS_PER_EMAIL).replace(".", ",")} s (limite do Microsoft 365).
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {audience > 0 ? `${audience.toLocaleString("pt-BR")} contatos levam ${mailboxDuration(audience)}. ` : ""}
-                      Mantenha a janela aberta; se fechar, &quot;Continuar envio&quot; retoma de onde parou.
-                    </p>
+                    {mailboxCanSchedule && (
+                      <div className="grid grid-cols-2 gap-1 rounded-md bg-[#eaf2f5] p-1" role="radiogroup" aria-label="Quando enviar">
+                        {[
+                          { on: false, label: "Agora" },
+                          { on: true, label: "Agendar" },
+                        ].map((opt) => (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            role="radio"
+                            aria-checked={scheduleOn === opt.on}
+                            onClick={() => setScheduleOn(opt.on)}
+                            className={cn(
+                              "h-9 rounded text-sm transition-colors",
+                              scheduleOn === opt.on ? "bg-white font-medium text-foreground shadow-sm" : "text-[#285f7a]"
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {willSchedule ? (
+                      <div className="space-y-1.5">
+                        <Label htmlFor="campaign-schedule-mailbox">Data e hora</Label>
+                        <Input
+                          id="campaign-schedule-mailbox"
+                          type="datetime-local"
+                          value={scheduledAt}
+                          min={toLocalInput(new Date())}
+                          onChange={(e) => setScheduledAt(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          No horário, o ORQESTRAI começa a enviar pela caixa de {campaign.fromEmail}, em levas a cada 5 minutos
+                          {audience > 0 ? ` (${audience.toLocaleString("pt-BR")} contatos levam ${mailboxDuration(audience)})` : ""}. Não precisa
+                          deixar esta tela aberta.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-sm text-[#0d2a38]">
+                          Sai na hora, um e-mail a cada {String(MAILBOX_SECONDS_PER_EMAIL).replace(".", ",")} s (limite do Microsoft 365).
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {audience > 0 ? `${audience.toLocaleString("pt-BR")} contatos levam ${mailboxDuration(audience)}. ` : ""}
+                          Mantenha a janela aberta; se fechar, &quot;Continuar envio&quot; retoma de onde parou.
+                        </p>
+                      </>
+                    )}
                   </Section>
                 )}
 
@@ -728,7 +811,11 @@ export function CampaignDetailDialog({
                 <strong>{audience > 0 ? audience.toLocaleString("pt-BR") : "todos os"} contatos</strong>
                 {willSchedule && scheduledAt && <> em {new Date(scheduledAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</>}?
                 {isMailbox && audience > 0 && (
-                  <span className="block text-xs text-[#3b5560]">Leva {mailboxDuration(audience)}; mantenha a janela aberta.</span>
+                  <span className="block text-xs text-[#3b5560]">
+                    {willSchedule
+                      ? `Leva ${mailboxDuration(audience)} a partir do horário; não precisa deixar a janela aberta.`
+                      : `Leva ${mailboxDuration(audience)}; mantenha a janela aberta.`}
+                  </span>
                 )}
                 {!testSentTo && <span className="block text-xs text-amber-800">Você ainda não enviou um teste.</span>}
               </p>

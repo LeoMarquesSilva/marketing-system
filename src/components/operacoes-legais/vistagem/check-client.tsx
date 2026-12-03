@@ -163,6 +163,8 @@ function ItemCheck({
   const [subtipo, setSubtipo] = useState("");
   const [descricao, setDescricao] = useState("");
   const [ocupado, setOcupado] = useState(false);
+  // Qual botão do "Encontrei erro" está salvando: o que deixa em revisão ou o que já dá o check.
+  const [checarJunto, setChecarJunto] = useState(false);
   const [erro, setErro] = useState("");
   const { publicacao } = item;
   const processo = processoDe(item);
@@ -174,17 +176,27 @@ function ItemCheck({
   );
   const aConferir = comparacoes.filter((comparacao) => comparacao.situacao === "conferir").length;
 
-  async function enviar(acao: "ok" | "erro") {
+  /**
+   * `checar`: no "Encontrei erro", registra o erro e já dá o check, para o erro que já foi corrigido no VIOS (pedido de
+   * 02/12/2026 na aba Em revisão; no mesmo dia, também na A checar).
+   */
+  async function enviar(acao: "ok" | "erro", checar = false) {
     setOcupado(true);
+    setChecarJunto(checar);
     setErro("");
     try {
       const resposta = await authFetch(`/api/operacoes-legais/vistagem/check/${publicacao.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(acao === "ok" ? { acao, nota } : { acao, tipo, subtipo, descricao }),
+        body: JSON.stringify(acao === "ok" ? { acao, nota } : { acao, tipo, subtipo, descricao, checar }),
       });
       const corpo = await resposta.json();
       if (!resposta.ok) throw new Error(corpo.error ?? "Falha ao salvar.");
+      if (acao === "erro" && checar) {
+        setModo("nenhum");
+        onConcluido(publicacao.id, "Inconsistência registrada e check dado.");
+        return;
+      }
       if (acao === "erro") {
         // Pedido de 25/11/2026: registrado o erro, pergunta se a publicação volta para a Vistagem.
         setAposRegistrar(true);
@@ -465,16 +477,24 @@ function ItemCheck({
         icone={TriangleAlert}
         tom="alerta"
         titulo="Encontrei erro"
-        descricao="O erro vira inconsistência de agendamento e a publicação fica em revisão até o novo check."
+        descricao={
+          aba === "revisar"
+            ? "O erro vira inconsistência de agendamento. Se já está corrigido no VIOS, registre e dê o check de uma vez; senão, a publicação segue em revisão."
+            : "O erro vira inconsistência de agendamento. Se já está corrigido no VIOS, registre e dê o check de uma vez; senão, a publicação fica em revisão até o novo check."
+        }
         aviso={!tipo || !subtipo || !descricao.trim() ? "Escolha o tipo e o subtipo e diga o que está errado." : null}
         rodape={
           <>
             <Button variant="outline" onClick={fechar} disabled={ocupado}>
               Cancelar
             </Button>
-            <Button onClick={() => enviar("erro")} disabled={ocupado || !tipo || !subtipo || !descricao.trim()}>
-              {ocupado ? spinner : <TriangleAlert />}
+            <Button variant="outline" onClick={() => enviar("erro")} disabled={ocupado || !tipo || !subtipo || !descricao.trim()}>
+              {ocupado && !checarJunto ? spinner : <TriangleAlert />}
               Registrar e colocar em revisão
+            </Button>
+            <Button onClick={() => enviar("erro", true)} disabled={ocupado || !tipo || !subtipo || !descricao.trim()}>
+              {ocupado && checarJunto ? spinner : <CircleCheck />}
+              Registrar e checar
             </Button>
           </>
         }

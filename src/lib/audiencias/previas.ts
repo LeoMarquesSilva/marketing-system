@@ -28,6 +28,18 @@ export function ehPrevia(assunto: string | null | undefined): boolean {
   return /pr[eé]via|alinhamento\s+(?:d[ao]\s+)?audi[eê]ncia/i.test(texto);
 }
 
+/**
+ * Domínios de quem marca as prévias que entram na pauta (pedido da equipe, 01/12/2026): só as reuniões de alinhamento
+ * que o cliente manda; as que a equipe marca com outros clientes (ex.: reunião com cliente novo) ficam fora.
+ */
+export const DOMINIOS_DAS_PREVIAS = ["supermercadospaguemenos.com.br"];
+
+/** A prévia veio de quem marca as reuniões de alinhamento (o organizador é de um dos `DOMINIOS_DAS_PREVIAS`). */
+export function previaDoCliente(evento: Pick<EventoDaAgenda, "organizer">, dominios: readonly string[] = DOMINIOS_DAS_PREVIAS): boolean {
+  const dominio = (evento.organizer?.emailAddress?.address ?? "").trim().toLowerCase().split("@")[1] ?? "";
+  return dominios.some((d) => dominio === d || dominio.endsWith(`.${d}`));
+}
+
 /** O CNJ citado no texto, no formato da pauta ("0001111-22.2026.5.15.0001"). */
 export function cnjDoTexto(texto: string | null | undefined): string | null {
   const achado = (texto ?? "").match(/(\d{7})-?(\d{2})\.?(\d{4})\.?(\d)\.?(\d{2})\.?(\d{4})/);

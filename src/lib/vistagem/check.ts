@@ -1,6 +1,7 @@
 import { chaveNome, nomesDasPessoas, revisorFicaNaTarefa } from "./agendamento";
 import { ehCienciaDosAgendamentos, ehCienciaNf, ehVerificarRenuncia } from "./ciencia-agendamentos";
 import type { TarefaNoVios } from "./fila-vios";
+import { papelNoFluxo } from "./fluxo-vios";
 import type { AgendamentoResumo, ConferenciaItem } from "./types";
 
 /**
@@ -89,6 +90,19 @@ function comparar(pedido: string | null, noVios: string | null): SituacaoCampo {
 /** A pedida e as que o fluxo criou junto, como o robô devolveu; a pedida é a marcada como principal. */
 function principalDe(agendamento: AgendamentoResumo): TarefaNoVios | null {
   return (agendamento.viosTarefas ?? []).find((tarefa) => tarefa.principal) ?? null;
+}
+
+/**
+ * Prazo com fatal em que o robô gravou só a tarefa pedida, sem 2. REVISAR nem 3. PROTOCOLAR (o tipo não os cria no
+ * VIOS, ex.: INDICAR ROL DE TESTEMUNHAS): o Check avisa que ninguém revisa nem protocola até a fatal (pedido de
+ * 02/12/2026, 1000332-10). Só quando o robô devolveu como ficou no VIOS, com a tarefa pedida.
+ */
+export function soATarefaNoViosPeloRobo(agendamento: AgendamentoResumo): boolean {
+  if (agendamento.etiqueta !== "PRAZO" || !agendamento.dataFatal) return false;
+  if (agendamento.envioStatus !== "concluido" || agendamento.envioSimulado) return false;
+  const tarefas = agendamento.viosTarefas ?? [];
+  if (!tarefas.some((tarefa) => tarefa.principal)) return false;
+  return tarefas.every((tarefa) => papelNoFluxo(tarefa.tipo ?? "") === "responsavel");
 }
 
 /**

@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import {
+  alertasDoItem,
+  cnjConfere,
+  cnjsRepetidos,
+  ehDoResponsavel,
+  hojeEmBrasilia,
+  linhasDaBase,
+  nomeDaPastaDoLote,
+  nomeDaPeca,
+  nomeDaSubpasta,
+  nomeDoComprovante,
+  nomeSeguro,
+  progressoPorResponsavel,
+  rotaDoSistema,
+  textoDosAnexos,
+  valoresDoItem,
+  chaveDeNome,
+} from "./regras";
+import type { Item } from "./tipos";
+
+// CNJ válido (módulo 97) e um com o dígito trocado.
+const CNJ = "1000658-92.2024.5.02.0613";
+const CNJ_ERRADO = "1000658-14.2024.5.02.0613";
+
+function item(campos: Partial<Item> = {}): Item {
+  return {
+    id: "i1",
+    loteId: "l1",
+    ci: "123",
+    cnj: CNJ,
+    cliente: "Empresa X Ltda",
+    clientePeca: "Empresa X Ltda",
+    area: "Trabalhista",
+    advogadoResponsavel: "Fulana de Tal",
+    situacao: "Ativo",
+    acao: "Reclamação Trabalhista",
+    faseProcessual: "Conhecimento",
+    sistemaTribunal: "PJe",
+    incluidoManual: false,
+    decisao: "recebe",
+    motivo: null,
+    decididoPor: "Fulana de Tal",
+    decididoEm: "2026-12-02T15:00:00Z",
+    rota: "jusbr",
+    pecaGeradaEm: null,
+    pecaErro: null,
+    sharepoint: null,
+    sharepointErro: null,
+    protocoloStatus: "aguardando",
+    protocoloNumero: null,
+    protocoloEm: null,
+    protocoloPor: null,
+    protocoloErro: null,
+    temRecibo: false,
+    jusbr: null,
+    ...campos,
+  };
+}
+
+describe("CNJ", () => {
+  it("confere o dígito verificador", () => {
+    expect(cnjConfere(CNJ.replace(/\D/g, ""))).toBe(true);
+    expect(cnjConfere(CNJ_ERRADO.replace(/\D/g, ""))).toBe(false);
+  });
+});
+
+describe("rotaDoSistema", () => {
+  it("PJe e e-SAJ pelo Jus.br, eproc pelo Jus.br até o tribunal, o resto à mão", () => {
+    expect(rotaDoSistema("PJe", CNJ)).toBe("jusbr");
+    expect(rotaDoSistema("e-SAJ", CNJ)).toBe("jusbr");
+    expect(rotaDoSistema("E-Proc", CNJ)).toBe("eproc");
+    expect(rotaDoSistema("Projudi", CNJ)).toBe("manual");
+    expect(rotaDoSistema(null, CNJ)).toBe("jusbr");
+    expect(rotaDoSistema("PJe", "sem número")).toBe("manual");
+  });
+});
+
+describe("nomes no SharePoint", () => {
+  it("pasta do lote com o grupo em maiúsculas e a data com pontos", () => {
+    expect(nomeDaPastaDoLote("Grupo Pague Menos", "2026-12-02")).toBe("GRUPO PAGUE MENOS - 02.12.2026");
+  });
+  it("tira os caracteres que o SharePoint não aceita", () => {
+    expect(nomeSeguro('A/B: "C" #1.')).toBe("A B C 1");
+  });
+  it("subpasta e peça com o CNJ; sem CNJ, a CI", () => {
+    expect(nomeDaSubpasta({ cnj: "10006589220245020613", ci: "1" })).toBe(CNJ);
+    expect(nomeDaPeca({ cnj: CNJ, ci: "1" })).toBe(`${CNJ}.pdf`);
+    expect(nomeDaSubpasta({ cnj: null, ci: "77" })).toBe("CI 77");
+    expect(nomeDoComprovante("2026120212345")).toBe("COMPROVANTE - 2026120212345.pdf");
+  });
+});
+
+describe("valoresDoItem", () => {
+  it("monta os campos da peça", () => {
+    const valores = valoresDoItem({ grupoCliente: "Grupo Pague Menos", anexos: [{ path: "", nome: "", tamanho: 0 }, { path: "", nome: "", tamanho: 0 }] }, item({ clientePeca: "Outro Nome" }), "2026-12-02");
+    expect(valores).toMatchObject({ N_CNJ: CNJ, CLIENTE: "Outro Nome", GRUPO: "Pague Menos", ANEXOS: "DOC1, DOC2", DATA: "2 de dezembro de 2026" });
+    expect(textoDosAnexos(0)).toBe("");
+  });
+});
+
+describe("alertas", () => {
+  it("avisa CNJ repetido, dígito errado, pasta suspensa e protocolo à mão", () => {
+    const itens = [item({ id: "a" }), item({ id: "b" }), item({ id: "c", cnj: CNJ_ERRADO, situacao: "Suspenso", rota: "manual" })];
+    const repetidos = cnjsRepetidos(itens);
+    expect(alertasDoItem(itens[0]!, repetidos)).toContain("CNJ repetido no lote");
+    expect(alertasDoItem(itens[2]!, repetidos)).toEqual(["Dígito do CNJ não confere", "Situação no VIOS: Suspenso", "Protocolo à mão (fora do Jus.br)"]);
+  });
+
+  it("avisa o que o Jus.br disse do processo (só o que impede o protocolo pelo portal)", () => {
+    const sondagem = { tribunal: "TJSP", grau: "G1", orgao: null, sigilo: 0, mensagem: null, sondadoEm: "2026-12-02T12:00:00Z" };
+    const vazio = new Set<string>();
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "nao_permite" } }), vazio)).toContain("O Jus.br não deixa peticionar neste processo");
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "nao_encontrado" } }), vazio)).toContain("O Jus.br não achou o processo");
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "stj" } }), vazio)).toContain("No Jus.br a petição termina no STJ");
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "pode" } }), vazio)).toEqual([]);
+    expect(alertasDoItem(item({ jusbr: { ...sondagem, situacao: "eproc" } }), vazio)).toEqual([]);
+  });
+});
+
+describe("responsáveis", () => {
+  it("casa o nome sem acento nem maiúscula", () => {
+    expect(ehDoResponsavel({ advogadoResponsavel: "JOSÉ  da Silva" }, new Set([chaveDeNome("José da Silva")]))).toBe(true);
+  });
+  it("progresso com quem falta mais primeiro", () => {
+    const p = progressoPorResponsavel([item({ advogadoResponsavel: "A" }), item({ advogadoResponsavel: "B", decisao: "pendente" }), item({ advogadoResponsavel: "B", decisao: "pendente" })]);
+    expect(p.map((x) => x.responsavel)).toEqual(["B", "A"]);
+    expect(p[1]).toMatchObject({ total: 1, respondidos: 1, recebe: 1 });
+  });
+});
+
+describe("base validada", () => {
+  it("separa quem recebe e quem não recebe", () => {
+    const { recebem, naoRecebem } = linhasDaBase({ grupoCliente: "Grupo X", modeloNome: "Renúncia" }, [item(), item({ id: "n", decisao: "nao_recebe", motivo: "Já foi feito" })]);
+    expect(recebem).toHaveLength(1);
+    expect(recebem[0]).toMatchObject({ N_CNJ: CNJ, "HABILITAR/RENUNCIAR PELA MALA DIRETA?": "SIM", PROTOCOLO: "Jus.br", "CONFERIDO EM": "02/12/2026" });
+    expect(naoRecebem[0]).toMatchObject({ MOTIVO: "Já foi feito" });
+  });
+});
+
+describe("hojeEmBrasilia", () => {
+  it("vira o dia às 3h UTC", () => {
+    expect(hojeEmBrasilia(Date.parse("2026-12-03T02:59:00Z"))).toBe("2026-12-02");
+    expect(hojeEmBrasilia(Date.parse("2026-12-03T03:00:00Z"))).toBe("2026-12-03");
+  });
+});

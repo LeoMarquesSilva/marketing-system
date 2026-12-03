@@ -1,25 +1,28 @@
 /**
  * Qualificação de leads do e-book "Fim da escala 6x1" (produto da área Trabalhista).
  * Quem baixa o e-book pelo formulário responde 5 perguntas; a soma dos pontos e duas regras
- * diretas classificam o lead em frio, morno ou quente. Usado pela página pública e pela API.
+ * diretas classificam o lead em frio, morno ou quente. A régua fica em ./qualificacao.ts.
  *
- * Proposta para a área Trabalhista validar (e-mail "Produtos Wagner e Pressato", nov/2026).
+ * Perguntas validadas pela área Trabalhista (e-mail "Produtos Wagner e Pressato", nov/2026).
  */
 
-export type Temperatura = "frio" | "morno" | "quente";
+import {
+  classificarCom,
+  validarRespostasDe,
+  type PerguntaQualificacao,
+  type RegraQualificacao,
+  type RespostasQualificacao,
+  type ResultadoQualificacao,
+} from "./qualificacao";
 
-export interface OpcaoPergunta {
-  valor: string;
-  rotulo: string;
-  pontos: number;
-}
-
-export interface PerguntaQualificacao {
-  id: string;
-  titulo: string;
-  ajuda?: string;
-  opcoes: OpcaoPergunta[];
-}
+export {
+  TEMPERATURA_ROTULO,
+  type OpcaoPergunta,
+  type PerguntaQualificacao,
+  type RespostasQualificacao,
+  type ResultadoQualificacao,
+  type Temperatura,
+} from "./qualificacao";
 
 export const PRODUTO_6X1 = "ebook-fim-escala-6x1";
 
@@ -77,10 +80,16 @@ export const PERGUNTAS_6X1: PerguntaQualificacao[] = [
 export const PONTOS_QUENTE = 11;
 export const PONTOS_FRIO_ATE = 5;
 
-export const TEMPERATURA_ROTULO: Record<Temperatura, string> = {
-  frio: "Frio",
-  morno: "Morno",
-  quente: "Quente",
+export const REGRA_6X1: RegraQualificacao = {
+  fora: {
+    pergunta: "exposicao",
+    valor: "nao",
+    motivo: "Não tem escala 6x1 nem jornada acima de 40 h.",
+    motivoComContato: "Pediu contato, mas disse não ter escala 6x1 nem jornada acima de 40 h.",
+  },
+  contato: { pergunta: "contato", valor: "sim" },
+  quenteAPartirDe: PONTOS_QUENTE,
+  frioAte: PONTOS_FRIO_ATE,
 };
 
 export const REGRAS_TEMPERATURA = [
@@ -89,48 +98,11 @@ export const REGRAS_TEMPERATURA = [
   "Morno: os demais (6 a 10 pontos, sem pedido de contato).",
 ];
 
-export type RespostasQualificacao = Record<string, string>;
-
-export interface ResultadoQualificacao {
-  pontos: number;
-  temperatura: Temperatura;
-  /** Por que caiu nessa faixa (mostrado para a equipe, não para o lead). */
-  motivo: string;
-}
-
 /** Confere se todas as perguntas foram respondidas com uma opção válida. */
 export function validarRespostas(respostas: RespostasQualificacao): string | null {
-  for (const pergunta of PERGUNTAS_6X1) {
-    const valor = respostas[pergunta.id];
-    if (!valor) return `Responda: ${pergunta.titulo}`;
-    if (!pergunta.opcoes.some((o) => o.valor === valor)) return `Resposta inválida em: ${pergunta.titulo}`;
-  }
-  return null;
+  return validarRespostasDe(PERGUNTAS_6X1, respostas);
 }
 
 export function classificarLead(respostas: RespostasQualificacao): ResultadoQualificacao {
-  const pontos = PERGUNTAS_6X1.reduce((soma, pergunta) => {
-    const opcao = pergunta.opcoes.find((o) => o.valor === respostas[pergunta.id]);
-    return soma + (opcao?.pontos ?? 0);
-  }, 0);
-
-  const semExposicao = respostas.exposicao === "nao";
-  const pediuContato = respostas.contato === "sim";
-
-  // Pedido de contato vale mais que a soma, desde que a empresa seja afetada pela mudança.
-  if (pediuContato && !semExposicao) {
-    return { pontos, temperatura: "quente", motivo: "Pediu para conversar com o sócio." };
-  }
-  if (semExposicao) {
-    return {
-      pontos,
-      temperatura: pediuContato ? "morno" : "frio",
-      motivo: pediuContato
-        ? "Pediu contato, mas disse não ter escala 6x1 nem jornada acima de 40 h."
-        : "Não tem escala 6x1 nem jornada acima de 40 h.",
-    };
-  }
-  if (pontos >= PONTOS_QUENTE) return { pontos, temperatura: "quente", motivo: `Somou ${pontos} de 16 pontos.` };
-  if (pontos <= PONTOS_FRIO_ATE) return { pontos, temperatura: "frio", motivo: `Somou ${pontos} de 16 pontos.` };
-  return { pontos, temperatura: "morno", motivo: `Somou ${pontos} de 16 pontos.` };
+  return classificarCom(PERGUNTAS_6X1, REGRA_6X1, respostas);
 }

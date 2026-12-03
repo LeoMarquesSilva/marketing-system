@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { toRhApiError } from "@/lib/rh/qualifications/server";
-import { applyBoardAction, getConvitesBoard, parseBoardAction } from "@/lib/festa-convite-server";
+import { applyBoardAction, getConvitesBoard, getConvitesResumo, parseBoardAction } from "@/lib/festa-convite-server";
 
 export const dynamic = "force-dynamic";
 
@@ -9,8 +9,11 @@ const NO_STORE = { "Cache-Control": "no-store" };
 /** Convites dos clientes para a festa: os de quem está logado (ou todos, para quem gerencia). */
 export async function GET(request: Request) {
   try {
+    const params = new URL(request.url).searchParams;
+    // ?resumo=1: só o que o menu precisa (é responsável por algum convite? quantos faltam enviar?).
+    if (params.get("resumo") === "1") return NextResponse.json(await getConvitesResumo(), { headers: NO_STORE });
     // ?ver_como=<id do usuário>: quem gerencia vê a tela como aquele remetente (o servidor confere).
-    const asUserId = new URL(request.url).searchParams.get("ver_como");
+    const asUserId = params.get("ver_como");
     return NextResponse.json(await getConvitesBoard(asUserId && /^[0-9a-f-]{36}$/i.test(asUserId) ? asUserId : null), { headers: NO_STORE });
   } catch (error) {
     const apiError = toRhApiError(error);

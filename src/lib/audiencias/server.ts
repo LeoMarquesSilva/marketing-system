@@ -54,7 +54,7 @@ export function exigirAdmin(ator: Ator): void {
 /* ------------------------------------------------------------------ linhas do banco */
 
 export const COLUNAS_AUDIENCIA =
-  "id, chave, origem, tribunal, cnj, inicio, fim, tipo, tipo_descricao, rito_sumarissimo, modalidade_tribunal, modalidade_equipe, orgao, sala, juizo_digital, situacao, link_sala, link_fonte, link_fonte_data, link_anterior, cliente, grupo_cliente, ci_processo, reclamante_iniciais, parte_contraria, titular_id, backup_id, substitui_id, mudancas, mudanca_conferida_em, mudanca_conferida_por, vios_inicio, vios_situacao, vios_tarefa_ci, vios_conferido_em, djen_conferido_em, djen_data, djen_inicio, djen_modalidade, correspondente, observacao, ex_cliente, nao_comparecer, lida_em";
+  "id, chave, origem, tribunal, cnj, inicio, fim, tipo, tipo_descricao, rito_sumarissimo, modalidade_tribunal, modalidade_equipe, orgao, sala, juizo_digital, situacao, link_sala, link_fonte, link_fonte_data, link_anterior, cliente, grupo_cliente, ci_processo, reclamante_iniciais, parte_contraria, titular_id, backup_id, substitui_id, mudancas, mudanca_conferida_em, mudanca_conferida_por, vios_inicio, vios_situacao, vios_tarefa_ci, vios_conferido_em, djen_conferido_em, djen_data, djen_inicio, djen_modalidade, correspondente, observacao, ex_cliente, nao_comparecer, pericia_tipo, lida_em";
 
 type Linha = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined ? null : String(v));
@@ -104,6 +104,7 @@ export function paraAudiencia(l: Linha): Audiencia {
     observacao: s(l.observacao),
     exCliente: Boolean(l.ex_cliente),
     naoComparecer: Boolean(l.nao_comparecer),
+    periciaTipo: l.pericia_tipo === "medica" || l.pericia_tipo === "tecnica" ? l.pericia_tipo : null,
     lidaEm: String(l.lida_em),
   };
 }

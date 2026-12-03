@@ -361,6 +361,11 @@ export interface AgendamentoResumo {
   /** O que o fluxo do VIOS vai criar junto e ao concluir (só a lista da Conferência traz). */
   fluxoPrevisto?: TarefaPrevista[];
   /**
+   * Prazo com fatal que o VIOS cria sem 2. REVISAR nem 3. PROTOCOLAR (só a lista da Conferência traz): vai só esta
+   * tarefa (ex.: INDICAR ROL DE TESTEMUNHAS) e a tela avisa.
+   */
+  soATarefaNoVios?: boolean;
+  /**
    * Prazo apertado (só a lista da Conferência traz): o Enviar vistado já passou (ou é hoje e o prazo é curto) e o robô
    * lança com este, o de hoje, apertando o Revisar e o Protocolar antes da fatal. Null quando vai o Enviar vistado.
    */

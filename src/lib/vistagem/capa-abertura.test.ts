@@ -11,6 +11,7 @@ import {
   materiaDoVios,
   montarCapa,
   orgaoDoVios,
+  ordinalPorExtenso,
   parteDoCliente,
   problemasParaOVios,
   resumoDaCapa,
@@ -122,6 +123,18 @@ describe("regras", () => {
     expect(separarVara("Gab. 06 - 23ª Câmara de Direito Privado")).toEqual({ vara: "23ª", tipo: "Câmara de Direito Privado" });
     expect(separarVara("Gab. 03 - 1ª Câmara Reservada de Direito Empresarial")).toEqual({ vara: "1ª", tipo: "Câmara Reservada de Direito Empresarial" });
     expect(separarVara("Gabinete 12 - Câmara Especial")).toEqual({ vara: null, tipo: "Câmara Especial" });
+    // 01/12/2026: TJMT com a câmara por extenso (1054622-24) e o Núcleo 4.0 de Execuções Fiscais do TJSP.
+    expect(separarVara("Terceira Câmara de Direito Privado", "Cuiabá")).toEqual({ vara: "3ª", tipo: "Câmara de Direito Privado" });
+    expect(separarVara("Vigésima Primeira Câmara Cível")).toEqual({ vara: "21ª", tipo: "Câmara Cível" });
+    expect(separarVara("Décima Câmara de Direito Público")).toEqual({ vara: "10ª", tipo: "Câmara de Direito Público" });
+    expect(separarVara("Unidade 3 - Núcleo 4.0 Execuções Fiscais Estaduais", "Campinas")).toEqual({
+      vara: "3ª",
+      tipo: "NUCLEO DE JUSTICA 4.0 - EXECUCOES FISCAIS ESTADUAIS",
+    });
+    expect(separarVara("Núcleo de Justiça 4.0 - Execuções Fiscais Estaduais")).toEqual({ vara: null, tipo: "NUCLEO DE JUSTICA 4.0 - EXECUCOES FISCAIS ESTADUAIS" });
+    // Sem ordinal no começo, nada muda ("Segunda" sozinha não é câmara).
+    expect(ordinalPorExtenso("Segunda")).toBe("Segunda");
+    expect(ordinalPorExtenso("Câmara Especial")).toBe("Câmara Especial");
     // 25/11/2026: a lista de tipos do VIOS não tem a cidade (vai no campo Cidade) nem o nome abreviado do eproc.
     expect(separarVara("1ª Vara do Trabalho de Hortolândia", "Hortolândia")).toEqual({ vara: "1ª", tipo: "Vara do Trabalho" });
     expect(separarVara("1ª Vara do Trabalho de Mogi das Cruzes", "Mogi das Cruzes")).toEqual({ vara: "1ª", tipo: "Vara do Trabalho" });

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
+  Bot,
   CalendarClock,
   CheckCircle2,
   Inbox,
@@ -33,6 +34,7 @@ import { SendingHealthStrip } from "./sending-health";
 import { useSendingHealth } from "./use-sending-health";
 import { useListMembers } from "./use-list-members";
 import { SendModeBadge } from "./send-mode";
+import { useHumanEngagement, type EngajamentoCampanha } from "./use-human-engagement";
 import {
   ClientLogoStack,
   MetricBand,
@@ -131,11 +133,14 @@ export function useCampaignSender(campaign: EmailCampaign | null): TeamMember | 
 function CampaignRow({
   campaign,
   stats,
+  engagement,
   audience,
   onOpen,
 }: {
   campaign: EmailCampaign;
   stats: EmailCampaignStats | undefined;
+  /** Aberturas e cliques de pessoas, sem os robôs de segurança (null enquanto carrega). */
+  engagement: EngajamentoCampanha | null;
   audience: CampaignAudience | null;
   onOpen: () => void;
 }) {
@@ -208,8 +213,14 @@ function CampaignRow({
             ) : (
               <FunnelBar label="Entregues" value={s.delivered} base={s.sent} tone="bg-[#347796]" />
             )}
-            <FunnelBar label="Abriram" value={s.opened} base={s.sent} tone="bg-[#47cdd0]" />
-            <FunnelBar label="Clicaram" value={s.clicked} base={s.sent} tone="bg-[#48466e]" />
+            <FunnelBar label="Abriram" value={engagement ? engagement.abriram : s.opened} base={s.sent} tone="bg-[#47cdd0]" />
+            <FunnelBar label="Clicaram" value={engagement ? engagement.clicaram : s.clicked} base={s.sent} tone="bg-[#48466e]" />
+            {engagement && engagement.aberturasAutomaticas + engagement.cliquesAutomaticos > 0 && (
+              <p className="flex items-center gap-1.5 pt-0.5 text-xs text-[#5a717b]">
+                <Bot className="size-3.5 shrink-0" />
+                {engagement.aberturasAutomaticas + engagement.cliquesAutomaticos} acessos de robô de segurança fora da conta
+              </p>
+            )}
           </>
         ) : campaign.status === "scheduled" ? (
           <p className="inline-flex items-center gap-2 text-sm text-[#48466e]">
@@ -257,22 +268,28 @@ export function CampaignsTab({ campaigns, stats, rdEmails, lists, contacts, onCh
     return map;
   }, [contacts, subscribedContacts, subscribed, lists, members]);
 
+  /** Aberturas e cliques de pessoas (sem os filtros de segurança dos servidores dos clientes). */
+  const sentIds = useMemo(() => campaigns.filter((c) => c.status === "sent" || c.status === "sending").map((c) => c.id), [campaigns]);
+  const engagement = useHumanEngagement(sentIds);
+
   const totals = useMemo(() => {
     const sent = campaigns.filter((c) => c.status === "sent");
     const sum = sent.reduce(
       (acc, c) => {
         const s = stats[c.id];
         if (!s) return acc;
+        const real = engagement?.get(c.id);
         acc.delivered += s.delivered;
-        acc.opened += s.opened;
-        acc.clicked += s.clicked;
+        acc.opened += real ? real.abriram : s.opened;
+        acc.clicked += real ? real.clicaram : s.clicked;
+        acc.automaticos += real ? real.aberturasAutomaticas + real.cliquesAutomaticos : 0;
         acc.base += s.sent;
         return acc;
       },
-      { delivered: 0, opened: 0, clicked: 0, base: 0 }
+      { delivered: 0, opened: 0, clicked: 0, automaticos: 0, base: 0 }
     );
     return { sentCount: sent.length, drafts: campaigns.filter((c) => c.status === "draft" || c.status === "failed").length, ...sum };
-  }, [campaigns, stats]);
+  }, [campaigns, stats, engagement]);
 
   const counts = useMemo(
     () => Object.fromEntries(FILTERS.map((f) => [f.id, campaigns.filter((c) => f.match(c.status)).length])) as Record<Filter, number>,
@@ -301,14 +318,18 @@ export function CampaignsTab({ campaigns, stats, rdEmails, lists, contacts, onCh
             icon: MailCheck,
             label: "Abertura média",
             value: totals.base ? `${pct(totals.opened, totals.base)}%` : "—",
-            hint: totals.base ? `${totals.opened} de ${totals.base} e-mails` : "aparece depois do 1º envio",
+            hint: totals.base ? `${totals.opened} de ${totals.base} e-mails · só pessoas` : "aparece depois do 1º envio",
           },
           {
             id: "cliques",
             icon: MousePointerClick,
             label: "Cliques",
             value: totals.base ? `${pct(totals.clicked, totals.base)}%` : "—",
-            hint: totals.base ? `${totals.clicked} pessoas clicaram` : "aparece depois do 1º envio",
+            hint: totals.base
+              ? `${totals.clicked} ${totals.clicked === 1 ? "pessoa clicou" : "pessoas clicaram"}${
+                  totals.automaticos ? ` · ${totals.automaticos} acessos de robô fora da conta` : ""
+                }`
+              : "aparece depois do 1º envio",
           },
         ]}
       />
@@ -366,6 +387,7 @@ export function CampaignsTab({ campaigns, stats, rdEmails, lists, contacts, onCh
               <CampaignRow
                 campaign={campaign}
                 stats={stats[campaign.id]}
+                engagement={engagement?.get(campaign.id) ?? null}
                 audience={audiences.get(campaign.listId) ?? null}
                 onOpen={() => {
                   setViewingId(campaign.id);

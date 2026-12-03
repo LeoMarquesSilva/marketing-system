@@ -20,6 +20,7 @@ import {
   Repeat,
   Scale,
   Sparkles,
+  TriangleAlert,
   Workflow,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -127,18 +128,41 @@ function marcosDoPrazo(item: AgendamentoResumo): MarcoRegua[] {
     (tarefa) => tarefa.quando === "criacao" && tarefa.nivel === 1 && tarefa.data && /revisar|protocolar/i.test(tarefa.nome)
   );
   const meio: MarcoRegua[] = cadeia.map((tarefa) => ({ rotulo: rotuloCurto(tarefa.nome), data: tarefa.data, dica: tarefa.nome }));
+  // Sem Revisar e Protocolar no VIOS, não há "Enviar": vai só a tarefa.
+  const rotulo = item.soATarefaNoVios ? "Tarefa · no VIOS" : "Enviar · no VIOS";
   return [
     item.enviarHoje
       ? {
-          rotulo: "Enviar · no VIOS",
+          rotulo,
           data: item.enviarHoje,
           tom: "marca",
           dica: `Vistado para ${formatarData(item.data)}, que já passou: o robô lança hoje.`,
         }
-      : { rotulo: "Enviar · no VIOS", data: item.data, tom: "marca", dica: "Data da tarefa que vai para o VIOS." },
+      : { rotulo, data: item.data, tom: "marca", dica: "Data da tarefa que vai para o VIOS." },
     ...meio.sort((a, b) => (a.data ?? "").localeCompare(b.data ?? "")),
     { rotulo: "Fatal", data: item.dataFatal, tom: "perigo" },
   ];
+}
+
+/**
+ * Prazo que o VIOS cria sem 2. REVISAR nem 3. PROTOCOLAR (ex.: INDICAR ROL DE TESTEMUNHAS): fica só a tarefa, e ninguém
+ * revisa nem protocola até a fatal (pedido de 02/12/2026, 1000332-10). Na Conferência, antes do robô; no Check, depois.
+ */
+export function AvisoSoATarefaNoVios({ item, depoisDoRobo = false }: { item: AgendamentoResumo; depoisDoRobo?: boolean }) {
+  const fatal = item.dataFatal ? formatarData(item.dataFatal) : "a fatal";
+  return (
+    <div role="note" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+      <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-amber-700" aria-hidden />
+      <div className="space-y-0.5">
+        <p className="font-semibold">{depoisDoRobo ? "No VIOS ficou só esta tarefa: sem Revisar e sem Protocolar" : "O VIOS não cria Revisar nem Protocolar para esta tarefa"}</p>
+        <p>
+          {depoisDoRobo
+            ? `Ninguém revisa nem protocola ${item.tarefa} até a fatal de ${fatal}. Confira se o prazo está coberto (ex.: uma MANIFESTAÇÃO - FLUXO D1 para o mesmo prazo).`
+            : `Vai só ${item.tarefa}, sem 2. REVISAR e 3. PROTOCOLAR até a fatal de ${fatal}. Se o prazo precisa de revisão e protocolo, inclua uma tarefa que os crie (ex.: MANIFESTAÇÃO - FLUXO D1).`}
+        </p>
+      </div>
+    </div>
+  );
 }
 
 /** Quem fica na tarefa, na agenda: fotos sobrepostas e o nome curto (o nome inteiro no título). */
@@ -425,6 +449,7 @@ export function CartoesTarefas({
 
             <div className="space-y-3 px-4 py-3.5">
               {item.ajustes?.length ? <AjustesDaTarefa ajustes={item.ajustes} /> : null}
+              {prazoComFatal && item.soATarefaNoVios ? <AvisoSoATarefaNoVios item={item} /> : null}
               {prazoComFatal ? (
                 <div className="space-y-1.5 rounded-md border border-[#e6eef0] bg-white px-3 py-2">
                   <ReguaDatas rotulo={`Datas de ${item.tarefa}`} hoje={hoje} marcos={marcosDoPrazo(item)} />

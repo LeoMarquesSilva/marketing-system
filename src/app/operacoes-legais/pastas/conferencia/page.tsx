@@ -1,14 +1,7 @@
-import type { Metadata } from "next";
-import { PastasClient } from "@/components/operacoes-legais/pastas/pastas-client";
+import { redirect } from "next/navigation";
+import { PASTAS_CHECK_PATH } from "@/lib/access-control";
 
-export const metadata: Metadata = {
-  title: "Abertura de Pastas · Conferência — ORQESTRAI",
-  description: "Pastas abertas no VIOS a conferir.",
-  robots: { index: false, follow: false },
-};
-
-export const dynamic = "force-dynamic";
-
+/** A antiga Conferência virou o Check da Central de Solicitações (02/12/2026): links antigos caem nele. */
 export default function Page() {
-  return <PastasClient visao="conferencia" />;
+  redirect(PASTAS_CHECK_PATH);
 }

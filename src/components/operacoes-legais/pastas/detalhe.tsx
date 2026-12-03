@@ -1,28 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  Ban,
-  CircleCheck,
-  ExternalLink,
-  FolderCheck,
-  Hand,
-  LoaderCircle,
-  PencilLine,
-  RotateCcw,
-  Undo2,
-  UserRoundMinus,
-} from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Ban, Bot, ClipboardCheck, ExternalLink, FolderCheck, LoaderCircle, PencilLine, RotateCcw, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ciDoLink } from "@/lib/pastas/regras";
-import type { AcaoSolicitacao, DadosDaSolicitacao, EstadoDaCentral, EventoDaSolicitacao, ListasDoFormulario, Solicitacao } from "@/lib/pastas/tipos";
+import { linkPastaVios } from "@/lib/vistagem/vios-links";
+import { ERROS_DO_CHECK, type AcaoSolicitacao, type DadosDaSolicitacao, type EventoDaSolicitacao, type ListasDoFormulario, type Solicitacao } from "@/lib/pastas/tipos";
+import { PASTAS_CHECK_PATH, PASTAS_SOLICITAR_PATH } from "@/lib/access-control";
+import { CapaParaAberturaDePasta } from "../vistagem/capa-abertura-ui";
 import { Seletor } from "../vistagem/seletor";
 import { Aviso, Carregando, Selo } from "../vistagem/ui";
 import { SeloStatus, SeloTipo, dataCurta, mensagemDeErro, pastasApi, quando } from "./comum";
 import { FormularioPedido, type ModoDoFormulario } from "./formulario";
+import { SituacaoNoRobo, TarefasDoPedido } from "./pedido-no-robo";
 
 interface Detalhe {
   solicitacao: Solicitacao;
@@ -31,7 +25,7 @@ interface Detalhe {
   linkCentral: string | null;
 }
 
-type Painel = "concluir" | "devolver" | "voltar" | "cancelar" | null;
+type Painel = "concluir" | "devolver" | "cancelar" | null;
 
 /** Só o que o formulário edita (o resto do pedido não vai na gravação). */
 function dadosDoPedido(s: Solicitacao): DadosDaSolicitacao {
@@ -82,18 +76,16 @@ function LinkVios({ link }: { link: string }) {
 
 /**
  * O pedido inteiro: dados do formulário, andamento, histórico e as ações que cabem agora. A tela que abriu recarrega a
- * lista quando algo muda (`aoMudar`).
+ * lista quando algo muda (`aoMudar`). O Check (A checar, Em revisão) se faz na aba Check, como na Vistagem.
  */
 export function DetalhePedido({
   id,
   listas,
-  central,
   aoFechar,
   aoMudar,
 }: {
   id: string | null;
   listas: ListasDoFormulario | null;
-  central: EstadoDaCentral | null;
   aoFechar: () => void;
   aoMudar: () => void;
 }) {
@@ -105,6 +97,7 @@ export function DetalhePedido({
   const [motivo, setMotivo] = useState("");
   const [inconsistencia, setInconsistencia] = useState("");
   const [formulario, setFormulario] = useState<ModoDoFormulario | null>(null);
+  const router = useRouter();
 
   const carregar = useCallback(async () => {
     if (!id) return;
@@ -141,7 +134,25 @@ export function DetalhePedido({
     }
   }
 
+  async function mandarAoRobo() {
+    if (!id) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      setDetalhe(await pastasApi.post<Detalhe>(`/${id}/robo`));
+      aoMudar();
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    } finally {
+      setSalvando(false);
+    }
+  }
+
   const s = detalhe?.solicitacao ?? null;
+  // Pedido novo (com o editor da Vistagem): tarefas, robô e capa. Os da Central do SharePoint seguem o formulário antigo.
+  const novo = Boolean(s?.escritorio);
+  const editarNaPagina = (acao: "editar" | "corrigir") => router.push(`${PASTAS_SOLICITAR_PATH}?pedido=${id}&acao=${acao}`);
+  const noCheck = Boolean(s && (s.status === "conferir" || s.status === "revisar") && (detalhe?.acoes.includes("conferir") ?? false));
   // Mesmo objeto enquanto o pedido não muda: o formulário só recomeça quando abre.
   const inicialDoFormulario = useMemo(() => (s ? dadosDoPedido(s) : null), [s]);
   const pode =(acao: AcaoSolicitacao) => Boolean(detalhe?.acoes.includes(acao));
@@ -187,10 +198,12 @@ export function DetalhePedido({
                 {[s.inconsistencia, s.inconsistenciaMotivo].filter(Boolean).join(": ") || "Sem o motivo."}
               </Aviso>
             ) : null}
-            {s?.sharepointErro ? <Aviso tom="erro" titulo="A última gravação na Central do SharePoint falhou">{s.sharepointErro}</Aviso> : null}
-            {s?.sharepointPendente && central && !central.gravar ? (
-              <Aviso tom="info">A gravação na Central do SharePoint está desligada: a última mudança ficou só no ORQESTRAI.</Aviso>
+            {s?.status === "revisar" && s.checkErro ? (
+              <Aviso tom="alerta" titulo={`Erro apontado no Check${s.checkErro.por ? ` por ${s.checkErro.por}` : ""} em ${quando(s.checkErro.em)}`}>
+                <b className="font-medium">{ERROS_DO_CHECK.find((erro) => erro.valor === s.checkErro?.tipo)?.rotulo ?? "Erro"}:</b> {s.checkErro.descricao}
+              </Aviso>
             ) : null}
+            {s?.sharepointErro ? <Aviso tom="erro" titulo="A última gravação na Central do SharePoint falhou">{s.sharepointErro}</Aviso> : null}
             {s?.sharepointAnexos ? (
               <Aviso tom="info">
                 Este pedido tem anexos na Central do SharePoint.{" "}
@@ -204,36 +217,73 @@ export function DetalhePedido({
 
             {s ? (
               <>
-                <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-                  <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
-                  <Linha rotulo="Tipo de ação">{s.tipoAcao ?? "—"}</Linha>
-                  <Linha rotulo="Departamento">{s.departamento ?? "—"}</Linha>
-                  <Linha rotulo="Área / equipe">{s.area ?? "—"}</Linha>
-                  <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
-                  <Linha rotulo="Descrição">{s.descricao || "—"}</Linha>
-                  <Linha rotulo="Enviar">
-                    <Etapa {...s.enviar} />
-                  </Linha>
-                  <Linha rotulo="Revisar">
-                    <Etapa {...s.revisar} />
-                  </Linha>
-                  <Linha rotulo="Protocolo">
-                    <Etapa {...s.protocolo} />
-                  </Linha>
-                </dl>
-
-                <section className="space-y-1.5">
-                  <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Publicação / observação / fluxo de agendamento</h3>
-                  <div className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3 text-sm">
-                    {s.observacao || "—"}
-                  </div>
-                </section>
+                {novo ? (
+                  <>
+                    <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                      <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
+                      <Linha rotulo="Ação">{s.tipoAcao ?? "—"}</Linha>
+                      <Linha rotulo="Área">{s.escritorio ?? "—"}</Linha>
+                      {s.pastaCi ? (
+                        <Linha rotulo="Pasta no VIOS">
+                          <LinkVios link={linkPastaVios(s.pastaCi)} />
+                        </Linha>
+                      ) : null}
+                      <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
+                      {s.dataReferencia ? <Linha rotulo="Intimação">{dataCurta(s.dataReferencia)}</Linha> : null}
+                    </dl>
+                    <section className="space-y-1.5">
+                      <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Tarefas pedidas</h3>
+                      <TarefasDoPedido tarefas={s.tarefas ?? []} criadas={s.robo?.tarefas} />
+                    </section>
+                    {s.observacao ? (
+                      <section className="space-y-1.5">
+                        <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Observação para a controladoria</h3>
+                        <div className="whitespace-pre-wrap break-words rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3 text-sm">{s.observacao}</div>
+                      </section>
+                    ) : null}
+                    <SituacaoNoRobo s={s} />
+                    {s.status === "pendente" && !s.pastaCi && detalhe?.acoes.includes("concluir") ? (
+                      <section className="space-y-1.5">
+                        <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Capa para a abertura no VIOS</h3>
+                        <CapaParaAberturaDePasta key={s.id} publicacaoId={s.id} base={`/api/operacoes-legais/pastas/${s.id}/capa`} />
+                      </section>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+                      <Linha rotulo="Cliente">{s.cliente ?? "—"}</Linha>
+                      <Linha rotulo="Tipo de ação">{s.tipoAcao ?? "—"}</Linha>
+                      <Linha rotulo="Departamento">{s.departamento ?? "—"}</Linha>
+                      <Linha rotulo="Área / equipe">{s.area ?? "—"}</Linha>
+                      <Linha rotulo="Demanda de risco">{s.demandaRisco ? <Selo tom="perigo">Demanda de risco</Selo> : "Não"}</Linha>
+                      <Linha rotulo="Descrição">{s.descricao || "—"}</Linha>
+                      <Linha rotulo="Enviar">
+                        <Etapa {...s.enviar} />
+                      </Linha>
+                      <Linha rotulo="Revisar">
+                        <Etapa {...s.revisar} />
+                      </Linha>
+                      <Linha rotulo="Protocolo">
+                        <Etapa {...s.protocolo} />
+                      </Linha>
+                    </dl>
+    
+                    <section className="space-y-1.5">
+                      <h3 className="text-xs font-semibold uppercase text-[#285f7a]">Publicação / observação / fluxo de agendamento</h3>
+                      <div className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3 text-sm">
+                        {s.observacao || "—"}
+                      </div>
+                    </section>
+    
+                  </>
+                )}
 
                 <dl className="grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2 border-t border-[#e6eef0] pt-3 text-sm">
-                  <Linha rotulo="Com quem">{s.assumidoPor ? `${s.assumidoPor}${s.assumidoEm ? ` desde ${quando(s.assumidoEm)}` : ""}` : "Ninguém assumiu ainda"}</Linha>
                   <Linha rotulo="No VIOS">{s.linkVios ? <LinkVios link={s.linkVios} /> : "—"}</Linha>
-                  {s.feitoEm ? <Linha rotulo="Feito">{`${s.feitoPor ?? "—"} em ${quando(s.feitoEm)}`}</Linha> : null}
-                  {s.conferidoEm ? <Linha rotulo="Conferido">{`${s.conferidoPor ?? "—"} em ${quando(s.conferidoEm)}`}</Linha> : null}
+                  {s.feitoEm ? <Linha rotulo="Aberto no VIOS">{`${s.feitoPor ?? "—"} em ${quando(s.feitoEm)}`}</Linha> : null}
+                  {s.conferidoEm ? <Linha rotulo="Check OK">{`${s.conferidoPor ?? "—"} em ${quando(s.conferidoEm)}${s.checkNota ? `: ${s.checkNota}` : ""}`}</Linha> : null}
+                  {s.assumidoPor && s.origem === "sharepoint" ? <Linha rotulo="Na Central, com">{s.assumidoPor}</Linha> : null}
                   {s.canceladoEm ? <Linha rotulo="Cancelado">{`${s.canceladoPor ?? "—"} em ${quando(s.canceladoEm)}${s.canceladoMotivo ? `: ${s.canceladoMotivo}` : ""}`}</Linha> : null}
                   {s.sharepointStatus ? <Linha rotulo="Na Central">{`Status “${s.sharepointStatus}”`}</Linha> : null}
                 </dl>
@@ -268,7 +318,7 @@ export function DetalhePedido({
                   </Button>
                   <Button size="sm" onClick={() => void agir("concluir", { link })} disabled={salvando || !link.trim()}>
                     <FolderCheck />
-                    Enviar para a conferência
+                    Enviar para o Check
                   </Button>
                 </div>
               </div>
@@ -295,17 +345,17 @@ export function DetalhePedido({
                 </div>
               </div>
             ) : null}
-            {painel === "voltar" || painel === "cancelar" ? (
+            {painel === "cancelar" ? (
               <div className="space-y-2 rounded-md border border-[#dce9eb] bg-[#fbfdfd] p-3">
-                <p className="text-sm font-medium">{painel === "voltar" ? "O que falta para cumprir? O pedido volta para quem fez." : "Por que cancelar este pedido?"}</p>
+                <p className="text-sm font-medium">Por que cancelar este pedido?</p>
                 <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={3} autoFocus />
                 <div className="flex justify-end gap-2">
                   <Button variant="ghost" size="sm" onClick={abrirPainel(null)}>
                     Voltar
                   </Button>
-                  <Button size="sm" variant={painel === "cancelar" ? "destructive" : "default"} onClick={() => void agir(painel, { motivo })} disabled={salvando || !motivo.trim()}>
-                    {painel === "voltar" ? <Undo2 /> : <Ban />}
-                    {painel === "voltar" ? "Voltar para o cadastro" : "Cancelar o pedido"}
+                  <Button size="sm" variant="destructive" onClick={() => void agir("cancelar", { motivo })} disabled={salvando || !motivo.trim()}>
+                    <Ban />
+                    Cancelar o pedido
                   </Button>
                 </div>
               </div>
@@ -323,15 +373,9 @@ export function DetalhePedido({
                   </Button>
                 ) : null}
                 {pode("editar") ? (
-                  <Button variant="outline" size="sm" onClick={() => setFormulario("editar")} disabled={salvando}>
+                  <Button variant="outline" size="sm" onClick={() => (novo ? editarNaPagina("editar") : setFormulario("editar"))} disabled={salvando}>
                     <PencilLine />
                     Editar
-                  </Button>
-                ) : null}
-                {pode("soltar") ? (
-                  <Button variant="outline" size="sm" onClick={() => void agir("soltar")} disabled={salvando}>
-                    <UserRoundMinus />
-                    Soltar
                   </Button>
                 ) : null}
               </div>
@@ -343,16 +387,22 @@ export function DetalhePedido({
                     Reabrir
                   </Button>
                 ) : null}
-                {pode("voltar") ? (
-                  <Button variant="outline" size="sm" onClick={abrirPainel("voltar")} disabled={salvando}>
-                    <Undo2 />
-                    Voltar para o cadastro
+                {noCheck ? (
+                  <Button size="sm" onClick={() => router.push(`${PASTAS_CHECK_PATH}?aberto=${id}`)} disabled={salvando}>
+                    <ClipboardCheck />
+                    Abrir no Check
                   </Button>
                 ) : null}
-                {pode("conferir") ? (
-                  <Button size="sm" onClick={() => void agir("conferir")} disabled={salvando}>
-                    <CircleCheck />
-                    Conferido: cumprido
+                {pode("tirar") ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void agir("tirar")}
+                    disabled={salvando}
+                    title="Volta às Pendências para seguir à mão (o que já estiver na fila do robô continua lá)"
+                  >
+                    <Undo2 />
+                    Tirar do robô
                   </Button>
                 ) : null}
                 {pode("devolver") ? (
@@ -361,10 +411,10 @@ export function DetalhePedido({
                     Devolver ao jurídico
                   </Button>
                 ) : null}
-                {pode("assumir") ? (
-                  <Button variant={pode("concluir") && s.assumidoPor ? "outline" : "default"} size="sm" onClick={() => void agir("assumir")} disabled={salvando}>
-                    <Hand />
-                    {s.assumidoPor ? "Pegar para mim" : "Assumir"}
+                {pode("concluir") && novo ? (
+                  <Button variant="outline" size="sm" onClick={() => void mandarAoRobo()} disabled={salvando} title="Abre a pasta (se ainda não existe) e lança as tarefas pelo robô">
+                    <Bot />
+                    Mandar ao robô
                   </Button>
                 ) : null}
                 {pode("concluir") ? (
@@ -374,7 +424,7 @@ export function DetalhePedido({
                   </Button>
                 ) : null}
                 {pode("corrigir") ? (
-                  <Button size="sm" onClick={() => setFormulario("corrigir")} disabled={salvando}>
+                  <Button size="sm" onClick={() => (novo ? editarNaPagina("corrigir") : setFormulario("corrigir"))} disabled={salvando}>
                     <PencilLine />
                     Corrigir e reenviar
                   </Button>

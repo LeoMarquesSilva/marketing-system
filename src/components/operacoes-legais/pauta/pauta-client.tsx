@@ -39,7 +39,8 @@ import { CartaoDoDia, type ComAlertas } from "./cartao-do-dia";
 import { DetalheAudiencia, type NavegacaoNaLista } from "./detalhe-audiencia";
 import { ExportarPautaDialog } from "./exportar-pauta";
 
-const COLUNAS = "lg:grid lg:grid-cols-[4.25rem_minmax(0,1.75fr)_minmax(0,1.25fr)_minmax(0,1.2fr)_8.5rem_minmax(0,1.05fr)] lg:items-center lg:gap-4";
+// A coluna do compromisso vem logo depois do cliente e da parte contrária (pedido da equipe, 01/12/2026).
+const COLUNAS = "lg:grid lg:grid-cols-[4.25rem_minmax(0,1.75fr)_7.5rem_minmax(0,1.25fr)_minmax(0,1.2fr)_8.5rem_minmax(0,1.05fr)] lg:items-center lg:gap-4";
 const PERIODOS = [
   { value: "7", label: "7 dias" },
   { value: "15", label: "15 dias" },
@@ -395,7 +396,8 @@ function Pauta() {
         <Painel data-tour="pt-pauta-lista">
           <div className={cn("hidden border-b border-[#e6eef0] bg-white px-4 py-2 text-xs font-medium text-muted-foreground", COLUNAS)}>
             <span>Hora</span>
-            <span>Audiência</span>
+            <span>Cliente e parte contrária</span>
+            <span>Compromisso</span>
             <span>Onde</span>
             <span>Quem vai</span>
             <span>Sala</span>
@@ -646,20 +648,22 @@ function LinhaDaAudiencia({ item, pessoas, contexto, aoAbrir }: { item: ComAlert
         <span className="flex min-w-0 items-start gap-2.5">
           <LogoCliente aud={a} tamanho="md" className={cn("mt-0.5", cancelada && "opacity-60")} />
           <span className="block min-w-0">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className={cn("truncate text-sm font-semibold", cancelada && "text-muted-foreground line-through")}>{cliente(a)}</span>
-              <SeloTipo aud={a} />
+            {/* A parte contrária na mesma linha do cliente, sem quebrar (pedido da equipe, 01/12/2026). */}
+            <span
+              className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap"
+              title={a.parteContraria ? `${cliente(a)} × ${a.parteContraria}` : undefined}
+            >
+              <span className={cn("max-w-[65%] shrink-0 truncate text-sm font-semibold", cancelada && "text-muted-foreground line-through")}>{cliente(a)}</span>
+              {a.parteContraria ? <span className="min-w-0 truncate text-sm text-muted-foreground">× {a.parteContraria}</span> : null}
             </span>
-            {a.parteContraria ? (
-              <span className="mt-0.5 block truncate text-xs text-muted-foreground" title={`Parte contrária: ${a.parteContraria}`}>
-                × {a.parteContraria}
-              </span>
-            ) : null}
             <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
               <CnjNoTribunal cnj={a.cnj} tribunal={a.tribunal} />
               <LinkDoVios aud={a} />
             </span>
           </span>
+        </span>
+        <span className="block">
+          <SeloTipo aud={a} className="text-[13px]" />
         </span>
         <Onde aud={a} />
         <Dupla aud={a} pessoas={pessoas} respostas={contexto.respostas?.get(a.id)} />

@@ -574,8 +574,8 @@ function ItemConferencia({
         acao === "validar"
           ? corpo.central
             ? corpo.central.itemId
-              ? `Sem pasta no VIOS: pedido de abertura de pasta criado na Central do SharePoint (item ${corpo.central.itemId}).`
-              : "Sem pasta no VIOS: a Central do SharePoint não respondeu. Veja em Abertura de pasta."
+              ? "Sem pasta no VIOS: pedido criado na Central de Solicitações (o robô abre a pasta e lança as tarefas)."
+              : "Sem pasta no VIOS: o pedido de abertura não foi criado. Veja em Abertura de pasta."
             : `${corpo.enviadas} tarefa(s) enviada(s) ao robô${corpo.simulado ? " em modo simulação" : ""}.`
           : acao === "reenviar"
             ? `${corpo.enviadas} tarefa(s) reenviada(s) ao robô para gravar no VIOS.`

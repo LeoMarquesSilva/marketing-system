@@ -3,7 +3,7 @@ import * as XLSX from "xlsx-js-style";
 import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
 import { local } from "./agenda";
 import { nomeDoCliente } from "./exportacao";
-import { ROTULO_TIPO, type Audiencia, type PessoaPauta } from "./tipos";
+import { rotuloDoCompromisso, type Audiencia, type PessoaPauta } from "./tipos";
 
 /**
  * Excel da pauta para mandar ao cliente (30/11/2026), no padrão das exportações do sistema: título navy, cabeçalho,
@@ -82,7 +82,7 @@ function responsavel(aud: Audiencia, pessoas: Map<string, PessoaPauta>): string 
 }
 
 function evento(aud: Audiencia): string {
-  const rotulo = aud.tipo === "previa" ? "Prévia (alinhamento)" : ROTULO_TIPO[aud.tipo];
+  const rotulo = aud.tipo === "previa" ? "Prévia (alinhamento)" : rotuloDoCompromisso(aud);
   return aud.situacao === "cancelada" ? `${rotulo} · CANCELADA` : rotulo;
 }
 

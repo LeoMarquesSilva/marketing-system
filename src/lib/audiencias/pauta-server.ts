@@ -190,6 +190,7 @@ const esquemaCampos = z.object({
   observacao: z.string().trim().max(500).nullable().optional(),
   linkSala: z.string().trim().url().max(500).nullable().optional(),
   naoComparecer: z.boolean().optional(),
+  periciaTipo: z.enum(["medica", "tecnica"]).nullable().optional(),
 });
 
 /**
@@ -207,6 +208,9 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
   if (d.linkSala !== undefined) Object.assign(campos, { link_sala: d.linkSala || null, link_fonte: d.linkSala ? "manual" : null, link_fonte_data: null });
   const mudouComparecimento = d.naoComparecer !== undefined && d.naoComparecer !== antes.naoComparecer;
   if (mudouComparecimento) campos.nao_comparecer = d.naoComparecer;
+  // Perícia médica ou técnica (01/12/2026): quem conhece o processo acerta quando o VIOS não diz.
+  const mudouPericia = d.periciaTipo !== undefined && antes.tipo === "pericia" && d.periciaTipo !== antes.periciaTipo;
+  if (mudouPericia) campos.pericia_tipo = d.periciaTipo;
   // Correspondente (contratação externa): ele vira o titular e a titular do escritório passa a backup. Tirando o
   // correspondente, a backup volta a titular e a backup volta a ser a da dupla da pasta (o auxiliar), se houver.
   const correspondenteAntes = antes.correspondente?.trim() || null;
@@ -220,7 +224,7 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
   if (!Object.keys(campos).length) return antes;
   const { error } = await db().from("aud_audiencias").update(campos).eq("id", id);
   if (error) falhou("completar a audiência", error);
-  const outros = Object.keys(campos).filter((c) => !["correspondente", "titular_id", "backup_id", "nao_comparecer"].includes(c));
+  const outros = Object.keys(campos).filter((c) => !["correspondente", "titular_id", "backup_id", "nao_comparecer", "pericia_tipo"].includes(c));
   if (outros.length) await registrarHistorico(id, "completada", { para: outros.join(", "), feitoPor: ator.nome });
   if (mudouComparecimento)
     await registrarHistorico(id, d.naoComparecer ? "não compareceremos (BP)" : "voltamos a comparecer", {
@@ -228,6 +232,10 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
       feitoPor: ator.nome,
     });
   if (mudouCorrespondente) await registrarHistorico(id, "correspondente", { de: correspondenteAntes, para: correspondente, feitoPor: ator.nome });
+  if (mudouPericia) {
+    const nome = (t: string | null | undefined) => (t === "medica" ? "médica" : t === "tecnica" ? "técnica" : "sem tipo");
+    await registrarHistorico(id, "tipo da perícia", { de: nome(antes.periciaTipo), para: nome(d.periciaTipo), feitoPor: ator.nome });
+  }
   const atualizada = await umaAudiencia(id);
   if (mudouCorrespondente) await avisarCorrespondente(atualizada, correspondenteAntes);
   return atualizada;

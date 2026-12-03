@@ -9,7 +9,7 @@ export interface HomePerson {
   avatarUrl: string | null;
 }
 
-export type HomePendingKind = "bp-awards" | "pesquisa" | "festa" | "ficha" | "reels" | "vistagem";
+export type HomePendingKind = "bp-awards" | "pesquisa" | "festa" | "convites-festa" | "ficha" | "reels" | "vistagem";
 
 /** Algo que espera uma ação da própria pessoa. */
 export interface HomePending {

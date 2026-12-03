@@ -3,7 +3,22 @@
 import { useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { Ban, BriefcaseBusiness, CircleCheck, ClipboardCheck, FolderPlus, FolderSymlink, LoaderCircle, RotateCcw, UserRound } from "lucide-react";
+import {
+  Ban,
+  Bot,
+  BotOff,
+  BriefcaseBusiness,
+  CircleCheck,
+  ClipboardCheck,
+  FileWarning,
+  FolderPlus,
+  FolderSymlink,
+  Hand,
+  LoaderCircle,
+  RotateCcw,
+  Share2,
+  TriangleAlert,
+} from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { canSeePastasPath } from "@/lib/access-control";
 import { authFetch } from "@/lib/auth-fetch";
@@ -46,7 +61,7 @@ export function mensagemDeErro(erro: unknown): string {
 
 /* ------------------------------------------------------------------ acesso */
 
-/** A tela abre para quem pode: Solicitações para quem pede; a fila e a conferência, para o cadastro. */
+/** A tela abre para quem pode: Solicitar cadastro e Solicitações para quem pede; Pendências e Check, para a controladoria. */
 export function AcessoPastas({ children }: { children: ReactNode }) {
   const { user, profile, loading } = useAuth();
   const router = useRouter();
@@ -114,26 +129,62 @@ export function SeloTipo({ tipo }: { tipo: TipoSolicitacao }) {
   );
 }
 
-/** Corrigido pelo jurídico depois da última devolução (volta à fila com destaque). */
+/** Corrigido pelo jurídico depois da última devolução (volta às Pendências com destaque). */
 export function foiCorrigido(s: Pick<Solicitacao, "status" | "corrigidoEm" | "devolvidoEm">): boolean {
   return s.status === "pendente" && Boolean(s.corrigidoEm) && (!s.devolvidoEm || s.corrigidoEm! >= s.devolvidoEm);
 }
 
-export function SeloStatus({ s }: { s: Pick<Solicitacao, "status" | "assumidoPor" | "corrigidoEm" | "devolvidoEm"> }) {
+/**
+ * Por que o pedido está nas Pendências da controladoria: corrigido pelo jurídico, capa incompleta para o robô, o robô
+ * não conseguiu (erro, tirado dele, devolvido pelo Check, abertura desligada), ainda não foi ao robô (envio desligado)
+ * ou veio da Central do SharePoint (Power Apps e fluxos do Samuel), que a controladoria faz à mão.
+ */
+export type MotivoDaPendencia = "corrigido" | "capa" | "robo" | "aguardando" | "sharepoint";
+
+export function motivoDaPendencia(s: Pick<Solicitacao, "status" | "corrigidoEm" | "devolvidoEm" | "robo" | "escritorio" | "origem">): MotivoDaPendencia | null {
+  if (s.status !== "pendente") return null;
+  if (foiCorrigido(s)) return "corrigido";
+  if (s.robo?.situacao === "capa") return "capa";
+  if (s.robo && s.robo.situacao !== "fila" && s.robo.situacao !== "feito") return "robo";
+  // Pedido da Central do SharePoint (ou antigo, sem a área da Vistagem): não vai ao robô.
+  if (s.origem === "sharepoint" || !s.escritorio) return "sharepoint";
+  return "aguardando";
+}
+
+export const ROTULO_MOTIVO: Record<MotivoDaPendencia, string> = {
+  corrigido: "Corrigido pelo jurídico",
+  capa: "Capa incompleta",
+  robo: "O robô não concluiu",
+  aguardando: "Aguardando o envio ao robô",
+  sharepoint: "Da Central do SharePoint",
+};
+
+const ESTILO_MOTIVO: Record<MotivoDaPendencia, { tom: TomSelo; icone: LucideIcon }> = {
+  corrigido: { tom: "alerta", icone: RotateCcw },
+  capa: { tom: "alerta", icone: FileWarning },
+  robo: { tom: "perigo", icone: BotOff },
+  aguardando: { tom: "neutro", icone: Hand },
+  sharepoint: { tom: "neutro", icone: Share2 },
+};
+
+export function SeloStatus({ s }: { s: Pick<Solicitacao, "status" | "corrigidoEm" | "devolvidoEm" | "robo" | "escritorio" | "origem"> }) {
   switch (s.status) {
-    case "pendente":
-      if (foiCorrigido(s)) return <Selo tom="alerta" icone={RotateCcw}>Corrigido pelo jurídico</Selo>;
-      return s.assumidoPor ? (
-        <Selo tom="marca" icone={UserRound} titulo={`Assumido por ${s.assumidoPor}`}>
-          Com {primeiroNome(s.assumidoPor)}
+    case "pendente": {
+      const motivo = motivoDaPendencia(s) ?? "aguardando";
+      return (
+        <Selo tom={ESTILO_MOTIVO[motivo].tom} icone={ESTILO_MOTIVO[motivo].icone} titulo={s.robo?.erro ?? undefined}>
+          {ROTULO_MOTIVO[motivo]}
         </Selo>
-      ) : (
-        <Selo tom="alerta">Na fila, sem dono</Selo>
       );
+    }
+    case "robo":
+      return <Selo tom="marca" icone={Bot}>{ROTULO_STATUS.robo}</Selo>;
     case "corrigir":
       return <Selo tom="perigo" icone={RotateCcw}>{ROTULO_STATUS.corrigir}</Selo>;
     case "conferir":
       return <Selo tom="ia" icone={ClipboardCheck}>{ROTULO_STATUS.conferir}</Selo>;
+    case "revisar":
+      return <Selo tom="alerta" icone={TriangleAlert}>{ROTULO_STATUS.revisar}</Selo>;
     case "cumprido":
       return <Selo tom="sucesso" icone={CircleCheck}>{ROTULO_STATUS.cumprido}</Selo>;
     case "cancelado":

@@ -8,6 +8,8 @@ import {
   classeDasEtiquetas,
   comResponsavelFixoDaArea,
   observacaoDaRepeticao,
+  INFORMAR_DA_PARCELA,
+  chaveDoCaminho,
   problemaNaRecorrencia,
   repeteTodoMes,
   responsavelFixoDaArea,
@@ -952,8 +954,40 @@ describe("COMPROVAR PAGAMENTO recorrente, todo mês (pedido de 24/11/2026)", () 
     expect(new Set(resultado.itens.map((item) => `${item.responsavel}|${item.revisor}|${item.tarefaId}`))).toEqual(
       new Set(["Advogada Exemplo|Revisor Exemplo|452"])
     );
-    expect(resultado.itens[0].fluxoDatas).toHaveLength(2);
-    expect(resultado.itens[1].fluxoDatas).toEqual([{ caminho: ["COMPROVAR PAGAMENTO", "2. REVISAR"], responsaveis: ["Revisor Exemplo"] }]);
+    expect(resultado.itens[0].fluxoDatas).toHaveLength(3);
+    expect(resultado.itens[1].fluxoDatas).toEqual([
+      { caminho: ["COMPROVAR PAGAMENTO", "2. REVISAR"], responsaveis: ["Revisor Exemplo"] },
+      { caminho: [INFORMAR_DA_PARCELA], data: "2026-12-18" },
+    ]);
+  });
+
+  it("o INFORMAR CLIENTE + INTERESSE RECURSAL + GUIA de cada parcela vai 5 dias úteis antes do Enviar dela (02/12/2026)", () => {
+    const resultado = validarAgendamentos([comprovar({ repeticoes: meses("2026-12-30", "2027-01-29", "2027-02-26") })], contexto);
+    const informar = (item: { fluxoDatas: { caminho: string[]; data?: string }[] }) => item.fluxoDatas.find((d) => d.caminho[0] === INFORMAR_DA_PARCELA)?.data;
+    expect(resultado.ok && resultado.itens.map((item) => [item.data, informar(item)])).toEqual([
+      ["2026-11-25", "2026-11-18"],
+      ["2026-12-25", "2026-12-18"],
+      ["2027-01-26", "2027-01-19"],
+      ["2027-02-23", "2027-02-16"],
+    ]);
+  });
+
+  it("a data do INFORMAR escolhida pelo jurídico fica; nunca antes de hoje; só se o fluxo do tipo cria o INFORMAR", () => {
+    const escolhida = validarAgendamentos(
+      [comprovar({ repeticoes: meses("2026-12-30"), fluxoDatas: [{ caminho: [INFORMAR_DA_PARCELA], data: "2026-11-23" }] })],
+      contexto
+    );
+    expect(escolhida.ok && escolhida.itens[0].fluxoDatas).toEqual([{ caminho: [INFORMAR_DA_PARCELA], data: "2026-11-23" }]);
+    expect(escolhida.ok && escolhida.itens[1].fluxoDatas).toEqual([{ caminho: [INFORMAR_DA_PARCELA], data: "2026-12-18" }]);
+    // Vistada em 20/11: a 1ª parcela (Enviar 25/11) teria o INFORMAR em 18/11, que já passou; vai hoje.
+    const hoje = validarAgendamentos([comprovar({ repeticoes: meses("2026-12-30"), fluxoDatas: [] })], { ...contexto, hoje: "2026-11-20" });
+    expect(hoje.ok && hoje.itens[0].fluxoDatas).toEqual([{ caminho: [INFORMAR_DA_PARCELA], data: "2026-11-20" }]);
+    // O fluxo do tipo não cria o INFORMAR: nada a pôr.
+    const semInformar = validarAgendamentos([comprovar({ repeticoes: meses("2026-12-30"), fluxoDatas: [] })], {
+      ...contexto,
+      caminhosDaTarefa: () => new Set([chaveDoCaminho(["2. REVISAR"])]),
+    });
+    expect(semInformar.ok && semInformar.itens.map((item) => item.fluxoDatas)).toEqual([[], []]);
   });
 
   it("a data mudada pela pessoa vale como está, com a origem do calendário; os meses vão em ordem de data", () => {
@@ -972,6 +1006,8 @@ describe("COMPROVAR PAGAMENTO recorrente, todo mês (pedido de 24/11/2026)", () 
     for (const entrada of [comprovar({ repeticoes: [] }), comprovar(), comprovar({ repeticoes: null })]) {
       const resultado = validarAgendamentos([entrada], contexto);
       expect(resultado.ok && resultado.itens.map((item) => item.observacao)).toEqual(["Parcela do acordo"]);
+      // Sem repetição, o INFORMAR fica com a data do VIOS.
+      expect(resultado.ok && resultado.itens[0].fluxoDatas).toHaveLength(2);
     }
     const contestacao = validarAgendamentos([comprovar({ tarefa: "CONTESTAÇÃO", tarefaId: "900", fluxoDatas: [], repeticoes: meses("2026-12-30") })], contexto);
     expect(contestacao.ok && contestacao.itens).toHaveLength(1);

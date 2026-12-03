@@ -230,7 +230,7 @@ export interface SituacaoImportacao {
   envios: EnvioVios[];
   /** Gravação no VIOS simulada (padrão) ou real. */
   gravacaoSimulada: boolean;
-  recorte: { areas: string[] | null; grupos: string[] | null };
+  recorte: { areas: string[] | null; grupos: string[] | null; gruposTodasAreas: string[] };
   totalProcessos: number;
 }
 

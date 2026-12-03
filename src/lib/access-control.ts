@@ -59,7 +59,8 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   { key: "/operacoes-legais/processos", label: "Processos e Pessoas (cadastro, autos, Rec. Crédito)", manualOnly: true },
   { key: "/operacoes-legais/processos/trabalhista", label: "Carteira Trabalhista (só os processos trabalhistas: saneamento, autos e acordos)", manualOnly: true },
   { key: "/operacoes-legais/pauta", label: "Pauta de Audiências (distribuição, troca de titular e backup)", manualOnly: true },
-  { key: "/operacoes-legais/pastas", label: "Abertura de Pastas · tratar os pedidos (fila do cadastro e conferência)", manualOnly: true },
+  { key: "/operacoes-legais/pastas", label: "Central de Solicitações · controladoria (Pendências e Check)", manualOnly: true },
+  { key: "/operacoes-legais/mala-direta", label: "Mala Direta · controladoria (validar, SharePoint, protocolo e modelos)", manualOnly: true },
   { key: "/operacoes-legais/planner", label: "Planner de Operações Legais", manualOnly: true },
   { key: "/eventos", label: "Gestão de eventos" },
   { key: "/facilities", label: "Gestão de Fornecedores e Prestadores de Serviços (Facilities)", manualOnly: true },
@@ -98,10 +99,28 @@ export const TRABALHISTA_KEY = "/operacoes-legais/processos/trabalhista";
 export const PESSOAS_PATH = "/operacoes-legais/pessoas";
 /** Pauta de Audiências: advogados, coordenação e controladoria (liberação própria, fora do "só admin" de Operações Legais). */
 export const PAUTA_KEY = "/operacoes-legais/pauta";
-/** Abertura de Pastas: a chave é de quem trata (cadastro e conferência); pedir é aberto às áreas jurídicas. */
+/**
+ * Central de Solicitações (antes "Central de Solicitações"): a chave é da controladoria (Pendências e Check); solicitar é
+ * aberto às áreas jurídicas.
+ */
 export const PASTAS_KEY = "/operacoes-legais/pastas";
-/** Solicitações (pedir e acompanhar os próprios pedidos): a única tela de Abertura de Pastas sem a chave. */
+/** Solicitações (acompanhar os próprios pedidos) e Solicitar cadastro: as telas da Central sem a chave. */
 export const PASTAS_SOLICITACOES_PATH = "/operacoes-legais/pastas/solicitacoes";
+/** Solicitar cadastro: o pedido de abertura de pasta, com as tarefas no editor da Vistagem. */
+export const PASTAS_SOLICITAR_PATH = "/operacoes-legais/pastas/solicitacoes/novo";
+/** Check da Central: o que o robô fez, como o Check da Vistagem. */
+export const PASTAS_CHECK_PATH = "/operacoes-legais/pastas/check";
+/**
+ * Mala Direta: a chave é da controladoria (validar, SharePoint, protocolo e modelos); pedir uma mala direta e conferir
+ * os próprios processos é aberto a quem pede abertura de pasta (as áreas jurídicas).
+ */
+export const MALA_DIRETA_KEY = "/operacoes-legais/mala-direta";
+/** Nova mala direta (o pedido do jurídico). */
+export const MALA_DIRETA_NOVA_PATH = "/operacoes-legais/mala-direta/nova";
+/** Conferência do jurídico: os processos de cada advogado responsável. */
+export const MALA_DIRETA_CONFERENCIA_PATH = "/operacoes-legais/mala-direta/conferencia";
+/** Modelos (.docx): só a controladoria. */
+export const MALA_DIRETA_MODELOS_PATH = "/operacoes-legais/mala-direta/modelos";
 export const OPS_PLANNER_KEY = "/operacoes-legais/planner";
 export const TEAM_SURVEYS_KEY = "/operacoes-legais/pesquisas";
 export const ICP_KEY = "/icp";
@@ -573,7 +592,7 @@ export function isPautaPath(pathname: string): boolean {
   return pathname === PAUTA_KEY || pathname.startsWith(`${PAUTA_KEY}/`);
 }
 
-/** Abertura de Pastas, tratar os pedidos (fila do cadastro e conferência): admin ou liberação manual em Usuários. */
+/** Central de Solicitações, a parte da controladoria (Pendências e Check): admin ou liberação manual em Usuários. */
 export function hasPastasAccess(profile: AccessProfile | null | undefined): boolean {
   if (!profile) return false;
   if (isAdminRole(profile)) return true;
@@ -610,10 +629,37 @@ export function isPastasPath(pathname: string): boolean {
   return pathname === PASTAS_KEY || pathname.startsWith(`${PASTAS_KEY}/`);
 }
 
-/** Solicitações abre para quem pode pedir; a fila e a conferência, só para quem trata. */
+/** Solicitar cadastro e Solicitações abrem para quem pode pedir; as Pendências e o Check, só para a controladoria. */
 export function canSeePastasPath(profile: AccessProfile | null | undefined, pathname: string): boolean {
   if (pathname === PASTAS_SOLICITACOES_PATH || pathname.startsWith(`${PASTAS_SOLICITACOES_PATH}/`)) return canRequestPastas(profile);
   return hasPastasAccess(profile);
+}
+
+/** Onde a Central abre: a controladoria nas Pendências; quem pede, em Solicitar cadastro. */
+export function entradaDaCentral(profile: AccessProfile | null | undefined): string {
+  return hasPastasAccess(profile) ? PASTAS_KEY : PASTAS_SOLICITAR_PATH;
+}
+
+/** Mala Direta, a parte da controladoria: admin ou liberação manual em Usuários. */
+export function hasMalaDiretaAccess(profile: AccessProfile | null | undefined): boolean {
+  if (!profile) return false;
+  if (isAdminRole(profile)) return true;
+  return Boolean(profile.permissions?.includes(MALA_DIRETA_KEY));
+}
+
+/** Pedir uma mala direta e conferir os próprios processos: a controladoria e quem pede abertura de pasta. */
+export function canRequestMalaDireta(profile: AccessProfile | null | undefined): boolean {
+  return hasMalaDiretaAccess(profile) || canRequestPastas(profile);
+}
+
+export function isMalaDiretaPath(pathname: string): boolean {
+  return pathname === MALA_DIRETA_KEY || pathname.startsWith(`${MALA_DIRETA_KEY}/`);
+}
+
+/** Os modelos são só da controladoria; o resto (lista, nova, conferência e a página do lote) abre para quem pede. */
+export function canSeeMalaDiretaPath(profile: AccessProfile | null | undefined, pathname: string): boolean {
+  if (pathname === MALA_DIRETA_MODELOS_PATH || pathname.startsWith(`${MALA_DIRETA_MODELOS_PATH}/`)) return hasMalaDiretaAccess(profile);
+  return canRequestMalaDireta(profile);
 }
 
 /** Painel de Vistagem e agendamento: admin ou liberação manual em Usuários. */

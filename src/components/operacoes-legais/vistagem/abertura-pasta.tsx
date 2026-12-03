@@ -5,7 +5,7 @@ import { ChevronRight, CircleAlert, ExternalLink, FolderPlus, LoaderCircle, Rota
 import { Button } from "@/components/ui/button";
 import { authFetch } from "@/lib/auth-fetch";
 import { ROTULO_ETIQUETA } from "@/lib/vistagem/agendamento";
-import { ehAberturaDePasta, linkDoItemNaCentral } from "@/lib/vistagem/central";
+import { ehAberturaDePasta, ehPedidoDePasta, linkDoItemNaCentral } from "@/lib/vistagem/central";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import type { ConferenciaItem, PublicacaoResumo } from "@/lib/vistagem/types";
 import { IconeTribunal, LogoGrupo, SeloArea } from "./marcas";
@@ -22,18 +22,19 @@ export function SeloAberturaDePasta({ publicacao }: { publicacao: Pick<Publicaca
   );
 }
 
-/** Item da Central do SharePoint (abre em nova aba). */
+/** O pedido na Central de Solicitações (ou, nas antigas, o item da Central do SharePoint), em nova aba. */
 export function LinkItemCentral({ itemId }: { itemId: string }) {
+  const pedido = ehPedidoDePasta(itemId);
   return (
     <a
       href={linkDoItemNaCentral(itemId)}
       target="_blank"
       rel="noopener noreferrer"
-      title="Abrir o item na Central do SharePoint (nova aba)"
-      aria-label={`Abrir o item ${itemId} na Central do SharePoint (nova aba)`}
+      title={pedido ? "Abrir o pedido na Central de Solicitações (nova aba)" : "Abrir o item na Central do SharePoint (nova aba)"}
+      aria-label={pedido ? "Abrir o pedido na Central de Solicitações (nova aba)" : `Abrir o item ${itemId} na Central do SharePoint (nova aba)`}
       className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[#347796] hover:text-[#285f7a] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]/50"
     >
-      <span className="tabular-nums">Item {itemId} na Central</span>
+      <span className="tabular-nums">{pedido ? "Pedido na Central de Solicitações" : `Item ${itemId} na Central`}</span>
       <ExternalLink className="size-3" aria-hidden />
     </a>
   );
@@ -51,7 +52,7 @@ export function SituacaoNaCentral({ publicacao }: { publicacao: Pick<PublicacaoR
   }
   return (
     <Selo tom={publicacao.centralErro ? "perigo" : "alerta"} icone={CircleAlert}>
-      {publicacao.centralErro ? "Não chegou à Central" : "Enviando à Central"}
+      {publicacao.centralErro ? "O pedido de abertura não foi criado" : "Criando o pedido de abertura"}
     </Selo>
   );
 }

@@ -352,12 +352,16 @@ export async function tipoDeTarefaPorNome(nome: string): Promise<TipoDaTarefaNov
  * `tarefas`: o que o robô cria na pasta nova depois de abri-la (a ATUALIZAÇÃO DE CADASTRO); o robô antigo ignora.
  */
 export async function enfileirarAberturaDePasta(pedido: {
-  publicacaoId: string;
+  /** Origem: a publicação sem pasta (Triagem Manual) ou o pedido da Central de Solicitações. */
+  publicacaoId?: string;
+  pedidoId?: string;
   capa: CapaDoVios;
   autor: string;
   data: string;
   simular: boolean;
   tarefas?: TarefaDaAbertura[];
+  /** Pedido da Central de Solicitações: a chave do grupo (as tarefas esperam esta linha pelo `depende_de`). */
+  grupo?: string;
 }): Promise<string> {
   const { data, error } = await sama()
     .from("vios_agendamentos")
@@ -372,7 +376,13 @@ export async function enfileirarAberturaDePasta(pedido: {
       pasta: pedido.capa.cnj ?? "",
       pasta_tipo: "Processo",
       simular: pedido.simular,
-      abertura: { publicacao_id: pedido.publicacaoId, capa: pedido.capa, ...(pedido.tarefas?.length ? { tarefas: pedido.tarefas } : {}) },
+      abertura: {
+        ...(pedido.publicacaoId ? { publicacao_id: pedido.publicacaoId } : {}),
+        ...(pedido.pedidoId ? { pedido_id: pedido.pedidoId } : {}),
+        capa: pedido.capa,
+        ...(pedido.tarefas?.length ? { tarefas: pedido.tarefas } : {}),
+      },
+      ...(pedido.grupo ? { grupo: pedido.grupo, chave_idempotencia: pedido.grupo, origem_sistema: "orquestrai-pastas" } : {}),
     })
     .select("id")
     .single();
@@ -384,12 +394,21 @@ export async function enfileirarAberturaDePasta(pedido: {
 }
 
 /** Pedidos de abertura de uma publicação, do mais novo para o mais antigo. Sem a coluna no SAMA, nenhum. */
-export async function aberturasDaPublicacao(publicacaoId: string): Promise<PedidoDeAbertura[]> {
+export function aberturasDaPublicacao(publicacaoId: string): Promise<PedidoDeAbertura[]> {
+  return aberturasPor("publicacao_id", publicacaoId);
+}
+
+/** Pedidos de abertura de um pedido da Central de Solicitações (abertura.pedido_id), do mais novo para o mais antigo. */
+export function aberturasDoPedido(pedidoId: string): Promise<PedidoDeAbertura[]> {
+  return aberturasPor("pedido_id", pedidoId);
+}
+
+async function aberturasPor(campo: "publicacao_id" | "pedido_id", id: string): Promise<PedidoDeAbertura[]> {
   const { data, error } = await sama()
     .from("vios_agendamentos")
     .select("id, status, erro, simular, responsavel, resultado, criado_em, atualizado_em, abertura")
     .eq("operacao", "abrir_pasta")
-    .eq("abertura->>publicacao_id", publicacaoId)
+    .eq(`abertura->>${campo}`, id)
     .order("criado_em", { ascending: false })
     .limit(5);
   if (error) {

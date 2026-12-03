@@ -135,7 +135,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
     // Viewers por área podem também ser colaboradores de conteúdo. O acesso
     // específico a Férias, às Postagens da equipe, ao Planner de Operações
-    // Legais e à Abertura de Pastas (o advogado pede pela área) deve prevalecer
+    // Legais e à Central de Solicitações (o advogado pede pela área) deve prevalecer
     // sobre o redirect legado abaixo.
     if (
       profile &&

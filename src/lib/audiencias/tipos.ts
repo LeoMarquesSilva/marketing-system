@@ -114,7 +114,30 @@ export interface Audiencia {
   exCliente: boolean;
   /** "Não compareceremos (BP)": fica na pauta com selo, fora da distribuição, do WhatsApp e do Outlook. */
   naoComparecer: boolean;
+  /** Na perícia: médica ou técnica (pelo texto da tarefa no VIOS ou escolhido na tela); null = não se sabe. */
+  periciaTipo: PericiaTipo | null;
   lidaEm: string;
+}
+
+export type PericiaTipo = "medica" | "tecnica";
+
+/**
+ * O compromisso na coluna da pauta e a cor (pedido da equipe, 01/12/2026): audiência (UNA, inicial, instrução,
+ * conciliação), sessão (sessão e julgamento), perícia médica, perícia técnica, perícia sem o tipo e a prévia.
+ */
+export type GrupoDoCompromisso = "audiencia" | "sessao" | "pericia_medica" | "pericia_tecnica" | "pericia" | "previa";
+
+export function grupoDoCompromisso(aud: Pick<Audiencia, "tipo" | "periciaTipo">): GrupoDoCompromisso {
+  if (aud.tipo === "pericia") return aud.periciaTipo === "medica" ? "pericia_medica" : aud.periciaTipo === "tecnica" ? "pericia_tecnica" : "pericia";
+  if (aud.tipo === "sessao" || aud.tipo === "julgamento") return "sessao";
+  if (aud.tipo === "previa") return "previa";
+  return "audiencia";
+}
+
+/** "UNA", "Instrução", "Perícia médica"… */
+export function rotuloDoCompromisso(aud: Pick<Audiencia, "tipo" | "periciaTipo">): string {
+  if (aud.tipo === "pericia" && aud.periciaTipo) return aud.periciaTipo === "medica" ? "Perícia médica" : "Perícia técnica";
+  return ROTULO_TIPO[aud.tipo];
 }
 
 /** Um alerta de uma audiência na pauta ou na distribuição. */

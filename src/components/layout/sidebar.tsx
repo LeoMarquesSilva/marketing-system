@@ -13,7 +13,7 @@ import {
   type VisibleNavFeature,
   type VisibleNavFront,
 } from "@/lib/navigation";
-import { NavBadgePill, sumBadges, useNavBadges } from "@/components/layout/nav-badges";
+import { NavBadgePill, sumBadges, useNavBadges, useNavExtras } from "@/components/layout/nav-badges";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { NotificationsBell } from "@/components/layout/notifications-bell";
 import { InstrucoesInstalacaoDialog, useInstalarApp } from "@/components/layout/instalar-app";
@@ -200,7 +200,8 @@ export function Sidebar({ expanded, onExpandedChange }: SidebarProps) {
   const { profile, signOut } = useAuth();
   const badgeFor = useNavBadges();
 
-  const nav = useMemo(() => buildNav(profile), [profile]);
+  const navExtras = useNavExtras();
+  const nav = useMemo(() => buildNav(profile, navExtras), [profile, navExtras]);
   const features = useMemo(() => nav.flatMap((front) => front.features), [nav]);
   const activeHref = findActiveHref(
     pathname,

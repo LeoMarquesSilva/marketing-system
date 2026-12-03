@@ -7,7 +7,7 @@ import { AGENTES_LAUDO, BASES_ADICIONAL, DECISOES, GRAUS, SITUACOES_PRESCRICAO, 
  */
 
 export type TipoCampo = "texto" | "texto_longo" | "data" | "valor" | "percentual" | "lista" | "booleano" | "opcao";
-export type TabelaCampo = "processo" | "credito" | "trabalhista";
+export type TabelaCampo = "processo" | "credito" | "trabalhista" | "contencioso";
 export type OrigemCampo = "vios" | "novo";
 export type ValorCampo = string | number | boolean | string[] | null;
 export type Valores = Record<string, ValorCampo>;
@@ -24,6 +24,10 @@ export const GRUPOS_CAMPO = [
   { id: "decisoes", rotulo: "Laudo e decisões" },
   { id: "prescricao", rotulo: "Prescrição" },
   { id: "risco", rotulo: "Risco trabalhista" },
+  { id: "decisoes_contencioso", rotulo: "Decisões e garantia do juízo" },
+  { id: "tributario", rotulo: "Tributário" },
+  { id: "insolvencia", rotulo: "Insolvência" },
+  { id: "contratos", rotulo: "Contrato discutido" },
   { id: "andamento", rotulo: "Síntese e andamento" },
 ] as const;
 
@@ -61,6 +65,62 @@ export const NATUREZAS_CREDITO = [
   { valor: "extraconcursal", rotulo: "Extraconcursal" },
   { valor: "nao_se_aplica", rotulo: "Não se aplica" },
 ];
+
+export const RESULTADOS_SENTENCA = [
+  { valor: "procedente", rotulo: "Procedente" },
+  { valor: "parcialmente_procedente", rotulo: "Parcialmente procedente" },
+  { valor: "improcedente", rotulo: "Improcedente" },
+  { valor: "extinto_sem_merito", rotulo: "Extinto sem resolução do mérito" },
+  { valor: "acordo_homologado", rotulo: "Acordo homologado" },
+];
+export const ESFERAS = [
+  { valor: "federal", rotulo: "Federal" },
+  { valor: "estadual", rotulo: "Estadual" },
+  { valor: "municipal", rotulo: "Municipal" },
+];
+export const TIPOS_GARANTIA = [
+  { valor: "deposito_judicial", rotulo: "Depósito judicial" },
+  { valor: "seguro_garantia", rotulo: "Seguro-garantia" },
+  { valor: "fianca_bancaria", rotulo: "Fiança bancária" },
+  { valor: "penhora", rotulo: "Penhora de bens" },
+  { valor: "nenhuma", rotulo: "Sem garantia" },
+];
+export const SIM_NAO = [
+  { valor: "sim", rotulo: "Sim" },
+  { valor: "nao", rotulo: "Não" },
+];
+export const TIPOS_INSOLVENCIA = [
+  { valor: "recuperacao_judicial", rotulo: "Recuperação judicial" },
+  { valor: "recuperacao_extrajudicial", rotulo: "Recuperação extrajudicial" },
+  { valor: "falencia", rotulo: "Falência" },
+];
+export const CLASSES_CREDITO = [
+  { valor: "trabalhista", rotulo: "Classe I: trabalhista" },
+  { valor: "garantia_real", rotulo: "Classe II: garantia real" },
+  { valor: "quirografario", rotulo: "Classe III: quirografário" },
+  { valor: "me_epp", rotulo: "Classe IV: ME/EPP" },
+  { valor: "extraconcursal", rotulo: "Extraconcursal" },
+  { valor: "fiscal", rotulo: "Fiscal" },
+];
+export const SITUACOES_CREDITO = [
+  { valor: "listado", rotulo: "Listado pelo devedor" },
+  { valor: "habilitado", rotulo: "Habilitado" },
+  { valor: "divergencia", rotulo: "Divergência apresentada" },
+  { valor: "impugnado", rotulo: "Impugnado" },
+  { valor: "retificado", rotulo: "Retificado" },
+  { valor: "nao_listado", rotulo: "Não listado" },
+];
+export const SITUACOES_PLANO = [
+  { valor: "nao_apresentado", rotulo: "Não apresentado" },
+  { valor: "apresentado", rotulo: "Apresentado" },
+  { valor: "aprovado", rotulo: "Aprovado em assembleia" },
+  { valor: "homologado", rotulo: "Homologado" },
+  { valor: "rejeitado", rotulo: "Rejeitado" },
+  { valor: "em_cumprimento", rotulo: "Em cumprimento" },
+  { valor: "convolado_falencia", rotulo: "Convolado em falência" },
+];
+
+const contencioso = { tabela: "contencioso" as const };
 
 export const CAMPOS: CampoProcesso[] = [
   // Identificação
@@ -203,6 +263,37 @@ export const CAMPOS: CampoProcesso[] = [
   campo("risco_total", "Risco: total", "risco", "valor", "novo", { tabela: "trabalhista" }),
   campo("observacoes_trabalhista", "Observações (trabalhista)", "risco", "texto_longo", "novo", { tabela: "trabalhista" }),
 
+  // Contencioso (Cível, Tributário, Contratos, Insolvência e as demais áreas sem roteiro próprio)
+  campo("decisoes_relevantes", "Decisões relevantes (tutela, sentença, acórdão)", "decisoes_contencioso", "texto_longo", "novo", contencioso),
+  campo("resultado_sentenca", "Resultado da sentença", "decisoes_contencioso", "opcao", "novo", { ...contencioso, opcoes: RESULTADOS_SENTENCA }),
+  campo("transito_julgado", "Trânsito em julgado", "decisoes_contencioso", "data", "novo", contencioso),
+  campo("deposito_judicial", "Depósito judicial / garantia do juízo", "decisoes_contencioso", "valor", "novo", contencioso),
+  // Tributário
+  campo("tributo", "Tributo", "tributario", "texto", "novo", contencioso),
+  campo("esfera", "Esfera", "tributario", "opcao", "novo", { ...contencioso, opcoes: ESFERAS }),
+  campo("numero_cda", "CDA / auto de infração / processo administrativo", "tributario", "texto", "novo", contencioso),
+  campo("periodo_apuracao", "Período de apuração", "tributario", "texto", "novo", contencioso),
+  campo("valor_debito", "Valor do débito discutido", "tributario", "valor", "novo", contencioso),
+  campo("garantia_tipo", "Garantia", "tributario", "opcao", "novo", { ...contencioso, opcoes: TIPOS_GARANTIA }),
+  campo("garantia_valor", "Valor da garantia", "tributario", "valor", "novo", contencioso),
+  campo("exigibilidade_suspensa", "Exigibilidade suspensa", "tributario", "opcao", "novo", { ...contencioso, opcoes: SIM_NAO }),
+  campo("tese", "Tese / tema repetitivo", "tributario", "texto_longo", "novo", contencioso),
+  // Insolvência
+  campo("tipo_insolvencia", "Tipo do processo de insolvência", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: TIPOS_INSOLVENCIA }),
+  campo("administrador_judicial", "Administrador judicial", "insolvencia", "texto", "novo", contencioso),
+  campo("classe_credito", "Classe do crédito", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: CLASSES_CREDITO }),
+  campo("valor_credito", "Valor do crédito (listado/habilitado)", "insolvencia", "valor", "novo", contencioso),
+  campo("situacao_credito", "Situação do crédito", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: SITUACOES_CREDITO }),
+  campo("data_deferimento", "Deferimento do processamento / decretação", "insolvencia", "data", "novo", contencioso),
+  campo("situacao_plano", "Plano de recuperação", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: SITUACOES_PLANO }),
+  campo("data_agc", "Assembleia geral de credores", "insolvencia", "data", "novo", contencioso),
+  // Contratos
+  campo("contrato_discutido", "Contrato discutido", "contratos", "texto", "novo", contencioso),
+  campo("data_contrato", "Data do contrato", "contratos", "data", "novo", contencioso),
+  campo("valor_contrato", "Valor do contrato", "contratos", "valor", "novo", contencioso),
+  campo("obrigacao_discutida", "Obrigação / cláusula discutida", "contratos", "texto_longo", "novo", contencioso),
+  campo("multa_contratual", "Multa contratual", "contratos", "valor", "novo", contencioso),
+
   // Síntese e andamento
   campo("objeto", "Objeto", "andamento", "texto_longo", "vios", { colunasVios: ["Objeto"] }),
   campo("sintese", "Observações (síntese do processo)", "andamento", "texto_longo", "vios", {
@@ -232,6 +323,7 @@ export function camposDoGrupo(grupo: GrupoCampo): CampoProcesso[] {
 export const COLUNAS_PROCESSO = CAMPOS.filter((item) => item.tabela === "processo").map((item) => item.chave);
 export const COLUNAS_CREDITO = CAMPOS.filter((item) => item.tabela === "credito").map((item) => item.chave);
 export const COLUNAS_TRABALHISTA = CAMPOS.filter((item) => item.tabela === "trabalhista").map((item) => item.chave);
+export const COLUNAS_CONTENCIOSO = CAMPOS.filter((item) => item.tabela === "contencioso").map((item) => item.chave);
 
 /* ------------------------------------------------------------ valores */
 

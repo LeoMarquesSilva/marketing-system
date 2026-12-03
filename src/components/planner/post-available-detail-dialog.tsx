@@ -21,6 +21,7 @@ import { ArtCarousel, artSlideKind } from "@/components/planner/art-carousel";
 import { BankPriorityPanel } from "@/components/planner/bank-priority-panel";
 import { BankCopyPanel } from "@/components/planner/bank-copy-panel";
 import { ArtReviewPanel } from "@/components/planner/art-review-panel";
+import { ArtDownloadPanel } from "@/components/planner/art-download-panel";
 import type { BankDetailContext } from "@/lib/content-bank/types";
 import { cleanBankTitle } from "@/lib/content-bank/priority";
 import { stripSourceSuffix } from "@/lib/content-generator/related";
@@ -153,6 +154,8 @@ export function PostAvailableDetailDialog({
   const isWordLink = Boolean(wordId || (wordUrl && /\.docx?(\?|$)/i.test(wordUrl)));
   const inBank = Boolean(bank) && !isAlreadyPosted;
   const slides = (bank?.files ?? []).map((file) => ({ id: file.id, url: file.url, name: file.name, kind: artSlideKind(file.contentType) }));
+  // Arte subiu na tarefa: baixa direto daqui (imagens para o Instagram, PDF para o LinkedIn).
+  const hasArtFiles = inBank && !isReel && (bank?.files.length ?? 0) > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -178,7 +181,9 @@ export function PostAvailableDetailDialog({
               ? "Corrija o dia da postagem no calendário ou devolva o item ao banco."
               : isReel
                 ? "Baixe os arquivos, copie legenda e mensagem e registre a publicação."
-                : "Use o link da arte para baixar e depois registre a postagem."}
+                : hasArtFiles
+                  ? "Baixe as imagens e o PDF, copie a legenda e registre a postagem."
+                  : "Use o link da arte para baixar e depois registre a postagem."}
           </DialogDescription>
         </DialogHeader>
 
@@ -238,6 +243,7 @@ export function PostAvailableDetailDialog({
                   <BankPriorityPanel key={bank.id} bank={bank} />
                 </div>
               </div>
+              {hasArtFiles ? <ArtDownloadPanel files={bank.files} title={displayTitle} folderUrl={request.art_link} /> : null}
               {!isReel ? <ArtReviewPanel key={`revisao-${bank.id}`} requestId={bank.id} hasArt={bank.files.length > 0} /> : null}
               <BankCopyPanel key={`textos-${bank.id}`} bank={bank} />
             </>
@@ -245,7 +251,7 @@ export function PostAvailableDetailDialog({
 
           {isReel ? (
             <ReelPublicationPanel request={request} checklistItems={checklistItems} />
-          ) : (
+          ) : hasArtFiles ? null : (
             <div className="min-w-0">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
                 Link da arte

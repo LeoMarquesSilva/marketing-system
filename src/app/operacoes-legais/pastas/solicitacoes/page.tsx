@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { PastasClient } from "@/components/operacoes-legais/pastas/pastas-client";
 
 export const metadata: Metadata = {
-  title: "Abertura de Pastas · Solicitações — ORQESTRAI",
-  description: "Pedidos de abertura de pasta e de serviço.",
+  title: "Central de Solicitações · Solicitações — ORQESTRAI",
+  description: "Os pedidos de cadastro e o andamento de cada um.",
   robots: { index: false, follow: false },
 };
 

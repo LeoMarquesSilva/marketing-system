@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CircleCheck, CircleHelp, CircleX, Clock, ExternalLink, ListFilter, LoaderCircle, MapPin, MessageCircle, Mail, Search, Video, X } from "lucide-react";
+import { Check, CircleCheck, CircleHelp, CircleX, Clock, Copy, ExternalLink, ListFilter, LoaderCircle, MapPin, MessageCircle, Mail, Search, Video, X } from "lucide-react";
 import { Avatar as AvatarUi, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/auth-context";
 import { hasPautaAccess } from "@/lib/access-control";
 import { authFetch } from "@/lib/auth-fetch";
 import { cidadeDoOrgao, local, opcoesDeTroca, type Contexto } from "@/lib/audiencias/agenda";
-import { ROTULO_MODALIDADE, ROTULO_TIPO, type Audiencia, type Papel, type PessoaPauta, type RespostaConvite } from "@/lib/audiencias/tipos";
+import { ROTULO_MODALIDADE, ROTULO_TIPO, grupoDoCompromisso, rotuloDoCompromisso, type Audiencia, type GrupoDoCompromisso, type Papel, type PessoaPauta, type RespostaConvite } from "@/lib/audiencias/tipos";
 import type { DadosDaPauta } from "@/lib/audiencias/pauta-server";
 import { cn } from "@/lib/utils";
 import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
@@ -204,11 +204,34 @@ export function LogoCliente({ aud, tamanho = "sm", className }: { aud: Pick<Audi
   return <LogoGrupo grupo={aud.grupoCliente || aud.cliente} tamanho={tamanho} className={className} />;
 }
 
-export function SeloTipo({ aud }: { aud: Audiencia }) {
+/**
+ * Cor de cada compromisso, igual em todas as telas (pedido da equipe, 01/12/2026; mais forte no mesmo dia, porque as
+ * claras ficavam parecidas): azul para as audiências (UNA, inicial, instrução, conciliação), roxo para sessão e
+ * julgamento, vermelho para perícia médica, laranja para perícia técnica, cinza para a perícia sem o tipo e verde para
+ * a prévia. Fundo cheio com letra branca.
+ */
+export const COR_DO_COMPROMISSO: Record<GrupoDoCompromisso, string> = {
+  audiencia: "border-[#1d5fa8] bg-[#1d5fa8] text-white",
+  sessao: "border-[#7339b8] bg-[#7339b8] text-white",
+  pericia_medica: "border-[#c0213f] bg-[#c0213f] text-white",
+  pericia_tecnica: "border-[#e07a0c] bg-[#e07a0c] text-white",
+  pericia: "border-[#5f717a] bg-[#5f717a] text-white",
+  previa: "border-[#5a8a12] bg-[#5a8a12] text-white",
+};
+
+export function SeloTipo({ aud, className }: { aud: Audiencia; className?: string }) {
+  const cancelada = aud.situacao === "cancelada";
   return (
-    <Selo tom={aud.situacao === "cancelada" ? "neutro" : "ia"} titulo={aud.tipoDescricao ?? undefined}>
-      {ROTULO_TIPO[aud.tipo]}
-    </Selo>
+    <span
+      title={aud.tipoDescricao ?? undefined}
+      className={cn(
+        "inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-semibold leading-tight",
+        cancelada ? "border-[#e1e7ea] bg-[#f4f6f7] text-muted-foreground line-through" : COR_DO_COMPROMISSO[grupoDoCompromisso(aud)],
+        className
+      )}
+    >
+      {rotuloDoCompromisso(aud)}
+    </span>
   );
 }
 
@@ -426,35 +449,68 @@ export function LinkDoVios({ aud, className }: { aud: Audiencia; className?: str
 
 /**
  * O número do processo que abre a consulta pública do tribunal em nova aba, como na Vistagem (lupa + número). Onde
- * a consulta é só por formulário, o clique também copia o número para colar. Dentro de linha clicável: não abre a
- * audiência. Sem endereço conhecido, fica só o número.
+ * a consulta é só por formulário, o clique também copia o número para colar. Ao lado, o botão de copiar o número
+ * (pedido da equipe, 02/12/2026: com o número virando link, ficou difícil selecionar). Dentro de linha clicável: nem
+ * o link nem o botão abrem a audiência. Sem endereço conhecido, fica só o número, também com o botão de copiar.
  */
 export function CnjNoTribunal({ cnj, tribunal = null, className }: { cnj: string; tribunal?: string | null; className?: string }) {
   const consulta = consultaProcessual(tribunal, cnj);
-  if (!consulta) return <span className={cn("font-mono tabular-nums", className)}>{cnj}</span>;
+  if (!consulta)
+    return (
+      <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+        <span className={cn("font-mono tabular-nums", className)}>{cnj}</span>
+        <CopiarCnj cnj={cnj} />
+      </span>
+    );
   const dica = consulta.copiar
     ? `Abrir ${consulta.onde}: o número (${consulta.copiar}) vai copiado, é só colar no campo do processo`
     : `Abrir o processo ${consulta.onde}`;
   return (
-    <a
-      href={consulta.url}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={dica}
+    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+      <a
+        href={consulta.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={dica}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (consulta.copiar) void navigator.clipboard?.writeText(consulta.copiar);
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+        className={cn(
+          "inline-flex items-center gap-1 rounded-sm font-mono tabular-nums underline decoration-current/40 underline-offset-2 hover:text-[#0f5f9e] hover:decoration-[#0f5f9e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]",
+          className
+        )}
+      >
+        <Search className="size-3 shrink-0" aria-hidden />
+        {cnj}
+        <span className="sr-only"> ({consulta.copiar ? `abre ${consulta.onde} em nova aba e copia o número` : `abre ${consulta.onde} em nova aba`})</span>
+      </a>
+      <CopiarCnj cnj={cnj} />
+    </span>
+  );
+}
+
+/** Botão pequeno que copia o número do processo; vira um "✓" por 1,5 s. Não abre a linha em que está. */
+function CopiarCnj({ cnj }: { cnj: string }) {
+  const [copiado, setCopiado] = useState(false);
+  return (
+    <button
+      type="button"
+      title={copiado ? "Copiado" : "Copiar o número do processo"}
+      aria-label={copiado ? "Número do processo copiado" : `Copiar o número do processo ${cnj}`}
       onClick={(e) => {
         e.stopPropagation();
-        if (consulta.copiar) void navigator.clipboard?.writeText(consulta.copiar);
+        void navigator.clipboard?.writeText(cnj).then(() => {
+          setCopiado(true);
+          window.setTimeout(() => setCopiado(false), 1500);
+        });
       }}
       onKeyDown={(e) => e.stopPropagation()}
-      className={cn(
-        "inline-flex items-center gap-1 rounded-sm font-mono tabular-nums underline decoration-current/40 underline-offset-2 hover:text-[#0f5f9e] hover:decoration-[#0f5f9e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]",
-        className
-      )}
+      className="inline-grid size-5 shrink-0 cursor-pointer place-items-center rounded-sm text-muted-foreground transition-colors duration-150 hover:bg-[#e6eef0] hover:text-[#0f5f9e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]"
     >
-      <Search className="size-3 shrink-0" aria-hidden />
-      {cnj}
-      <span className="sr-only"> ({consulta.copiar ? `abre ${consulta.onde} em nova aba e copia o número` : `abre ${consulta.onde} em nova aba`})</span>
-    </a>
+      {copiado ? <Check className="size-3.5 text-emerald-600" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+    </button>
   );
 }
 
@@ -484,11 +540,14 @@ export function TrocaDialog({
   const [motivo, setMotivo] = useState(MOTIVOS[0]!);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
+  // Na troca da titular, a titular atual (em geral, a dona do processo, que não pode ir) pode ficar de backup.
+  const [atualParaBackup, setAtualParaBackup] = useState(false);
 
   useEffect(() => {
     if (aberto) {
       setEscolhida(null);
       setErro(null);
+      setAtualParaBackup(false);
       setMotivo(aud && !(papel === "titular" ? aud.titularId : aud.backupId) ? "Pasta sem responsável" : MOTIVOS[0]!);
     }
   }, [aberto, aud, papel]);
@@ -498,12 +557,22 @@ export function TrocaDialog({
   const opcao = opcoes.find((o) => o.pessoa.id === escolhida) ?? null;
   const outro = papel === "titular" ? aud.backupId : aud.titularId;
 
+  // A titular atual pode ir para backup quando a troca é da titular, há uma titular e ela não é a escolhida.
+  const podeIrParaBackup = papel === "titular" && Boolean(atual) && Boolean(escolhida) && escolhida !== atual;
+
   async function confirmar() {
     if (!escolhida || !aud) return;
     setSalvando(true);
     setErro(null);
     try {
-      const { audiencia } = await pautaApi.post<{ audiencia: Audiencia }>(`/${aud.id}/troca`, { papel, pessoaId: escolhida, motivo });
+      let { audiencia } = await pautaApi.post<{ audiencia: Audiencia }>(`/${aud.id}/troca`, { papel, pessoaId: escolhida, motivo });
+      if (podeIrParaBackup && atualParaBackup && atual) {
+        ({ audiencia } = await pautaApi.post<{ audiencia: Audiencia }>(`/${aud.id}/troca`, {
+          papel: "backup",
+          pessoaId: atual,
+          motivo: "Responsável pelo processo fica de backup",
+        }));
+      }
       aoTrocar(audiencia);
       aoFechar();
     } catch (e) {
@@ -559,6 +628,18 @@ export function TrocaDialog({
             })}
           </div>
           {opcao?.estado === "choque" ? <Aviso tom="erro">{opcao.pessoa.nomeCurto} tem outra audiência nesse horário. Escolha outra pessoa.</Aviso> : null}
+          {podeIrParaBackup && atual && opcao?.estado !== "choque" ? (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-[#dce9eb] bg-white px-3 py-2.5 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#347796]" checked={atualParaBackup} onChange={(e) => setAtualParaBackup(e.target.checked)} />
+              <span>
+                <span className="font-medium">Deixar {pessoas.get(atual)?.nomeCurto ?? "a titular atual"} como backup</span>
+                <span className="block text-xs text-muted-foreground">
+                  Quando a responsável pelo processo não pode ir e acompanha de longe.
+                  {aud.backupId && aud.backupId !== atual && aud.backupId !== escolhida ? ` Sai da backup: ${pessoas.get(aud.backupId)?.nomeCurto ?? "a backup atual"}.` : ""}
+                </span>
+              </span>
+            </label>
+          ) : null}
           {opcao?.estado === "atencao" ? <Aviso tom="alerta">{opcao.texto}. Dá para confirmar, mas vale olhar antes.</Aviso> : null}
           <div role="radiogroup" aria-label="Motivo da troca" className="space-y-1.5">
             <p className="text-xs font-semibold">Motivo</p>

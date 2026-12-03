@@ -130,9 +130,10 @@ Preferir **lista de tarefas** (`pxe-lista`) em vez de abrir processo a processo:
 
 ## Troca de resp. e aux. de pasta (lote VIOS)
 
-Para trocar área, departamento, responsável e dupla e passar os prazos junto, use a skill
-`vios-transferir-pastas` (roteiro de 09/11/2026, com scripts). O texto abaixo é o walkthrough
-manual de agosto.
+Para trocar responsável, auxiliar, área ou departamento, com ou sem os prazos, use a skill
+`vios-transferir-pastas`: ela junta os três trabalhos já feitos (21/08, 23/08 e 09/11/2026), a
+regra dos prazos de cada caso, a planilha de controle e os scripts. O texto abaixo é só o registro
+do walkthrough manual de 21/08.
 
 Confirmado em 21/08/2026 (walkthrough Samuel, Rec. Crédito / Grupo GPR).
 

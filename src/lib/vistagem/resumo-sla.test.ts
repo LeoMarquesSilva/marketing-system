@@ -24,6 +24,13 @@ describe("diasDeAtraso", () => {
   it("feriado não conta", () => {
     expect(diasDeAtraso("2026-11-19", new Date("2026-11-23T11:00:00-03:00"), ["2026-11-20"])).toBe(0);
   });
+
+  it("disponibilizada no feriado conta a partir do próximo dia útil", () => {
+    // sex 20/11 (feriado): a contagem começa seg 23/11, limite ter 24/11 12h
+    expect(diasDeAtraso("2026-11-20", new Date("2026-11-23T15:00:00-03:00"), ["2026-11-20"])).toBe(0);
+    expect(diasDeAtraso("2026-11-20", new Date("2026-11-24T12:00:00-03:00"), ["2026-11-20"])).toBe(0);
+    expect(diasDeAtraso("2026-11-20", new Date("2026-11-24T12:01:00-03:00"), ["2026-11-20"])).toBe(1);
+  });
 });
 
 describe("montarResumoSla", () => {

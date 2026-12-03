@@ -260,6 +260,16 @@ export function semPrazoProprio(fluxo: FluxoDaTarefa | null | undefined): boolea
   return fluxo.criacao.some((tarefa) => tarefa.filhas.some((filha) => filha.papel === "protocolar"));
 }
 
+/**
+ * Tarefa de Prazo que o VIOS cria sozinha, sem 2. REVISAR nem 3. PROTOCOLAR (INDICAR ROL DE TESTEMUNHAS, INICIAR
+ * CUMPRIMENTO DE SENTENÇA): no VIOS fica só ela, e ninguém revisa nem protocola até a fatal (pedido de 02/12/2026,
+ * 1000332-10). `conhecido`: o tipo está na árvore lida (sem ela, não dá para afirmar). A SENTENÇA, sem prazo próprio,
+ * não entra.
+ */
+export function prazoSoComATarefa(fluxo: FluxoDaTarefa | null | undefined, conhecido: boolean): boolean {
+  return conhecido && !cadeiaDoFluxo(fluxo) && !semPrazoProprio(fluxo);
+}
+
 /** Cadeia como o VIOS cria, a partir do Enviar: null quando o VIOS não cria 3. PROTOCOLAR para a tarefa. */
 export function cadeiaDoVios(fluxo: Pick<FluxoDaTarefa, "criacao"> | null | undefined): CadeiaDoPrazo | null {
   const protocolar = fluxo?.criacao.find((tarefa) => tarefa.papel === "protocolar");

@@ -70,6 +70,8 @@ function normalizar(texto: string): string {
 export interface Recorte {
   areas: string[] | null;
   grupos: string[] | null;
+  /** Grupos que entram com todas as áreas (saneamento da carteira inteira de um cliente), além do recorte acima. */
+  gruposTodasAreas: string[];
 }
 
 function lerLista(valor: string | undefined, padrao: string[] | null): string[] | null {
@@ -83,16 +85,19 @@ function lerLista(valor: string | undefined, padrao: string[] | null): string[] 
 /**
  * PROCESSOS_AREAS e PROCESSOS_GRUPOS (separados por vírgula; "*" = todos). O padrão é a carteira de
  * Recuperação de Crédito inteira (todos os grupos), carregada do VIOS em 24/11/2026.
+ * PROCESSOS_GRUPOS_TODAS_AREAS: grupos que entram também com as outras áreas (vazio = nenhum).
  */
 export function lerRecorte(env: Record<string, string | undefined> = process.env): Recorte {
   return {
     areas: lerLista(env.PROCESSOS_AREAS, ["Recuperação de Crédito"]),
     grupos: lerLista(env.PROCESSOS_GRUPOS, null),
+    gruposTodasAreas: lerLista(env.PROCESSOS_GRUPOS_TODAS_AREAS, []) ?? [],
   };
 }
 
 export function estaNoRecorte(valores: Valores, recorte: Recorte): boolean {
   const dentro = (lista: string[] | null, valor: unknown) => lista === null || (typeof valor === "string" && lista.some((item) => normalizar(item) === normalizar(valor)));
+  if (recorte.gruposTodasAreas.length && dentro(recorte.gruposTodasAreas, valores.grupo_cliente)) return true;
   return dentro(recorte.areas, valores.area) && dentro(recorte.grupos, valores.grupo_cliente);
 }
 

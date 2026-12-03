@@ -1017,6 +1017,21 @@ export function CampoResponsaveis({
   );
 }
 
+/**
+ * Editor sem publicação (Central de Solicitações, 01/12/2026): as mesmas tarefas da Vistagem num pedido de abertura de pasta.
+ * `carregar` devolve os dados da área e do processo do pedido (lista do VIOS, fluxo, feriados, pessoas) e `enviar` grava
+ * o pedido com as tarefas (o corpo é o mesmo da vistagem). Passe as duas funções estáveis (useCallback): mudar a
+ * identidade de `carregar` recarrega o editor.
+ */
+export interface EditorDoPedido {
+  carregar: () => Promise<VistagemDetalhe>;
+  enviar: (corpo: { agendamentos: unknown[] }) => Promise<void>;
+  /** Texto do botão de envio (ex.: "Enviar pedido"). */
+  rotuloDoEnvio: string;
+  /** Para onde vão as tarefas, no cabeçalho do bloco. */
+  destino: string;
+}
+
 /** Vistagem de uma publicação: leitura ao lado e tarefas para o VIOS. Usada na fila do Jurídico e na Controladoria ("Agendar aqui"). */
 export function EditorVistagem({
   id,
@@ -1028,6 +1043,7 @@ export function EditorVistagem({
   resolucao = null,
   antesDasTarefas = null,
   fila = null,
+  pedido = null,
 }: {
   id: string;
   navegacao: Navegacao | null;
@@ -1043,7 +1059,10 @@ export function EditorVistagem({
   antesDasTarefas?: ReactNode;
   /** Botão de mostrar/recolher a fila, à esquerda do número do processo (só no desktop: no celular há "Voltar à lista"). */
   fila?: { aberta: boolean; onAlternar: () => void } | null;
+  /** Sem publicação: o pedido de abertura de pasta carrega e grava por aqui, e a coluna da publicação some. */
+  pedido?: EditorDoPedido | null;
 }) {
+  const carregarDoPedido = pedido?.carregar ?? null;
   // A lista de tarefas depende do escritório e da pasta: na prévia eles vão na consulta.
   const consultaPrevia = resolucao?.escritorio
     ? `?${new URLSearchParams({ escritorio: resolucao.escritorio, ...(resolucao.ci ? { ci: resolucao.ci } : {}) })}`
@@ -1074,12 +1093,16 @@ export function EditorVistagem({
     setEstadoSugestao(null);
     setErroSugestao("");
     setAntesDaSugestao(null);
-    authFetch(`/api/operacoes-legais/vistagem/juridico/${id}${consultaPrevia}`)
-      .then(async (resposta) => {
-        const corpo = await resposta.json();
-        if (!resposta.ok) throw new Error(corpo.error ?? "Falha ao carregar a publicação.");
+    const carregamento: Promise<VistagemDetalhe> = carregarDoPedido
+      ? carregarDoPedido()
+      : authFetch(`/api/operacoes-legais/vistagem/juridico/${id}${consultaPrevia}`).then(async (resposta) => {
+          const corpo = await resposta.json();
+          if (!resposta.ok) throw new Error(corpo.error ?? "Falha ao carregar a publicação.");
+          return corpo as VistagemDetalhe;
+        });
+    carregamento
+      .then((dados) => {
         if (cancelado) return;
-        const dados = corpo as VistagemDetalhe;
         setDetalhe(dados);
         const classificacao = classificacaoEsocial(dados.publicacao.publicacaoEsocial) ?? ESOCIAL_PADRAO;
         const tarefaEsocialId = dados.esocial?.tarefa && pedeTarefaEsocial(classificacao) ? dados.esocial.tarefa.id : null;
@@ -1135,7 +1158,7 @@ export function EditorVistagem({
     return () => {
       cancelado = true;
     };
-  }, [id, recarga, consultaPrevia]);
+  }, [id, recarga, consultaPrevia, carregarDoPedido]);
 
   const ehDiaUtil = useMemo(() => criarCalendario(detalhe?.feriados ?? []), [detalhe?.feriados]);
   // Com os feriados do VIOS que valem para o processo: o dia que o VIOS passaria para o dia útil seguinte fica barrado.
@@ -1471,10 +1494,7 @@ export function EditorVistagem({
     setEnviando(true);
     setErro("");
     try {
-      const resposta = await authFetch(`/api/operacoes-legais/vistagem/juridico/${id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const corpoDoEnvio = {
           observacao: null,
           publicacaoEsocial: detalhe?.esocial ? esocial : null,
           sugestaoUsada: estadoSugestao === "usada",
@@ -1499,7 +1519,16 @@ export function EditorVistagem({
             // COMPROVAR PAGAMENTO recorrente: o servidor grava mais uma tarefa para cada mês, com a fatal dele.
             repeticoes: mesesSeguintes(linha).length ? mesesSeguintes(linha).map(({ fatal, editada }) => ({ fatal, editada })) : null,
           })),
-        }),
+      };
+      if (pedido) {
+        // Pedido de abertura de pasta: quem grava é o pedido (com os dados do processo); a tela dele segue depois.
+        await pedido.enviar(corpoDoEnvio);
+        return;
+      }
+      const resposta = await authFetch(`/api/operacoes-legais/vistagem/juridico/${id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corpoDoEnvio),
       });
       const corpo = await resposta.json();
       if (!resposta.ok) throw new Error(corpo.error ?? "Falha ao enviar.");
@@ -1529,7 +1558,7 @@ export function EditorVistagem({
 
   const { publicacao, catalogo } = detalhe;
   // Sem pasta no VIOS: passa pela conferência e, validada, vira pedido de abertura de pasta na Central do SharePoint.
-  const abertura = vaiParaCentral(publicacao);
+  const abertura = !pedido && vaiParaCentral(publicacao);
   // Sem o tipo Inserir E-social no VIOS, Acordo homologado e Homologação de cálculo não podem ser enviados.
   const faltaTarefaEsocial = Boolean(detalhe.esocial && pedeTarefaEsocial(esocial) && !detalhe.esocial.tarefa);
   // As repetições mensais do COMPROVAR PAGAMENTO contam no limite de tarefas da publicação.
@@ -1568,7 +1597,9 @@ export function EditorVistagem({
   return (
     // Com espaço (fila recolhida ou tela larga), publicação e vistagem ficam lado a lado e rolam cada uma no seu lugar.
     <div className="@container h-full">
-      <div className="grid gap-4 @4xl:h-full @4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      {/* No pedido de abertura de pasta não há publicação: só a coluna das tarefas. */}
+      <div className={cn("grid gap-4 @4xl:h-full", !pedido && "@4xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
+        {pedido ? null : (
         <div className="flex min-h-0 flex-col gap-3 @4xl:h-full">
           <Button variant="ghost" size="sm" className="self-start lg:hidden" onClick={onVoltar}>
             <ArrowLeft />
@@ -1727,6 +1758,7 @@ export function EditorVistagem({
             </div>
           </Painel>
         </div>
+        )}
 
         <div className="min-h-0 space-y-3 @4xl:h-full @4xl:overflow-y-auto @4xl:pr-1">
           {antesDasTarefas}
@@ -1777,8 +1809,8 @@ export function EditorVistagem({
                       </h2>
                       <p className="text-xs text-muted-foreground">
                         {plural(linhas.length, "tarefa", "tarefas")}
-                        {tarefasNoVios > linhas.length ? ` (${tarefasNoVios} no VIOS, com as repetições mensais)` : ""} · vão para a conferência
-                        da controladoria e depois para o VIOS
+                        {tarefasNoVios > linhas.length ? ` (${tarefasNoVios} no VIOS, com as repetições mensais)` : ""} ·{" "}
+                        {pedido ? pedido.destino : "vão para a conferência da controladoria e depois para o VIOS"}
                       </p>
                     </div>
                     <Button type="button" variant="outline" size="sm" onClick={adicionarTarefa} disabled={tarefasNoVios >= MAX_AGENDAMENTOS}>
@@ -2096,10 +2128,13 @@ export function EditorVistagem({
                                     ]}
                                   />
                                 ) : null}
+                                {/* Era uma linha cinza; virou alerta depois da 1000332-10 (pedido de 02/12/2026): no VIOS ficou só a
+                                    INDICAR ROL DE TESTEMUNHAS, sem ninguém para revisar e protocolar. */}
                                 {tarefaId && !cadeiaFluxo ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    O VIOS não cria Revisar nem Protocolar para esta tarefa: ela vai com a data do protocolo (1 dia útil antes da fatal).
-                                  </p>
+                                  <Aviso tom="alerta" titulo="O VIOS não cria Revisar nem Protocolar para esta tarefa">
+                                    Vai só {linha.tarefa}, com a data do protocolo (1 dia útil antes da fatal). Se o prazo precisa de revisão e protocolo,
+                                    inclua também uma tarefa que os crie (ex.: MANIFESTAÇÃO - FLUXO D1).
+                                  </Aviso>
                                 ) : null}
                                 {cadeiaFluxo?.antecipada && cadeia && !cadeia.ajustada ? (
                                   <p className="text-xs text-muted-foreground">
@@ -2352,7 +2387,7 @@ export function EditorVistagem({
                 {abertura ? (
                   <div className="px-4 pb-3">
                     <Aviso tom="info" titulo="Sem pasta no VIOS">
-                      Ao enviar, as tarefas vão para a conferência da controladoria. Depois de validadas, não vão para o robô: viram um pedido de abertura de pasta na Central do SharePoint, e a controladoria agenda depois de abrir a pasta.
+                      Ao enviar, as tarefas vão para a conferência da controladoria. Depois de validadas, viram um pedido na Central de Solicitações: o robô abre a pasta e lança as tarefas nela.
                     </Aviso>
                   </div>
                 ) : null}
@@ -2366,7 +2401,7 @@ export function EditorVistagem({
                 <div data-tour="vj-enviar" className="sticky bottom-0 z-10 flex flex-wrap items-center gap-3 rounded-b-lg border-t border-[#e6eef0] bg-white px-4 py-3 shadow-[0_-8px_16px_-12px_rgba(16,41,58,0.18)]">
                   <p className="min-w-0 flex-1 text-xs text-muted-foreground" aria-live="polite">
                     {completo
-                      ? `${linhas.length} ${linhas.length === 1 ? "tarefa pronta" : "tarefas prontas"} para a conferência${tarefasNoVios > linhas.length ? ` (${tarefasNoVios} no VIOS, com as repetições mensais)` : ""}.`
+                      ? `${linhas.length} ${linhas.length === 1 ? "tarefa pronta" : "tarefas prontas"} para ${pedido ? "o pedido" : "a conferência"}${tarefasNoVios > linhas.length ? ` (${tarefasNoVios} no VIOS, com as repetições mensais)` : ""}.`
                       : faltaTarefaEsocial
                         ? `Falta o tipo ${TAREFA_ESOCIAL} no VIOS.`
                         : passaDoLimite
@@ -2377,7 +2412,7 @@ export function EditorVistagem({
                   </p>
                   <Button onClick={enviar} disabled={enviando || !completo}>
                     {enviando ? <LoaderCircle className="animate-spin" /> : <Send />}
-                    Enviar para conferência
+                    {pedido ? pedido.rotuloDoEnvio : "Enviar para conferência"}
                   </Button>
                 </div>
               </>
@@ -2400,16 +2435,18 @@ export function EditorVistagem({
         onFechar={() => setHorarioDe(null)}
       />
 
-      <ModalTransferir
-        aberto={transferindo}
-        publicacaoId={id}
-        escritorioAtual={publicacao.escritorioResponsavel}
-        onTransferida={(destino) => {
-          setTransferindo(false);
-          onTransferida(destino);
-        }}
-        onFechar={() => setTransferindo(false)}
-      />
+      {pedido ? null : (
+        <ModalTransferir
+          aberto={transferindo}
+          publicacaoId={id}
+          escritorioAtual={publicacao.escritorioResponsavel}
+          onTransferida={(destino) => {
+            setTransferindo(false);
+            onTransferida(destino);
+          }}
+          onFechar={() => setTransferindo(false)}
+        />
+      )}
     </div>
   );
 }
@@ -2663,6 +2700,8 @@ function Juridico() {
   const [etiqueta, setEtiqueta] = useState("");
   /** Dia em que a publicação chegou no Orquestra (AAAA-MM-DD); vazio é "Todas as datas". */
   const [dataImportacao, setDataImportacao] = useState("");
+  /** Data da publicação no diário (AAAA-MM-DD); vazio é "Todas as datas" (pedido de 02/12/2026, como no Check e na Conferência). */
+  const [dataPublicacao, setDataPublicacao] = useState("");
   /** A fila abre sempre recolhida (a publicação ocupa a tela); o botão à esquerda do número do processo mostra. */
   const [filaRecolhida, setFilaRecolhida] = useState(true);
   /** Na fila, cada grupo vem recolhido (menos o da publicação aberta); aqui ficam os que a pessoa inverteu. */
@@ -2715,11 +2754,14 @@ function Juridico() {
   const etiquetaAtiva = etiquetasDaFila.some(([nome]) => nome === etiqueta) ? etiqueta : "";
   const importacoesDaFila = useMemo(() => (publicacoes ?? []).map((publicacao) => publicacao.dataImportacao), [publicacoes]);
   const importacaoAtiva = dataNaLista(dataImportacao, importacoesDaFila);
+  const publicacoesDaFila = useMemo(() => (publicacoes ?? []).map((publicacao) => publicacao.dataPublicacao), [publicacoes]);
+  const publicacaoAtiva = dataNaLista(dataPublicacao, publicacoesDaFila);
   // O que a busca olha em cada publicação (inclui as partes do texto): montado uma vez por carga, não a cada letra.
   const camposDeBusca = useMemo(() => new Map((publicacoes ?? []).map((publicacao) => [publicacao.id, camposDaPublicacao(publicacao)])), [publicacoes]);
   const filtradas = useMemo(() => {
     return (publicacoes ?? []).filter((publicacao) => {
       if (importacaoAtiva && publicacao.dataImportacao !== importacaoAtiva) return false;
+      if (publicacaoAtiva && publicacao.dataPublicacao !== publicacaoAtiva) return false;
       if (grupoAtivo && (publicacao.grupoCliente?.trim() || SEM_GRUPO) !== grupoAtivo) return false;
       if (tribunalAtivo && tribunalDe(publicacao) !== tribunalAtivo) return false;
       if (etiquetaAtiva && !(publicacao.etiquetas ?? []).includes(etiquetaAtiva)) return false;
@@ -2729,8 +2771,8 @@ function Juridico() {
       if (pasta === "com_pasta" && ehAberturaDePasta(publicacao)) return false;
       return combinaCampos(camposDeBusca.get(publicacao.id) ?? [], busca);
     });
-  }, [publicacoes, busca, grupoAtivo, tribunalAtivo, etiquetaAtiva, risco, pasta, importacaoAtiva, camposDeBusca]);
-  const filtrosAtivos = Boolean(busca.trim() || grupoAtivo || tribunalAtivo || etiquetaAtiva || risco || pasta || importacaoAtiva);
+  }, [publicacoes, busca, grupoAtivo, tribunalAtivo, etiquetaAtiva, risco, pasta, importacaoAtiva, publicacaoAtiva, camposDeBusca]);
+  const filtrosAtivos = Boolean(busca.trim() || grupoAtivo || tribunalAtivo || etiquetaAtiva || risco || pasta || importacaoAtiva || publicacaoAtiva);
   const aberturas = useMemo(() => (publicacoes ?? []).filter(ehAberturaDePasta).length, [publicacoes]);
   const grupos = useMemo(() => agruparFila(filtradas), [filtradas]);
   // Mesma ordem da lista: é por ela que o editor anda para a anterior e a próxima.
@@ -2773,6 +2815,7 @@ function Juridico() {
     setPasta("");
     setTribunal("");
     setDataImportacao("");
+    setDataPublicacao("");
     setAviso("Vistagem reaberta: altere o que precisar e vista de novo para ela voltar à Conferência.");
     void carregar(escritorio).then(() => setSelecionada(id));
   }
@@ -2827,6 +2870,7 @@ function Juridico() {
     setRisco("");
     setPasta("");
     setDataImportacao("");
+    setDataPublicacao("");
   }
 
   function transferida(destino: string) {
@@ -2848,8 +2892,8 @@ function Juridico() {
           ? "VERIFICAR RENÚNCIA da Operações Legais: foi direto ao robô, sem a Conferência."
           : "Vistagem enviada para a conferência da controladoria."
         : central.itemId
-          ? `Sem pasta no VIOS: pedido de abertura de pasta criado na Central do SharePoint (item ${central.itemId}).`
-          : "Vistagem salva. A Central do SharePoint não respondeu: a controladoria vê o pedido na Conferência e o sistema tenta de novo."
+          ? "Sem pasta no VIOS: pedido de abertura de pasta criado na Central de Solicitações."
+          : "Vistagem salva. O pedido de abertura não foi criado: a controladoria vê na Conferência e o sistema tenta de novo."
     );
     setPorEscritorio((atual) => {
       const p = (publicacoes ?? []).find((item) => item.id === id);
@@ -2896,6 +2940,14 @@ function Juridico() {
               datas={importacoesDaFila}
               valor={importacaoAtiva}
               onChange={setDataImportacao}
+            />
+            <FiltroData
+              rotulo="Data Publicação"
+              rotuloCurto="Publicação"
+              className={FILTRO_COMPACTO}
+              datas={publicacoesDaFila}
+              valor={publicacaoAtiva}
+              onChange={setDataPublicacao}
             />
             <SeletorBusca
               rotulo="Grupo do cliente"
@@ -2947,7 +2999,7 @@ function Juridico() {
                 {
                   valor: "abertura",
                   rotulo: "Abertura de pasta",
-                  descricao: "Sem pasta no VIOS: vai para a Central",
+                  descricao: "Sem pasta no VIOS: vai para a Central de Solicitações",
                   contagem: aberturas,
                   icone: <IconeOpcao icone={FolderPlus} />,
                 },
