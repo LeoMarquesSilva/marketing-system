@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { avisoDaFatal, calendarioDoPrazoNoTribunal, expedienteDoTribunal, fatalComExpediente } from "./dias-dos-tribunais";
+import {
+  avisoDaFatal,
+  calendarioDoPrazoNoTribunal,
+  descricaoDoDiaDoTribunal,
+  expedienteDoTribunal,
+  fatalComExpediente,
+  normalizarDiasDosTribunais,
+} from "./dias-dos-tribunais";
 import { criarCalendarioDePrazo, fatalPorContagem, somarDiasUteis } from "./dias-uteis";
 
 // Dia útil fora do recesso forense, sem outros feriados.
@@ -113,5 +120,39 @@ describe("data fatal em dia sem expediente (regra de 27/11/2026)", () => {
     expect(avisoDaFatal("2026-12-10", sem, ehDiaDePrazo)).toBeNull();
     expect(avisoDaFatal(null, sem, ehDiaDePrazo)).toBeNull();
     expect(avisoDaFatal("2026-12-07", semExpediente("TRF3"), ehDiaDePrazo)).toBeNull();
+  });
+});
+
+describe("lista editável nas Configurações (regra diasDosTribunais)", () => {
+  const linha = (dia: string, tribunais: string[], expediente: boolean, cidades?: string[]) => ({ dia, tribunais, expediente, motivo: "Feriado", ...(cidades ? { cidades } : {}) });
+
+  it("linha de todos os tribunais vale para quem não tem linha própria no dia, até sem tribunal na publicação", () => {
+    const lista = [linha("2027-01-25", ["TODOS"], false), linha("2027-01-25", ["TJPR"], true)];
+    expect(Object.keys(expedienteDoTribunal({ tribunal: "TJSP" }, lista).semExpediente)).toEqual(["2027-01-25"]);
+    expect(Object.keys(expedienteDoTribunal({ tribunal: null }, lista).semExpediente)).toEqual(["2027-01-25"]);
+    expect(expedienteDoTribunal({ tribunal: "TJPR" }, lista)).toEqual({ semExpediente: {}, comExpediente: ["2027-01-25"] });
+  });
+
+  it("a cidade ganha do tribunal, que ganha de todos; no mesmo nível, vale com expediente", () => {
+    const lista = [linha("2027-01-25", ["TJSP"], true), linha("2027-01-25", ["TJSP"], false, ["São Paulo"]), linha("2027-01-26", ["TJSP"], false), linha("2027-01-26", ["TJSP"], true)];
+    expect(Object.keys(expedienteDoTribunal({ tribunal: "TJSP", djen_orgao: "Foro Central Cível - São Paulo" }, lista).semExpediente)).toEqual(["2027-01-25"]);
+    expect(expedienteDoTribunal({ tribunal: "TJSP", djen_orgao: "Foro de Campinas" }, lista).comExpediente).toEqual(["2027-01-25", "2027-01-26"]);
+  });
+
+  it("normaliza: tribunal no formato da publicação, sem repetir; todos sozinho; cidades limpas; em ordem de dia", () => {
+    expect(
+      normalizarDiasDosTribunais([
+        { dia: "2027-02-01", tribunais: ["trt-02", "TRT2", "tjsp"], expediente: false, motivo: " Ponte ", cidades: [" Guarulhos ", ""] },
+        { dia: "2027-01-25", tribunais: ["TJSP", "todos"], expediente: false, motivo: "Aniversário", cidades: [] },
+      ])
+    ).toEqual([
+      { dia: "2027-01-25", tribunais: ["TODOS"], expediente: false, motivo: "Aniversário" },
+      { dia: "2027-02-01", tribunais: ["TRT2", "TJSP"], expediente: false, motivo: "Ponte", cidades: ["Guarulhos"] },
+    ]);
+  });
+
+  it("descreve a linha para o histórico", () => {
+    expect(descricaoDoDiaDoTribunal(linha("2026-12-08", ["TRT2"], false, ["Guarulhos"]))).toBe("08/12/2026 · Feriado · sem expediente · TRT2 · só em Guarulhos");
+    expect(descricaoDoDiaDoTribunal(linha("2027-01-25", ["TODOS"], false))).toBe("25/01/2027 · Feriado · sem expediente · todos os tribunais");
   });
 });

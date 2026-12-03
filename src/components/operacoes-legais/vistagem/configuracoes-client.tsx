@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { authFetch } from "@/lib/auth-fetch";
 import { cn } from "@/lib/utils";
 import type { ChaveConfiguracao, ConfiguracoesVistagem } from "@/lib/vistagem/configuracoes";
+import { descricaoDoDiaDoTribunal, type DiaDoTribunal } from "@/lib/vistagem/dias-dos-tribunais";
 import type { EtapaDocumentada, IaDocumentada, MetricaDaRegra, OrigemDaRegra } from "@/lib/vistagem/regras-documentacao";
 import type { PainelDeRegras } from "@/lib/vistagem/regras-server";
 import { ESCRITORIOS } from "@/lib/vistagem/triagem";
@@ -54,6 +55,7 @@ import { AcessoOperacoesLegais } from "../acesso-operacoes-legais";
 import { QuemAcessaAVistagem } from "./acessos-vistagem";
 import { AvatarPessoa, ComboboxBusca, type OpcaoBusca } from "./combobox-busca";
 import { CartaoEditavel, Interruptor } from "./configuracoes-ui";
+import { FeriadosDaVistagem } from "./feriados-configuracoes";
 import { FluxoDoViosCartao } from "./fluxo-vios-cartao";
 import { HistoricoDasConfiguracoes } from "./historico-configuracoes";
 import { IconeArea } from "./marcas";
@@ -72,11 +74,13 @@ const ROTULO_DA_CHAVE: Record<ChaveConfiguracao, string> = {
   iaSugestaoTarefa: "IA: sugestão de tarefas",
   iaSugestaoTriagem: "IA: sugestão de pasta",
   aberturaPastaReal: "Robô: abertura de pasta de verdade",
+  diasDosTribunais: "Feriados: dias sem expediente por tribunal",
 };
 
 /** Valor de uma regra em texto, para o histórico e o "padrão". */
 function valorEmTexto(chave: string, valor: unknown): string {
   if (valor === null || valor === undefined) return "—";
+  if (chave === "diasDosTribunais") return (valor as DiaDoTribunal[]).map(descricaoDoDiaDoTribunal).join(" | ") || "nenhum dia";
   if (chave === "vistadores") {
     const mapa = valor as MapaDeVistadores;
     const partes = Object.keys(mapa).map((area) =>
@@ -751,7 +755,7 @@ function TransparenciaDaIa({ painel, ia }: { painel: PainelDeRegras; ia: IaDocum
 
 /* ------------------------------------------------------------------ tela */
 
-type Secao = "editaveis" | "esteira" | "ia" | "historico";
+type Secao = "editaveis" | "feriados" | "esteira" | "ia" | "historico";
 
 function Configuracoes() {
   const [painel, setPainel] = useState<PainelDeRegras | null>(null);
@@ -890,6 +894,7 @@ function Configuracoes() {
           value={secao}
           options={[
             { value: "editaveis", label: "O que dá para mudar", icon: Pencil },
+            { value: "feriados", label: "Feriados", icon: CalendarDays },
             { value: "esteira", label: "Regras da esteira", icon: Info },
             { value: "ia", label: "Como a IA funciona", icon: BrainCircuit },
             { value: "historico", label: `Histórico${painel.historico.length ? ` ${painel.historico.length}` : ""}`, icon: History },
@@ -942,6 +947,8 @@ function Configuracoes() {
             <ChaveDaAberturaDePasta painel={painel} salvando={salvando} onSalvar={(valor) => void salvar("aberturaPastaReal", valor)} />
           </div>
         </div>
+      ) : secao === "feriados" ? (
+        <FeriadosDaVistagem painel={painel} salvando={salvando} onSalvar={(lista) => void salvar("diasDosTribunais", lista)} />
       ) : secao === "esteira" ? (
         <RegrasDaEsteira painel={painel} />
       ) : secao === "ia" ? (

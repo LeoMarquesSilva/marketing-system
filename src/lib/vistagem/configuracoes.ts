@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DIAS_DOS_TRIBUNAIS, normalizarDiasDosTribunais, type DiaDoTribunal } from "./dias-dos-tribunais";
 import { ESCRITORIOS, ETIQUETAS_DE_RISCO_PADRAO } from "./triagem";
 import { TODAS_AS_AREAS_VISTAGEM, VISTADORES_POR_AREA, listaDeNomes, type AreaDeVistador, type MapaDeVistadores } from "./vistadores";
 
@@ -25,6 +26,17 @@ export const ESQUEMAS = {
   iaSugestaoTarefa: z.boolean(),
   iaSugestaoTriagem: z.boolean(),
   aberturaPastaReal: z.boolean(),
+  diasDosTribunais: z
+    .array(
+      z.object({
+        dia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        tribunais: z.array(z.string().trim().min(2).max(12)).min(1).max(80),
+        expediente: z.boolean(),
+        motivo: z.string().trim().min(2).max(120),
+        cidades: z.array(z.string().trim().min(2).max(60)).max(30).optional(),
+      })
+    )
+    .max(600),
 } as const;
 
 export type ChaveConfiguracao = keyof typeof ESQUEMAS;
@@ -43,6 +55,11 @@ export interface ConfiguracoesVistagem {
    * uma simulação sem pendência, e o robô grava de verdade. Desligada, só simula.
    */
   aberturaPastaReal: boolean;
+  /**
+   * Expediente dos tribunais em dias que o SIOE e os nacionais não resolvem (`dias-dos-tribunais.ts`): sem expediente,
+   * o dia não conta no prazo e a fatal não fica nele. Padrão: o Dia da Justiça de 2026 (planilha do Samuel).
+   */
+  diasDosTribunais: DiaDoTribunal[];
 }
 
 export const CONFIGURACOES_PADRAO: ConfiguracoesVistagem = {
@@ -52,6 +69,7 @@ export const CONFIGURACOES_PADRAO: ConfiguracoesVistagem = {
   iaSugestaoTarefa: true,
   iaSugestaoTriagem: true,
   aberturaPastaReal: false,
+  diasDosTribunais: normalizarDiasDosTribunais(DIAS_DOS_TRIBUNAIS),
 };
 
 /** Valor guardado no banco que passou na validação; inválido ou ausente fica com o padrão. */
@@ -71,6 +89,7 @@ export function montarConfiguracoes(linhas: { chave: string; valor: unknown }[])
     iaSugestaoTarefa: lerValor("iaSugestaoTarefa", porChave.get("iaSugestaoTarefa")),
     iaSugestaoTriagem: lerValor("iaSugestaoTriagem", porChave.get("iaSugestaoTriagem")),
     aberturaPastaReal: lerValor("aberturaPastaReal", porChave.get("aberturaPastaReal")),
+    diasDosTribunais: lerValor("diasDosTribunais", porChave.get("diasDosTribunais")),
   };
 }
 
@@ -95,5 +114,6 @@ export function normalizarValor<C extends ChaveConfiguracao>(chave: C, valor: un
     }
     return limpo as ConfiguracoesVistagem[C];
   }
+  if (chave === "diasDosTribunais") return normalizarDiasDosTribunais(dados as DiaDoTribunal[]) as ConfiguracoesVistagem[C];
   return dados;
 }

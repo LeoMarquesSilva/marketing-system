@@ -54,7 +54,7 @@ import {
 import { carregarFeriados, carregarNomesDosFeriados } from "./feriados";
 import { nomesDosDiasSemTarefaNoVios, ondeEstaOProcesso } from "./feriados-vios";
 import { carregarFeriadosVios } from "./feriados-vios-server";
-import { avisoDaFatal, calendarioDoPrazoNoTribunal, expedienteDoTribunal } from "./dias-dos-tribunais";
+import { avisoDaFatal, calendarioDoPrazoNoTribunal, expedienteDoTribunal, type DiaDoTribunal } from "./dias-dos-tribunais";
 import { lerConfiguracoes } from "./configuracoes-server";
 import { cadeiaDoFluxo, montarFluxo, semPrazoProprio, type FluxoDaTarefa, type TipoNaArvore } from "./fluxo-vios";
 import {
@@ -212,23 +212,28 @@ async function feriadosViosDaPublicacao(publicacao: OndeEAPublicacao): Promise<R
   return nomesDosDiasSemTarefaNoVios(await carregarFeriadosVios(), ondeEstaOProcesso(publicacao));
 }
 
+/** Os dias por tribunal em vigor: os de Vistagem › Configurações › Feriados (o padrão é a planilha do Samuel). */
+async function diasDosTribunaisEmVigor(): Promise<DiaDoTribunal[]> {
+  return (await lerConfiguracoes()).diasDosTribunais;
+}
+
 /**
  * Dias sem expediente no tribunal da publicação (`dias-dos-tribunais.ts`), com o motivo. Não contam no prazo em dias
  * úteis, e a data fatal não fica num deles: passa para o próximo dia com expediente (07 ou 08/12/2026 no TJSP → 09/12).
  */
-function diasSemExpedienteDaPublicacao(publicacao: OndeEAPublicacao): Record<string, string> {
-  return expedienteDoTribunal(publicacao).semExpediente;
+async function diasSemExpedienteDaPublicacao(publicacao: OndeEAPublicacao): Promise<Record<string, string>> {
+  return expedienteDoTribunal(publicacao, await diasDosTribunaisEmVigor()).semExpediente;
 }
 
 /** Calendário da contagem do prazo desta publicação: dia útil fora do recesso e com expediente no tribunal. */
-function calendarioDoPrazo(publicacao: OndeEAPublicacao, feriados: string[]): (iso: string) => boolean {
-  return calendarioDoPrazoNoTribunal(feriados, diasSemExpedienteDaPublicacao(publicacao));
+async function calendarioDoPrazo(publicacao: OndeEAPublicacao, feriados: string[]): Promise<(iso: string) => boolean> {
+  return calendarioDoPrazoNoTribunal(feriados, await diasSemExpedienteDaPublicacao(publicacao));
 }
 
 /** A trava da data fatal no servidor: a fatal num dia sem expediente do tribunal não grava, e o erro diz a data certa. */
-function problemaDaFatalNoTribunal(publicacao: OndeEAPublicacao, feriados: string[]): (fatal: string) => string | null {
-  const semExpediente = diasSemExpedienteDaPublicacao(publicacao);
-  const ehDiaDePrazo = calendarioDoPrazo(publicacao, feriados);
+async function problemaDaFatalNoTribunal(publicacao: OndeEAPublicacao, feriados: string[]): Promise<(fatal: string) => string | null> {
+  const semExpediente = await diasSemExpedienteDaPublicacao(publicacao);
+  const ehDiaDePrazo = calendarioDoPrazoNoTribunal(feriados, semExpediente);
   return (fatal) => {
     const aviso = avisoDaFatal(fatal, semExpediente, ehDiaDePrazo);
     return aviso?.bloqueia ? aviso.texto : null;
@@ -630,7 +635,7 @@ export async function obterVistagem(
     feriados,
     feriadosVios,
     nomesDosFeriados: { ...nomesSioe, ...nomesVios },
-    diasSemExpediente: diasSemExpedienteDaPublicacao(publicacao),
+    diasSemExpediente: await diasSemExpedienteDaPublicacao(publicacao),
     devolucao: previa ? null : await devolucaoNaVistagem(publicacao).catch((erro: unknown) => {
       console.error("[vistagem] devolução da publicação", erro instanceof Error ? erro.message : erro);
       return null;
@@ -768,7 +773,7 @@ export async function salvarVistagem(
         esocial,
         tarefaEsocialId: tarefaEsocialDaLista(catalogo.tarefas.PROVIDENCIA)?.id ?? null,
         dataPublicacao: publicacao.data_publicacao,
-        ehDiaDePrazo: calendarioDoPrazo(publicacao, feriados),
+        ehDiaDePrazo: await calendarioDoPrazo(publicacao, feriados),
       })
     : null;
 
@@ -881,7 +886,7 @@ export async function validarTarefasDaPublicacao(
   // A data do Prazo depende do fluxo do VIOS (dias do 3. PROTOCOLAR): sem ele, não grava.
   const [feriados, arvoreInteira, diasVios] = await Promise.all([carregarFeriados(), carregarArvoreVios(), diasSemTarefaDaPublicacao(publicacao)]);
   const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
-  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados);
+  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados, await diasDosTribunaisEmVigor());
   // Depois das 18h nada fica para hoje: as datas vão a partir do dia útil seguinte (pedido de 13/11/2026).
   const hoje = hojeEmSaoPaulo();
   const primeiroDia = primeiroDiaDaTarefa(hoje, horaEmSaoPaulo(), criarCalendario(feriados));
@@ -893,7 +898,7 @@ export async function validarTarefasDaPublicacao(
     usuarios: catalogo.usuarios,
     ehDiaUtil: criarCalendario(feriados),
     ehDiaDoVios: criarCalendario([...feriados, ...diasVios]),
-    problemaDaFatal: problemaDaFatalNoTribunal(publicacao, feriados),
+    problemaDaFatal: await problemaDaFatalNoTribunal(publicacao, feriados),
     cadeiaDaTarefa: (tarefaId, prazo) => cadeiaDoFluxo(fluxoDoPrazo(montarFluxo(tarefaId, arvore), prazo, daPublicacao)),
     caminhosDaTarefa: (tarefaId) => caminhosDoFluxo(montarFluxo(tarefaId, arvore)),
     semPrazoProprio: (tarefaId) => semPrazoProprio(montarFluxo(tarefaId, arvore)),
@@ -1447,7 +1452,7 @@ export async function listarConferencia(): Promise<ConferenciaResposta> {
             item.sugestaoIa.sugestao,
             item.sugestaoIa.resultado,
             item.publicacao.dataPublicacao,
-            calendarioDoPrazo(areaDoItem(item), base.feriados)
+            calendarioDoPrazoNoTribunal(base.feriados, expedienteDoTribunal(areaDoItem(item), base.diasDosTribunais).semExpediente)
           )
         : item.sugestaoIa,
       agendamentos: comFluxoPrevisto(item.agendamentos, areaDoItem(item), base, hoje, ehDiaUtil),
@@ -1503,12 +1508,12 @@ async function fotosDosItens(itens: ConferenciaItem[], tela: string): Promise<Re
  */
 async function conferirDatasDoFluxo(publicacao: PublicacaoComArea, agendamentos: AgendamentoRow[]): Promise<void> {
   const comFatal = agendamentos.filter((item) => item.etiqueta === "PRAZO" && item.data_fatal);
-  const semExpediente = diasSemExpedienteDaPublicacao(publicacao);
+  const semExpediente = await diasSemExpedienteDaPublicacao(publicacao);
   const fatalSemExpediente = comFatal.some((item) => semExpediente[String(item.data_fatal)]);
   if (!fatalSemExpediente && !agendamentos.some((item) => item.fluxo_datas?.length)) return;
   const [feriados, diasVios] = await Promise.all([carregarFeriados().catch(() => [] as string[]), diasSemTarefaDaPublicacao(publicacao)]);
   const ehDiaUtil = criarCalendario([...feriados, ...diasVios]);
-  const problemaDaFatal = problemaDaFatalNoTribunal(publicacao, feriados);
+  const problemaDaFatal = await problemaDaFatalNoTribunal(publicacao, feriados);
   const problemas = [
     ...comFatal.flatMap((item) => {
       const problema = problemaDaFatal(String(item.data_fatal));
@@ -1627,6 +1632,7 @@ export async function editarTarefaNaConferencia(id: string, edicao: EdicaoNaConf
   const catalogo = catalogoParaPublicacao(catalogos, publicacao);
   if (!catalogo) throw new VistagemError("Não há lista de usuários do VIOS para a área desta pasta.", 422);
   const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
+  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados, await diasDosTribunaisEmVigor());
   const hoje = hojeEmSaoPaulo();
   const validacao = validarAgendamentos(
     [
@@ -1651,14 +1657,14 @@ export async function editarTarefaNaConferencia(id: string, edicao: EdicaoNaConf
       usuarios: catalogo.usuarios,
       ehDiaUtil: criarCalendario(feriados),
       ehDiaDoVios,
-      problemaDaFatal: problemaDaFatalNoTribunal(publicacao, feriados),
+      problemaDaFatal: await problemaDaFatalNoTribunal(publicacao, feriados),
       // A Conferência não manda os dias do prazo: valem os da vistagem enquanto a fatal for a mesma (como ao gravar).
       cadeiaDaTarefa: (tarefaId, prazo) =>
         cadeiaDoFluxo(
           fluxoDoPrazo(
             montarFluxo(tarefaId, arvore),
             { dataFatal: prazo.dataFatal, diasPrazo: prazo.dataFatal === row.data_fatal ? row.dias_prazo : null },
-            prazoDaPublicacao(publicacao, catalogos, feriados)
+            daPublicacao
           )
         ),
       caminhosDaTarefa: (tarefaId) => caminhosDoFluxo(montarFluxo(tarefaId, arvore)),
@@ -1769,7 +1775,7 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
   try {
     const [arvoreInteira, feriados, catalogos] = await Promise.all([carregarArvoreVios(), carregarFeriados(), catalogosDaPasta(publicacao)]);
     const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
-    const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados);
+    const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados, await diasDosTribunaisEmVigor());
     const ehDiaUtil = criarCalendario(feriados);
     const hoje = hojeEmSaoPaulo();
     for (const item of aConferir) {
@@ -2728,7 +2734,7 @@ export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<Vistag
     feriados,
     feriadosVios: Object.keys(nomesVios).sort(),
     nomesDosFeriados: { ...nomesSioe, ...nomesVios },
-    diasSemExpediente: diasSemExpedienteDaPublicacao(publicacao),
+    diasSemExpediente: await diasSemExpedienteDaPublicacao(publicacao),
     devolucao: null,
     fluxos,
     fluxosErro,

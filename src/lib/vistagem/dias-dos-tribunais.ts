@@ -4,6 +4,9 @@
  * expediente.
  *
  * Fonte: levantamento do Samuel, de 25/11/2026 (planilha "Dia da Justiça 2026 – expediente 7 e 8/12 por tribunal").
+ * A lista em vigor se edita em Vistagem › Configurações › Feriados (regra `diasDosTribunais`, com histórico). A lista
+ * deste arquivo é o padrão, enquanto ninguém mudou a regra. Uma linha pode valer para todos os tribunais
+ * (`TODOS_OS_TRIBUNAIS`).
  *
  * Regra (decisões do usuário de 27/11 e 03/12/2026): só o prazo muda.
  * - A contagem em dias úteis pula os dias sem expediente do tribunal (`calendarioDoPrazoNoTribunal`). Exemplo:
@@ -101,8 +104,56 @@ export const DIAS_DOS_TRIBUNAIS: readonly DiaDoTribunal[] = [
   },
 ];
 
+/** Na lista de tribunais de uma linha: vale para todos (um feriado geral, só para o prazo). */
+export const TODOS_OS_TRIBUNAIS = "TODOS";
+
+/** Os tribunais da planilha do Samuel, para escolher na tela (em ordem: superiores, federais, estaduais, trabalho). */
+export const TRIBUNAIS_CONHECIDOS: readonly string[] = [
+  "STF", "STJ", "TST", "TSE", "STM", "CNJ",
+  ...Array.from({ length: 6 }, (_, i) => `TRF${i + 1}`),
+  "TJAC", "TJAL", "TJAM", "TJAP", "TJBA", "TJCE", "TJDFT", "TJES", "TJGO", "TJMA", "TJMG", "TJMS", "TJMT", "TJPA", "TJPB", "TJPE",
+  "TJPI", "TJPR", "TJRJ", "TJRN", "TJRO", "TJRR", "TJRS", "TJSC", "TJSE", "TJSP", "TJTO",
+  ...Array.from({ length: 24 }, (_, i) => `TRT${i + 1}`),
+];
+
+/**
+ * A lista como vai para as Configurações: tribunais no formato da publicação, sem repetir; cidades sem espaço sobrando
+ * (sem cidade, o campo sai); em ordem de dia.
+ */
+export function normalizarDiasDosTribunais(lista: readonly DiaDoTribunal[]): DiaDoTribunal[] {
+  return lista
+    .map((linha): DiaDoTribunal => {
+      const tribunais = [...new Set(linha.tribunais.map(chaveDoTribunal).filter(Boolean))];
+      const cidades = [...new Set((linha.cidades ?? []).map((cidade) => cidade.trim()).filter(Boolean))];
+      return {
+        dia: linha.dia,
+        tribunais: tribunais.includes(TODOS_OS_TRIBUNAIS) ? [TODOS_OS_TRIBUNAIS] : tribunais,
+        expediente: linha.expediente,
+        motivo: linha.motivo.trim(),
+        ...(cidades.length ? { cidades } : {}),
+      };
+    })
+    .filter((linha) => linha.tribunais.length > 0)
+    .sort((a, b) => a.dia.localeCompare(b.dia) || Number(a.expediente) - Number(b.expediente));
+}
+
+/**
+ * Uma linha em texto, para o histórico das Configurações. Exemplo: "08/12/2026 · Dia da Justiça · sem expediente ·
+ * TRT2 · só em Guarulhos, Diadema".
+ */
+export function descricaoDoDiaDoTribunal(linha: DiaDoTribunal): string {
+  const tribunais = linha.tribunais.includes(TODOS_OS_TRIBUNAIS) ? "todos os tribunais" : linha.tribunais.join(", ");
+  return [
+    dataBr(linha.dia),
+    linha.motivo,
+    linha.expediente ? "com expediente" : "sem expediente",
+    tribunais,
+    ...(linha.cidades?.length ? [`só em ${linha.cidades.join(", ")}`] : []),
+  ].join(" · ");
+}
+
 /** Sem acento, maiúsculas, só letras e números. "TRT-02" e "TRT2" viram "TRT2"; "TJDF" vira "TJDFT". */
-function chaveDoTribunal(texto: string | null | undefined): string {
+export function chaveDoTribunal(texto: string | null | undefined): string {
   const chave = semAcento(String(texto ?? ""))
     .replace(/[^A-Z0-9]/g, "")
     .replace(/^(TRT|TRF)0+(?=\d)/, "$1");
@@ -124,7 +175,8 @@ function orgaoNaCidade(orgao: string, cidade: string): boolean {
 
 /**
  * O que a lista diz deste processo: dias sem expediente (com o nome para o calendário) e dias com expediente. Em cada
- * dia, a linha da cidade do órgão ganha da linha do tribunal inteiro.
+ * dia vale a linha mais específica: a da cidade do órgão, depois a do tribunal, depois a de todos os tribunais. Duas
+ * linhas do mesmo nível que se contradizem: vale "com expediente" (a fatal fica mais cedo, do lado seguro).
  */
 export function expedienteDoTribunal(
   publicacao: { tribunal?: string | null; djen_orgao?: string | null },
@@ -132,23 +184,24 @@ export function expedienteDoTribunal(
 ): { semExpediente: Record<string, string>; comExpediente: string[] } {
   const tribunal = chaveDoTribunal(publicacao.tribunal);
   const orgao = String(publicacao.djen_orgao ?? "");
-  const porDia = new Map<string, { geral?: DiaDoTribunal; daCidade?: DiaDoTribunal }>();
-  if (tribunal) {
-    for (const linha of dias) {
-      if (!linha.tribunais.some((nome) => chaveDoTribunal(nome) === tribunal)) continue;
-      const doDia = porDia.get(linha.dia) ?? {};
-      if (!linha.cidades?.length) doDia.geral = linha;
-      else if (orgao && linha.cidades.some((cidade) => orgaoNaCidade(orgao, cidade))) doDia.daCidade = linha;
-      porDia.set(linha.dia, doDia);
+  const porDia = new Map<string, { linha: DiaDoTribunal; nivel: number }>();
+  for (const linha of dias) {
+    const chaves = linha.tribunais.map(chaveDoTribunal);
+    const doTribunal = Boolean(tribunal) && chaves.includes(tribunal);
+    if (!doTribunal && !chaves.includes(TODOS_OS_TRIBUNAIS)) continue;
+    let nivel = doTribunal ? 2 : 1;
+    if (linha.cidades?.length) {
+      if (!orgao || !linha.cidades.some((cidade) => orgaoNaCidade(orgao, cidade))) continue;
+      nivel += 2;
     }
+    const atual = porDia.get(linha.dia);
+    if (!atual || nivel > atual.nivel || (nivel === atual.nivel && linha.expediente && !atual.linha.expediente)) porDia.set(linha.dia, { linha, nivel });
   }
   const semExpediente: Record<string, string> = {};
   const comExpediente: string[] = [];
-  for (const [dia, { geral, daCidade }] of porDia) {
-    const vale = daCidade ?? geral;
-    if (!vale) continue;
-    if (vale.expediente) comExpediente.push(dia);
-    else semExpediente[dia] = `${vale.motivo}: sem expediente no ${tribunal}`;
+  for (const [dia, { linha }] of porDia) {
+    if (linha.expediente) comExpediente.push(dia);
+    else semExpediente[dia] = tribunal ? `${linha.motivo}: sem expediente no ${tribunal}` : `${linha.motivo}: sem expediente`;
   }
   return { semExpediente, comExpediente: comExpediente.sort() };
 }

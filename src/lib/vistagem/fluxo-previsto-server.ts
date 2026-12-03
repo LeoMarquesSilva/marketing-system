@@ -2,7 +2,8 @@ import "server-only";
 
 import { areaDoCatalogo, contagemPadraoDaArea } from "./agendamento";
 import { dataDaCienciaNoEnvio, repetidasNaVistagem } from "./ciencia-agendamentos";
-import { calendarioDoPrazoNoTribunal, expedienteDoTribunal } from "./dias-dos-tribunais";
+import { lerConfiguracoes } from "./configuracoes-server";
+import { calendarioDoPrazoNoTribunal, expedienteDoTribunal, type DiaDoTribunal } from "./dias-dos-tribunais";
 import { criarCalendario } from "./dias-uteis";
 import { carregarFeriados } from "./feriados";
 import { arvoreComResponsavelDaArea, fluxoDoPrazo, fluxoPrevisto, prazoApertado, type PrazoDaPublicacao } from "./fluxo-previsto";
@@ -29,13 +30,19 @@ export function catalogoDaPublicacao(areas: CatalogoArea[], publicacao: AreaDaPu
 
 /**
  * Como contar o prazo marcado com a fatal no calendário: o dia da publicação e a contagem padrão da área, como a tela
- * da vistagem (o escritório ou, sem ele, a área do catálogo). Os dias sem expediente do tribunal não contam.
+ * da vistagem (o escritório ou, sem ele, a área do catálogo). Os dias sem expediente do tribunal (`diasDosTribunais`
+ * das Configurações) não contam.
  */
-export function prazoDaPublicacao(publicacao: AreaDaPublicacao, areas: CatalogoArea[], feriados: string[]): PrazoDaPublicacao {
+export function prazoDaPublicacao(
+  publicacao: AreaDaPublicacao,
+  areas: CatalogoArea[],
+  feriados: string[],
+  diasDosTribunais: readonly DiaDoTribunal[]
+): PrazoDaPublicacao {
   return {
     dataPublicacao: publicacao.data_publicacao ?? null,
     contagem: contagemPadraoDaArea(publicacao.escritorio_responsavel ?? catalogoDaPublicacao(areas, publicacao)?.area),
-    ehDiaDePrazo: calendarioDoPrazoNoTribunal(feriados, expedienteDoTribunal(publicacao).semExpediente),
+    ehDiaDePrazo: calendarioDoPrazoNoTribunal(feriados, expedienteDoTribunal(publicacao, diasDosTribunais).semExpediente),
   };
 }
 
@@ -70,18 +77,27 @@ function marcarRepetidas<T extends { id: string; ordem: number; tarefa: string; 
   return agendamentos.map((agendamento) => ({ ...agendamento, repetida: (caminho: string[]) => repetida(agendamento.id, caminho) }));
 }
 
-/** O que o fluxo precisa para prever as tarefas: a árvore do VIOS, os feriados e a lista de tarefas de cada área. */
+/**
+ * O que o fluxo precisa para prever as tarefas: a árvore do VIOS, os feriados, a lista de tarefas de cada área e os
+ * dias sem expediente por tribunal (Configurações).
+ */
 export interface BaseDoFluxo {
   arvore: Map<number, TipoNaArvore>;
   feriados: string[];
   catalogos: CatalogoArea[];
+  diasDosTribunais: DiaDoTribunal[];
 }
 
 /** Carrega a base do fluxo; se algo falhar, as telas mostram só as tarefas pedidas (null), sem derrubar a resposta. */
 export async function carregarBaseDoFluxo(onde: string): Promise<BaseDoFluxo | null> {
   try {
-    const [arvore, feriados, catalogos] = await Promise.all([carregarArvoreVios(), carregarFeriados(), carregarCatalogoProcessos()]);
-    return { arvore, feriados, catalogos };
+    const [arvore, feriados, catalogos, configuracoes] = await Promise.all([
+      carregarArvoreVios(),
+      carregarFeriados(),
+      carregarCatalogoProcessos(),
+      lerConfiguracoes(),
+    ]);
+    return { arvore, feriados, catalogos, diasDosTribunais: configuracoes.diasDosTribunais };
   } catch (erro) {
     console.error(`[vistagem] fluxo previsto ${onde}`, erro instanceof Error ? erro.message : erro);
     return null;
@@ -104,7 +120,7 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
   ehDiaUtil: (iso: string) => boolean = criarCalendario(base.feriados)
 ): (T & { enviarHoje: string | null; fluxoPrevisto: TarefaPrevista[]; soATarefaNoVios: boolean })[] {
   const arvore = arvoreDaPublicacao(base.arvore, base.catalogos, publicacao);
-  const daPublicacao = prazoDaPublicacao(publicacao, base.catalogos, base.feriados);
+  const daPublicacao = prazoDaPublicacao(publicacao, base.catalogos, base.feriados, base.diasDosTribunais);
   return marcarRepetidas(agendamentos, arvore).map(({ repetida, ...resto }) => {
     const agendamento = resto as unknown as T;
     const fluxoDaTarefa = agendamento.tarefaId ? fluxoDoPrazo(montarFluxo(agendamento.tarefaId, arvore), agendamento, daPublicacao) : null;

@@ -5,6 +5,7 @@ import {
   AlarmClock,
   Bot,
   ArrowRight,
+  CalendarDays,
   History,
   Minus,
   Plus,
@@ -43,12 +44,13 @@ import { Painel } from "./ui";
  * fica escondido (dá para mostrar).
  */
 
-type Grupo = "vistadores" | "etiquetasDeRisco" | "horaArquivoEsperado" | "ia" | "robo";
+type Grupo = "vistadores" | "etiquetasDeRisco" | "horaArquivoEsperado" | "feriados" | "ia" | "robo";
 
 const DA_REGRA: Record<Grupo, { rotulo: string; icone: LucideIcon }> = {
   vistadores: { rotulo: "Vistadores", icone: UsersRound },
   etiquetasDeRisco: { rotulo: "Etiquetas de risco", icone: ShieldAlert },
   horaArquivoEsperado: { rotulo: "Alerta do arquivo", icone: AlarmClock },
+  feriados: { rotulo: "Feriados", icone: CalendarDays },
   ia: { rotulo: "IA", icone: Sparkles },
   robo: { rotulo: "Robô", icone: Bot },
 };
@@ -60,6 +62,7 @@ const ROTULO_COMPLETO: Record<string, string> = {
   iaSugestaoTarefa: "IA: sugestão de tarefas",
   iaSugestaoTriagem: "IA: sugestão de pasta",
   aberturaPastaReal: "Robô: abertura de pasta de verdade",
+  diasDosTribunais: "Feriados: dias sem expediente por tribunal",
 };
 
 const grupoDa = (chave: string): Grupo =>
@@ -67,7 +70,9 @@ const grupoDa = (chave: string): Grupo =>
   chave === "etiquetasDeRisco" ||
   chave === "horaArquivoEsperado"
     ? chave
-    : chave === "aberturaPastaReal"
+    : chave === "diasDosTribunais"
+      ? "feriados"
+      : chave === "aberturaPastaReal"
       ? "robo"
       : "ia";
 
