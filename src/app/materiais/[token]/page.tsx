@@ -111,7 +111,7 @@ export default async function EventMaterialsPage({
           </div>
         </section>
 
-        <CopyableAbout />
+        <CopyableAbout text={share.aboutText} note={share.aboutNote} />
 
         <footer className="flex flex-col gap-2 border-t border-[#10263b]/15 pt-5 text-xs text-[#10263b]/45 sm:flex-row sm:items-center sm:justify-between">
           <span>Bismarchi | Pires Sociedade de Advogados</span>

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 
-const ABOUT_PARAGRAPHS = [
+/** Texto padrão (estande virtual do TMA Brasil 2026); cada link pode ter o seu em event_public_shares.about_text. */
+const DEFAULT_PARAGRAPHS = [
   "O Bismarchi | Pires Sociedade de Advogados é um escritório empresarial com sede em Campinas/SP e atuação nacional, especializado na condução de demandas jurídicas de alta complexidade.",
   "Com uma equipe de mais de 60 profissionais, atua de forma multidisciplinar em áreas como Reestruturação de Empresas, Direito Empresarial, Societário, Contratos Empresariais, M&A, Tributário e Trabalhista Empresarial.",
   "Atualmente, o escritório acompanha mais de 8 mil processos de aproximadamente 200 clientes ativos, representando mais de R$ 6 bilhões sob gestão jurídica.",
@@ -11,13 +12,26 @@ const ABOUT_PARAGRAPHS = [
   "Desde 2018, o Bismarchi | Pires figura entre os escritórios reconhecidos pelos principais rankings jurídicos do país, consolidando uma atuação marcada por excelência técnica, visão empresarial e inovação.",
 ] as const;
 
-const ABOUT_TEXT = ABOUT_PARAGRAPHS.join("\n\n");
+const DEFAULT_NOTE = "Conteúdo preparado para a seção “Sobre” do estande virtual.";
 
-export function CopyableAbout() {
+export function CopyableAbout({
+  text,
+  note,
+}: {
+  /** Parágrafos separados por linha em branco; vazio = texto padrão. */
+  text?: string | null;
+  note?: string | null;
+}) {
   const [copied, setCopied] = useState(false);
+  const custom = !!text?.trim();
+  const paragraphs = custom
+    ? text!.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+    : [...DEFAULT_PARAGRAPHS];
+  const aboutText = paragraphs.join("\n\n");
+  const characters = [...aboutText].length;
 
   async function copyAbout() {
-    await navigator.clipboard.writeText(ABOUT_TEXT);
+    await navigator.clipboard.writeText(aboutText);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }
@@ -33,8 +47,13 @@ export function CopyableAbout() {
             Sobre o escritório
           </h2>
           <p className="mt-4 max-w-sm text-sm leading-6 text-white/60">
-            Conteúdo preparado para a seção “Sobre” do estande virtual.
+            {note?.trim() || DEFAULT_NOTE}
           </p>
+          {custom ? (
+            <p className="mt-2 text-xs font-medium tracking-[0.08em] text-[#e3bd74]/80">
+              {characters.toLocaleString("pt-BR")} caracteres
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={() => void copyAbout()}
@@ -46,7 +65,7 @@ export function CopyableAbout() {
         </div>
 
         <div className="space-y-5 p-7 text-sm leading-7 text-white/75 sm:p-9">
-          {ABOUT_PARAGRAPHS.map((paragraph) => (
+          {paragraphs.map((paragraph) => (
             <p key={paragraph}>{paragraph}</p>
           ))}
         </div>
