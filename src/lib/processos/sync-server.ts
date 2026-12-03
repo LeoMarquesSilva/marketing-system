@@ -8,6 +8,7 @@ import { COLUNAS_PROCESSO, type ValorCampo, type Valores } from "./campos";
 import { ProcessosError } from "./errors";
 import { catalogoDeEtiquetas, juntarFontes, lerCsvProcessos, lerEtiquetasSioe, registroDoSioe } from "./import-vios";
 import { opcoesDaLista } from "./opcoes-server";
+import { configuracaoDoSaneamento } from "./saneamento-config-server";
 import { chaveNome } from "./pessoas";
 import { listarEnvios } from "./processos-server";
 import { db, emLotes, falhou, gravacaoSimulada, type Ator } from "./server";
@@ -241,6 +242,8 @@ export async function sincronizarProcessos(opcoes: {
   soVazios?: boolean;
 }): Promise<ResultadoSync> {
   const recorte = lerRecorte();
+  // Grupos em saneamento da carteira inteira (configuração do banco), além dos da variável de ambiente.
+  recorte.gruposTodasAreas = (await configuracaoDoSaneamento()).gruposTodasAreas;
   const avisos: string[] = [];
   const iniciadoEm = new Date().toISOString();
   const base = {
@@ -357,7 +360,7 @@ export async function situacaoDaImportacao(): Promise<SituacaoImportacao> {
     ),
     envios,
     gravacaoSimulada: gravacaoSimulada(),
-    recorte: lerRecorte(),
+    recorte: { ...lerRecorte(), gruposTodasAreas: (await configuracaoDoSaneamento()).gruposTodasAreas },
     totalProcessos: total.count ?? 0,
   };
 }

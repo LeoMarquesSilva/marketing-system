@@ -48,11 +48,8 @@ export function gruposDaLista(valor: string | undefined): string[] {
   return (valor ?? "").split(/[;,]/).map((grupo) => grupo.trim()).filter(Boolean);
 }
 
-/**
- * Grupo de cliente cujas sugestões da IA entram no cadastro sem conferência (saneamento em massa de uma carteira):
- * PROCESSOS_GRUPOS_ACEITE_IA. Compara sem acento nem caixa.
- */
-export function grupoComAceiteAutomatico(grupo: unknown, env: Record<string, string | undefined> = process.env): boolean {
+/** O grupo do processo está na lista? Compara sem acento nem caixa. */
+export function grupoNaLista(grupo: unknown, lista: readonly string[]): boolean {
   if (typeof grupo !== "string" || !grupo.trim()) return false;
-  return gruposDaLista(env.PROCESSOS_GRUPOS_ACEITE_IA).some((item) => semAcento(item) === semAcento(grupo.trim()));
+  return lista.some((item) => semAcento(item.trim()) === semAcento(grupo.trim()));
 }

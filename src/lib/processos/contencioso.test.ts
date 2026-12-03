@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grupoComAceiteAutomatico, gruposDaLista, perfilDaArea } from "./areas";
+import { grupoNaLista, gruposDaLista, perfilDaArea } from "./areas";
 import { camposDaLeituraContencioso, esquemaLeituraContencioso, instrucoesDaLeituraContencioso, instrucoesDaSinteseContencioso, sugestaoDasDecisoes } from "./contencioso-leitura";
 import { campoPorChave } from "./campos";
 import { calcularPreenchimento, itensDoContencioso, ROTULOS_DO_SANEAMENTO } from "./preenchimento";
@@ -28,15 +28,15 @@ describe("perfil da área", () => {
   });
 });
 
-describe("aceite automático por grupo", () => {
-  it("vale só para os grupos da variável, sem acento nem caixa", () => {
-    const env = { PROCESSOS_GRUPOS_ACEITE_IA: "Grupo Exemplo; Grupo Ação" };
-    expect(gruposDaLista(env.PROCESSOS_GRUPOS_ACEITE_IA)).toEqual(["Grupo Exemplo", "Grupo Ação"]);
-    expect(grupoComAceiteAutomatico("grupo exemplo", env)).toBe(true);
-    expect(grupoComAceiteAutomatico("GRUPO ACAO", env)).toBe(true);
-    expect(grupoComAceiteAutomatico("Grupo Outro", env)).toBe(false);
-    expect(grupoComAceiteAutomatico("Grupo Exemplo", {})).toBe(false);
-    expect(grupoComAceiteAutomatico(null, env)).toBe(false);
+describe("grupos do saneamento", () => {
+  it("lê a lista da variável e compara sem acento nem caixa", () => {
+    const lista = gruposDaLista("Grupo Exemplo; Grupo Ação");
+    expect(lista).toEqual(["Grupo Exemplo", "Grupo Ação"]);
+    expect(grupoNaLista("grupo exemplo", lista)).toBe(true);
+    expect(grupoNaLista("GRUPO ACAO", lista)).toBe(true);
+    expect(grupoNaLista("Grupo Outro", lista)).toBe(false);
+    expect(grupoNaLista("Grupo Exemplo", [])).toBe(false);
+    expect(grupoNaLista(null, lista)).toBe(false);
   });
 });
 

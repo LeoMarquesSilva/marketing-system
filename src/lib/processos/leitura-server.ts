@@ -484,7 +484,7 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
     });
     // Grupo com aceite automático (saneamento em massa de uma carteira): as sugestões entram no cadastro sem conferência.
     let aceitas = 0;
-    if (gravadas && aceiteAutomaticoDoGrupo(processo.valores.grupo_cliente)) {
+    if (gravadas && (await aceiteAutomaticoDoGrupo(processo.valores.grupo_cliente))) {
       try {
         aceitas = await aceitarSugestoesAutomaticamente(documento.processoId, documentoId);
       } catch (erro) {

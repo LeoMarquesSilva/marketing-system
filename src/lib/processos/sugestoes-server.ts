@@ -14,7 +14,8 @@ import { alterarItemTrabalhista, incluirItemTrabalhista } from "./trabalhista-se
 import { db, emLotes, falhou, type Ator } from "./server";
 import { aplicarNaParte, entradaDaPessoa } from "./sugestoes";
 import { campoPorChave, textoDoValor } from "./campos";
-import { grupoComAceiteAutomatico, gruposDaLista } from "./areas";
+import { grupoNaLista } from "./areas";
+import { configuracaoDoSaneamento } from "./saneamento-config-server";
 import type { OrigemAlteracao, ProcessoDetalhe } from "./types";
 
 /** No histórico: "ia" para o que veio dos autos; "datajud", "jusbr" ou "cnj" para a capa das fontes oficiais. */
@@ -151,8 +152,11 @@ export async function limparSugestoesJaNoCadastro(processoId: string): Promise<n
 
 /* ------------------------------------------------------- aceite automático */
 
-/** Grupos com aceite automático das sugestões da IA (PROCESSOS_GRUPOS_ACEITE_IA). */
-export const aceiteAutomaticoDoGrupo = grupoComAceiteAutomatico;
+/** O grupo tem aceite automático das sugestões da IA (configuração do saneamento ou PROCESSOS_GRUPOS_ACEITE_IA)? */
+export async function aceiteAutomaticoDoGrupo(grupo: unknown): Promise<boolean> {
+  if (typeof grupo !== "string" || !grupo.trim()) return false;
+  return grupoNaLista(grupo, (await configuracaoDoSaneamento()).gruposAceiteIa);
+}
 
 /** Quem pediu os autos responde pelo aceite (no histórico, "aceite automático da IA"). */
 async function atorDoAceite(processoId: string): Promise<Ator> {
@@ -190,8 +194,8 @@ export async function aceitarSugestoesAutomaticamente(processoId: string, docume
  * Rede de segurança do aceite automático: a leitura que estoura o tempo da rota deixa sugestões pendentes. Aprova
  * as pendentes lidas dos autos (não as da capa) dos grupos com aceite automático, até o prazo.
  */
-export async function aceitarPendentesDosGrupos(prazoMs = 60_000, env: Record<string, string | undefined> = process.env): Promise<{ aceitas: number; restantes: number }> {
-  const grupos = gruposDaLista(env.PROCESSOS_GRUPOS_ACEITE_IA);
+export async function aceitarPendentesDosGrupos(prazoMs = 60_000): Promise<{ aceitas: number; restantes: number }> {
+  const grupos = (await configuracaoDoSaneamento()).gruposAceiteIa;
   if (!grupos.length) return { aceitas: 0, restantes: 0 };
   const inicio = Date.now();
   const processos: string[] = [];
