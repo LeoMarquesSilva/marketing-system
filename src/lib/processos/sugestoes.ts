@@ -464,20 +464,22 @@ export interface ContextoDaLeitura {
 }
 
 /** O que o modelo recebe: quem é quem no processo e o bloco de páginas. */
-export function entradaDaLeitura(contexto: ContextoDaLeitura, bloco: BlocoDeTexto, totalDePaginas: number, trabalhista = false): string {
+/** `modo`: true para a reclamação trabalhista, "contencioso" para as áreas sem roteiro próprio (cliente em qualquer polo). */
+export function entradaDaLeitura(contexto: ContextoDaLeitura, bloco: BlocoDeTexto, totalDePaginas: number, modo: boolean | "contencioso" = false): string {
   const { valores, partes } = contexto;
+  const trabalhista = modo === true;
   const devedores = new Set(devedoresDoProcesso(partes, valores.polo_cliente).map((parte) => parte.id));
+  const marca = modo === "contencioso" ? ", PARTE CONTRÁRIA" : ", DEVEDOR";
   const linhasDePartes = partes.map((parte) => {
     const papel = parte.papel === "parte" ? `polo ${parte.polo}` : `${rotuloDoPapel(parte.papel).toLowerCase()}, polo ${parte.polo}`;
-    return `- ${parte.nome} (${papel}${!trabalhista && devedores.has(parte.id) ? ", DEVEDOR" : ""})`;
+    return `- ${parte.nome} (${papel}${!trabalhista && devedores.has(parte.id) ? marca : ""})`;
   });
   const texto = (chave: string) => (typeof valores[chave] === "string" && valores[chave] ? (valores[chave] as string) : "não informado");
+  const papelDoCliente = trabalhista ? " (reclamada)" : modo === "contencioso" ? "" : " (credor)";
   return [
     `Processo: ${texto("cnj")}`,
-    `Ação: ${texto("acao")}`,
-    trabalhista
-      ? `Cliente do escritório (reclamada): ${texto("cliente")}; polo do cliente: ${texto("polo_cliente")}`
-      : `Cliente do escritório (credor): ${texto("cliente")}; polo do cliente: ${texto("polo_cliente")}`,
+    `Ação: ${texto("acao")}${modo === "contencioso" ? `; área: ${texto("area")}` : ""}`,
+    `Cliente do escritório${papelDoCliente}: ${texto("cliente")}; polo do cliente: ${texto("polo_cliente")}`,
     "Partes já cadastradas:",
     linhasDePartes.length ? linhasDePartes.join("\n") : "- nenhuma",
     "",

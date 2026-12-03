@@ -47,6 +47,7 @@ import { PainelRecCredito } from "./rec-credito-painel";
 import { AcordoNaFicha } from "./acordo-na-ficha";
 import { PainelTrabalhista } from "./trabalhista-painel";
 import { ehTrabalhista } from "@/lib/processos/trabalhista";
+import { perfilDaArea, ROTULO_DO_PERFIL, type PerfilArea } from "@/lib/processos/areas";
 import { PainelSugestoes } from "./sugestoes-painel";
 import { VisualizadorAutos } from "./visualizador-autos";
 
@@ -66,6 +67,15 @@ const SELO_ORIGEM: Record<string, string> = { ia: "IA", datajud: "DataJud", cnj:
 const CAMPO_DO_HISTORICO: Record<string, string> = { partes: "Partes", saneamento: "Saneamento", autos: "Autos", trabalhista: "Trabalhista", negociacao: "Negociação de acordo" };
 
 const ICONE_CONTATO = { celular: Phone, telefone: Phone, email: Mail, site: Globe } as const;
+
+/** Grupos de campos que a ficha mostra para cada área do contencioso: as decisões e os campos da área. */
+const GRUPOS_DA_AREA: Partial<Record<PerfilArea, GrupoCampo[]>> = {
+  civel: ["decisoes_contencioso"],
+  contencioso: ["decisoes_contencioso"],
+  tributario: ["tributario", "decisoes_contencioso"],
+  insolvencia: ["insolvencia", "decisoes_contencioso"],
+  contratos: ["contratos", "decisoes_contencioso"],
+};
 
 export function FichaClient({ id, de = null }: { id: string; de?: string | null }) {
   return (
@@ -361,7 +371,11 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
   const abertos = processo.envios.filter((envio) => ENVIO_ABERTO.has(envio.status));
   // Processo da área Trabalhista: o cliente é a reclamada; a ficha mostra o saneamento trabalhista no lugar da Rec. Crédito.
   const trabalhista = ehTrabalhista(valores.area);
-  const semDevedor = !trabalhista && !partes.some((parte) => parte.devedor);
+  // Cível, Tributário, Contratos, Insolvência e as demais: os campos de praxe do contencioso no lugar da Rec. Crédito.
+  const perfil = perfilDaArea(valores.area);
+  const contencioso = perfil !== "rec_credito" && perfil !== "trabalhista";
+  const gruposDoContencioso = GRUPOS_DA_AREA[perfil] ?? [];
+  const semDevedor = perfil === "rec_credito" && !partes.some((parte) => parte.devedor);
   const tituloDoGrupo = (grupo: GrupoCampo) => GRUPOS_CAMPO.find((item) => item.id === grupo)?.rotulo ?? grupo;
   // As sugestões da leitura: no topo na Rec. Crédito; na Trabalhista, depois de contrato, pedidos e riscos.
   const sugestoesDaFicha = autos ? (
@@ -499,6 +513,10 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
                 return <GrupoDeCampos key={grupo} grupo={grupo} titulo={titulo} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: [grupo], titulo })} />;
               })}
             </>
+          ) : contencioso ? (
+            gruposDoContencioso.map((grupo) => (
+              <GrupoDeCampos key={grupo} grupo={grupo} titulo={tituloDoGrupo(grupo)} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: [grupo], titulo: tituloDoGrupo(grupo) })} />
+            ))
           ) : (
             <PainelRecCredito
               processoId={processo.id}
@@ -526,7 +544,7 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
             }}
           />
 
-          {(trabalhista ? (["valores"] as const) : (["credito", "valores"] as const)).map((grupo) => {
+          {(trabalhista || contencioso ? (["valores"] as const) : (["credito", "valores"] as const)).map((grupo) => {
             const titulo = GRUPOS_CAMPO.find((item) => item.id === grupo)?.rotulo ?? grupo;
             return <GrupoDeCampos key={grupo} grupo={grupo} titulo={titulo} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: [grupo], titulo })} />;
           })}
@@ -547,7 +565,13 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
             />
           ) : null}
           <Painel>
-            <PainelTopo titulo="Saneamento" descricao={trabalhista ? "Lista de campos da equipe trabalhista." : "Lista de campos da equipe de Recuperação de Crédito."}>
+            <PainelTopo titulo="Saneamento" descricao={
+                trabalhista
+                  ? "Lista de campos da equipe trabalhista."
+                  : contencioso
+                    ? `Lista de praxe do contencioso (${ROTULO_DO_PERFIL[perfil]}).`
+                    : "Lista de campos da equipe de Recuperação de Crédito."
+              }>
               <Button size="sm" variant="outline" disabled={Boolean(ocupado)} onClick={() => void completarCapa()} title="Consulta o DataJud e o número CNJ e sugere a capa que falta: justiça, jurisdição, cidade, vara, distribuição, último andamento">
                 {ocupado === "capa" ? <LoaderCircle className="animate-spin" /> : <Landmark />} Completar capa
               </Button>

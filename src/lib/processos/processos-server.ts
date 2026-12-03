@@ -1,6 +1,6 @@
 import "server-only";
 
-import { COLUNAS_CREDITO, COLUNAS_PROCESSO, COLUNAS_TRABALHISTA, campoPorChave, coagirValor, textoDoValor, type ValorCampo, type Valores } from "./campos";
+import { COLUNAS_CONTENCIOSO, COLUNAS_CREDITO, COLUNAS_PROCESSO, COLUNAS_TRABALHISTA, campoPorChave, coagirValor, textoDoValor, type ValorCampo, type Valores } from "./campos";
 import { ProcessosError } from "./errors";
 import { chaveNome, usuarioPorSigla } from "@/lib/vistagem/agendamento";
 import { pessoasPorNome } from "@/lib/vistagem/pessoas-server";
@@ -8,8 +8,8 @@ import { carregarCatalogoProcessos } from "@/lib/vistagem/sama";
 import { conferirEscolhas } from "./opcoes-server";
 import { atualizacaoTrabalhistaDoProcesso } from "./atualizacao-trabalhista-server";
 import { tabelaTjspEmCache } from "./indices-server";
-import { ITENS_SANEAMENTO, calcularPreenchimento } from "./preenchimento";
-import { CHAVES_TRABALHISTAS, ITENS_TRABALHISTAS, ehTrabalhista } from "./trabalhista";
+import { ROTULOS_DO_SANEAMENTO, calcularPreenchimento } from "./preenchimento";
+import { ehTrabalhista } from "./trabalhista";
 import { levantamentosDosAcordos } from "./acordos";
 import { carregarAcordos } from "./acordos-dados";
 import { encargosDoProcesso, memoriaDoValorDaAcao } from "./rec-credito";
@@ -21,7 +21,7 @@ const ENVIOS_ABERTOS: StatusEnvio[] = ["pendente", "enviado", "erro"];
 const SELECAO_PARTES =
   "id, polo, papel, vinculo, devedor, referente_a, origem, ordem, created_at, pessoa:proc_pessoas(id, nome, documento, oab, observacao, enderecos:proc_pessoa_enderecos(id, endereco, cidade, uf, cep, observacao, origem, created_at), contatos:proc_pessoa_contatos(id, tipo, valor, whatsapp, observacao, origem, created_at))";
 
-const SELECAO_PROCESSO = `id, ${COLUNAS_PROCESSO.join(", ")}, itens_nao_aplicaveis, sincronizado_em, vios_editado_em, credito:proc_credito(${COLUNAS_CREDITO.join(", ")}), trabalhista:proc_trabalhista(${COLUNAS_TRABALHISTA.join(", ")}), trab_pedidos:proc_trab_pedidos(count), partes:proc_partes(${SELECAO_PARTES})`;
+const SELECAO_PROCESSO = `id, ${COLUNAS_PROCESSO.join(", ")}, itens_nao_aplicaveis, sincronizado_em, vios_editado_em, credito:proc_credito(${COLUNAS_CREDITO.join(", ")}), trabalhista:proc_trabalhista(${COLUNAS_TRABALHISTA.join(", ")}), contencioso:proc_contencioso(${COLUNAS_CONTENCIOSO.join(", ")}), trab_pedidos:proc_trab_pedidos(count), partes:proc_partes(${SELECAO_PARTES})`;
 
 type Linha = Record<string, unknown>;
 
@@ -91,6 +91,8 @@ function valoresDaLinha(linha: Linha): Valores {
   for (const coluna of COLUNAS_CREDITO) valores[coluna] = (credito?.[coluna] as ValorCampo | undefined) ?? null;
   const trabalhista = um(linha.trabalhista as Linha | Linha[] | null);
   for (const coluna of COLUNAS_TRABALHISTA) valores[coluna] = (trabalhista?.[coluna] as ValorCampo | undefined) ?? null;
+  const contencioso = um(linha.contencioso as Linha | Linha[] | null);
+  for (const coluna of COLUNAS_CONTENCIOSO) valores[coluna] = (contencioso?.[coluna] as ValorCampo | undefined) ?? null;
   return valores;
 }
 
@@ -280,7 +282,7 @@ export async function detalharProcesso(id: string): Promise<ProcessoDetalhe> {
 }
 
 /** Processos com partes, para a planilha. */
-export async function carregarParaPlanilha(ids: string[] | null): Promise<{ id: string; valores: Valores; partes: Parte[]; naoAplicaveis: string[] }[]> {
+export async function carregarParaPlanilha(ids: string[] | null): Promise<{ id: string; valores: Valores; partes: Parte[]; naoAplicaveis: string[]; contagens: { pedidos: number } }[]> {
   const linhas: Linha[] = [];
   if (ids) {
     for (const lote of emLotes(ids, 100)) {
@@ -301,6 +303,7 @@ export async function carregarParaPlanilha(ids: string[] | null): Promise<{ id: 
     valores: valoresDaLinha(linha),
     partes: partesDaLinha(linha),
     naoAplicaveis: (linha.itens_nao_aplicaveis as string[] | null) ?? [],
+    contagens: contagensDaLinha(linha),
   }));
 }
 
@@ -326,6 +329,7 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
   const patchProcesso: Valores = {};
   const patchCredito: Valores = {};
   const patchTrabalhista: Valores = {};
+  const patchContencioso: Valores = {};
   const mudancas: { campo: string; anterior: string; novo: string; vios: boolean }[] = [];
 
   const alterados: Record<string, ValorCampo> = {};
@@ -344,7 +348,8 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
     const anterior = textoDoValor(item, atuais[chave]);
     const novo = textoDoValor(item, valor);
     if (anterior === novo) continue;
-    (item.tabela === "credito" ? patchCredito : item.tabela === "trabalhista" ? patchTrabalhista : patchProcesso)[chave] = valor;
+    const patch = { credito: patchCredito, trabalhista: patchTrabalhista, contencioso: patchContencioso, processo: patchProcesso }[item.tabela];
+    patch[chave] = valor;
     mudancas.push({ campo: chave, anterior, novo, vios: item.origem === "vios" });
   }
   if (!mudancas.length) return detalharProcesso(id);
@@ -360,6 +365,10 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
   if (Object.keys(patchTrabalhista).length) {
     const { error } = await db().from("proc_trabalhista").upsert({ processo_id: id, ...patchTrabalhista }, { onConflict: "processo_id" });
     if (error) falhou("salvar os dados trabalhistas", error);
+  }
+  if (Object.keys(patchContencioso).length) {
+    const { error } = await db().from("proc_contencioso").upsert({ processo_id: id, ...patchContencioso }, { onConflict: "processo_id" });
+    if (error) falhou("salvar os dados do contencioso", error);
   }
   const { error: erroHistorico } = await db()
     .from("proc_alteracoes")
@@ -419,11 +428,9 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
   return detalharProcesso(id);
 }
 
-const CHAVES_SANEAMENTO = new Set([...ITENS_SANEAMENTO.map((item) => item.chave), ...CHAVES_TRABALHISTAS]);
-
 /** Marca (ou desmarca) um item do saneamento como "não se aplica" neste processo. */
 export async function marcarNaoAplicavel(id: string, chave: string, naoSeAplica: boolean, ator: Ator): Promise<ProcessoDetalhe> {
-  if (!CHAVES_SANEAMENTO.has(chave)) throw new ProcessosError("Item de saneamento desconhecido.", 400);
+  if (!ROTULOS_DO_SANEAMENTO.has(chave)) throw new ProcessosError("Item de saneamento desconhecido.", 400);
   const linha = await carregarLinha(id);
   const atuais = new Set((linha.itens_nao_aplicaveis as string[] | null) ?? []);
   if (atuais.has(chave) === naoSeAplica) return detalharProcesso(id);
@@ -431,7 +438,7 @@ export async function marcarNaoAplicavel(id: string, chave: string, naoSeAplica:
   else atuais.delete(chave);
   const { error } = await db().from("proc_processos").update({ itens_nao_aplicaveis: [...atuais] }).eq("id", id);
   if (error) falhou("salvar o saneamento", error);
-  const rotulo = [...ITENS_SANEAMENTO, ...ITENS_TRABALHISTAS].find((item) => item.chave === chave)?.rotulo ?? chave;
+  const rotulo = ROTULOS_DO_SANEAMENTO.get(chave) ?? chave;
   await registrarNoHistorico(id, "saneamento", null, `${rotulo}: ${naoSeAplica ? "não se aplica" : "volta a contar"}`, ator);
   return detalharProcesso(id);
 }

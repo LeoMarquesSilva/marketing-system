@@ -1,5 +1,6 @@
-import { CAMPOS, estaPreenchido, type Valores } from "./campos";
-import { ehTrabalhista, itensDoSaneamentoTrabalhista, type ContagensTrabalhistas } from "./trabalhista";
+import { perfilDaArea, type PerfilArea } from "./areas";
+import { CAMPOS, campoPorChave, estaPreenchido, type Valores } from "./campos";
+import { ITENS_TRABALHISTAS, itensDoSaneamentoTrabalhista, type ContagensTrabalhistas } from "./trabalhista";
 import type { ItemSaneamento, Parte, Preenchimento } from "./types";
 
 /**
@@ -62,12 +63,135 @@ function dispensado(chave: string, valores: Valores): boolean {
   return SO_ENCERRADO.has(chave) && /^ativo/i.test(String(valores.situacao ?? ""));
 }
 
+/* ----------------------------------------------------------- contencioso */
+
 /**
- * Processo da área Trabalhista usa a lista própria (contrato, pedidos, laudo, decisões, risco e advogado do
- * reclamante); os demais, a lista da Rec. Crédito.
+ * Áreas sem roteiro feito com a equipe (Cível, Tributário, Contratos, Insolvência e as demais): a lista de praxe do
+ * contencioso. Capa e partes como no VIOS, advogado da parte contrária, decisões, trânsito e garantia do juízo, e o
+ * risco como pedem as auditorias (CPC 25: probabilidade de perda, valor estimado e provisão). Cada área soma os campos
+ * típicos dela. Os itens `opcional` saem da conta enquanto vazios quando a regra diz que não cabem.
+ */
+export interface ItemContencioso {
+  chave: string;
+  rotulo: string;
+  origem: "vios" | "novo";
+  ok: (valores: Valores, partes: Parte[]) => boolean;
+  opcional?: (valores: Valores) => boolean;
+}
+
+const preenchido = (chave: string) => (valores: Valores) => estaPreenchido(valores[chave]);
+const doCampo = (chave: string, opcional?: ItemContencioso["opcional"], rotulo?: string): ItemContencioso => {
+  const item = campoPorChave(chave);
+  if (!item) throw new Error(`Campo do saneamento sem catálogo: ${chave}`);
+  return { chave, rotulo: rotulo ?? item.rotulo, origem: item.origem, ok: preenchido(chave), ...(opcional ? { opcional } : {}) };
+};
+const daPartes = (chave: string, rotulo?: string): ItemContencioso => {
+  const item = ITENS_DE_PARTES.find((parte) => parte.chave === chave)!;
+  return { chave, rotulo: rotulo ?? item.rotulo, origem: item.origem, ok: (_valores, partes) => item.ok(partes) };
+};
+const sempre = () => true;
+const ativo = (valores: Valores) => /^ativo/i.test(String(valores.situacao ?? ""));
+const semSentenca = (valores: Valores) => !/recurs|execu|cumprimento|transit|encerr|arquiv/i.test(`${valores.fase ?? ""} ${valores.situacao ?? ""}`);
+const naoProvavel = (valores: Valores) => !/provav/i.test(String(valores.probabilidade ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+
+const CAPA_CONTENCIOSO: ItemContencioso[] = [
+  doCampo("cnj"),
+  doCampo("area"),
+  doCampo("acao"),
+  doCampo("fase"),
+  doCampo("situacao"),
+  doCampo("jurisdicao_atual", undefined, "Instância / jurisdição atual"),
+  doCampo("advogado_responsavel"),
+  doCampo("grupo_cliente"),
+  doCampo("polo_cliente"),
+  daPartes("parte_ativa"),
+  daPartes("parte_ativa_documento"),
+  daPartes("parte_passiva"),
+  daPartes("parte_passiva_documento"),
+  { ...daPartes("advogado_executado", "Advogado da parte contrária: nome e OAB"), chave: "advogado_contrario" },
+  doCampo("justica"),
+  doCampo("uf"),
+  doCampo("comarca_tribunal"),
+  doCampo("orgao_julgador"),
+  doCampo("data_distribuicao"),
+  doCampo("data_citacao"),
+  doCampo("valor_acao", undefined, "Valor da causa"),
+  doCampo("objeto", undefined, "Objeto / pedidos"),
+];
+
+const DECISOES_E_RISCO: ItemContencioso[] = [
+  doCampo("decisoes_relevantes"),
+  doCampo("resultado_sentenca", semSentenca),
+  doCampo("transito_julgado", (valores) => !/transit|encerr|arquiv|baixad/i.test(`${valores.fase ?? ""} ${valores.situacao ?? ""}`)),
+  doCampo("deposito_judicial", sempre),
+  doCampo("probabilidade", undefined, "Probabilidade de perda (provável, possível, remota)"),
+  doCampo("valor_risco", undefined, "Valor estimado da perda"),
+  doCampo("valor_provisionado", naoProvavel),
+  doCampo("parecer_risco"),
+  doCampo("sintese"),
+  doCampo("ultimo_andamento_texto"),
+  doCampo("data_arquivamento", ativo),
+  doCampo("data_encerramento", ativo),
+];
+
+const DA_AREA: Record<Exclude<PerfilArea, "rec_credito" | "trabalhista">, ItemContencioso[]> = {
+  civel: [],
+  contencioso: [],
+  tributario: [
+    doCampo("tributo"),
+    doCampo("esfera"),
+    doCampo("numero_cda"),
+    doCampo("periodo_apuracao"),
+    doCampo("valor_debito"),
+    doCampo("garantia_tipo"),
+    doCampo("garantia_valor", (valores) => !valores.garantia_tipo || valores.garantia_tipo === "nenhuma"),
+    doCampo("exigibilidade_suspensa"),
+    doCampo("tese"),
+  ],
+  insolvencia: [
+    doCampo("tipo_insolvencia"),
+    doCampo("administrador_judicial"),
+    doCampo("classe_credito"),
+    doCampo("valor_credito"),
+    doCampo("situacao_credito"),
+    doCampo("data_deferimento"),
+    doCampo("situacao_plano", (valores) => valores.tipo_insolvencia === "falencia"),
+    doCampo("data_agc", sempre),
+  ],
+  contratos: [doCampo("contrato_discutido"), doCampo("data_contrato"), doCampo("valor_contrato"), doCampo("obrigacao_discutida"), doCampo("multa_contratual", sempre)],
+};
+
+export function itensDoContencioso(perfil: PerfilArea): ItemContencioso[] {
+  const proprios = perfil === "rec_credito" || perfil === "trabalhista" ? [] : DA_AREA[perfil];
+  return [...CAPA_CONTENCIOSO, ...proprios, ...DECISOES_E_RISCO];
+}
+
+/** Todas as chaves de saneamento de todas as listas, com o rótulo (para "não se aplica" e o histórico). */
+export const ROTULOS_DO_SANEAMENTO = new Map<string, string>([
+  ...ITENS_SANEAMENTO.map((item) => [item.chave, item.rotulo] as const),
+  ...ITENS_TRABALHISTAS.map((item) => [item.chave, item.rotulo] as const),
+  ...(["civel", "tributario", "insolvencia", "contratos"] as const).flatMap((perfil) => itensDoContencioso(perfil).map((item) => [item.chave, item.rotulo] as const)),
+]);
+
+function itensDoSaneamentoContencioso(perfil: PerfilArea, valores: Valores, partes: Parte[], naoAplicaveis: string[]): ItemSaneamento[] {
+  const fora = new Set(naoAplicaveis);
+  return itensDoContencioso(perfil).map((item) => {
+    const base = { chave: item.chave, rotulo: item.rotulo, origem: item.origem };
+    if (fora.has(item.chave)) return { ...base, estado: "nao_se_aplica" as const };
+    const ok = item.ok(valores, partes);
+    if (!ok && item.opcional?.(valores)) return { ...base, estado: "nao_se_aplica" as const, automatico: true };
+    return { ...base, estado: ok ? ("ok" as const) : ("falta" as const) };
+  });
+}
+
+/**
+ * Cada área usa a sua lista: Trabalhista a da equipe trabalhista (contrato, pedidos, laudo, decisões, risco e
+ * advogado do reclamante), Rec. Crédito a da equipe de Rec. Crédito e as demais a de praxe do contencioso.
  */
 export function calcularPreenchimento(valores: Valores, partes: Parte[], naoAplicaveis: string[] = [], contagens: ContagensTrabalhistas = { pedidos: 0 }): Preenchimento {
-  if (ehTrabalhista(valores.area)) return resumir(itensDoSaneamentoTrabalhista(valores, partes, naoAplicaveis, contagens));
+  const perfil = perfilDaArea(valores.area);
+  if (perfil === "trabalhista") return resumir(itensDoSaneamentoTrabalhista(valores, partes, naoAplicaveis, contagens));
+  if (perfil !== "rec_credito") return resumir(itensDoSaneamentoContencioso(perfil, valores, partes, naoAplicaveis));
   const fora = new Set(naoAplicaveis);
   const itens: ItemSaneamento[] = ITENS_SANEAMENTO.map((item) => {
     if (fora.has(item.chave)) return { chave: item.chave, rotulo: item.rotulo, origem: item.origem, estado: "nao_se_aplica" };
