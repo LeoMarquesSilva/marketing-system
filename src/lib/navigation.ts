@@ -673,7 +673,7 @@ export const NAV_FRONTS: NavFront[] = [
         shortLabel: "Pauta",
         icon: CalendarCheck,
         pages: [
-          { href: "/operacoes-legais/pauta", label: "Pauta" },
+          { href: "/operacoes-legais/pauta", label: "Pauta de Compromissos" },
           { href: "/operacoes-legais/pauta/distribuicao", label: "Distribuição das Pautas" },
           { href: "/operacoes-legais/pauta/tribunal", label: "Check Conferências" },
         ],

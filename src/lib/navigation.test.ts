@@ -123,10 +123,10 @@ describe("visibilidade por perfil", () => {
     );
   });
 
-  it("permissão de Vistagem mostra o painel de vistagem e o pedido de abertura de pasta em Operações Legais", () => {
+  it("permissão de Vistagem mostra o painel de vistagem, o pedido de abertura de pasta e a Mala Direta em Operações Legais", () => {
     const nav = buildNav({ role: null, permissions: ["/operacoes-legais/vistagem"] });
     const operacoes = nav.find((front) => front.id === "operacoes-legais");
-    expect(operacoes?.features.map((feature) => feature.id)).toEqual(["vistagem", "central-solicitacoes"]);
+    expect(operacoes?.features.map((feature) => feature.id)).toEqual(["vistagem", "central-solicitacoes", "mala-direta"]);
     expect(visibleHrefs({ role: null, permissions: ["/operacoes-legais/vistagem"] })).toContain(
       "/operacoes-legais/vistagem/controladoria"
     );
