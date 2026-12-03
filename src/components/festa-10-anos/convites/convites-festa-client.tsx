@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  UserRound,
   UserRoundCog,
   UserRoundX,
   UserPlus,
@@ -107,6 +108,16 @@ export function ConsultantBadge() {
     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800 ring-1 ring-inset ring-violet-200">
       <Handshake className="size-3" aria-hidden />
       Consultor
+    </span>
+  );
+}
+
+/** Cliente com convite individual (sem acompanhante). */
+export function IndividualBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200">
+      <UserRound className="size-3" aria-hidden />
+      Individual
     </span>
   );
 }
@@ -294,7 +305,7 @@ export function messageFor(invite: BoardInvite, board: ConvitesBoard): string {
     senderFirstName: sender,
     closesAt: board.closesAt,
     link: inviteUrl(invite.token),
-    plusOne: !invite.consultant,
+    plusOne: invite.plusOneAllowed,
   });
 }
 
@@ -586,8 +597,16 @@ export function ConvitesFestaClient() {
       setBoard(data);
       syncMenu(data);
       const sender = data.people.find((person) => person.userId === guest.senderUserId)?.firstName;
-      setNotice({ tone: "ok", text: sender ? `${guest.name} incluído: já aparece para ${sender} enviar.` : `${guest.name} incluído, ainda sem responsável.` });
+      const answered = guest.answer ? (guest.answer.attending ? " e já marcado como vai" : " e já marcado como não vai") : "";
+      setNotice({
+        tone: "ok",
+        text: sender ? `${guest.name} incluído${answered}: já aparece para ${sender}.` : `${guest.name} incluído${answered}, ainda sem responsável.`,
+      });
       setAddOpen(false);
+      // Abre o convite novo: link e mensagem prontos para copiar ou enviar.
+      const key = (text: string | null) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+      const created = data.invites.find((invite) => key(invite.name) === key(guest.name) && key(invite.company) === key(guest.company));
+      if (created) setOpenId(created.id);
       return null;
     } catch {
       return "Não foi possível incluir o convidado. Tente de novo.";
@@ -905,6 +924,7 @@ export function ConvitesFestaClient() {
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="text-sm font-medium text-foreground">{invite.name}</span>
                           {invite.consultant && <ConsultantBadge />}
+                          {!invite.consultant && !invite.plusOneAllowed && <IndividualBadge />}
                           {isWaitingData(invite) ? (
                             <WaitingBadge />
                           ) : stage === "a_enviar" && isReady(invite) ? (

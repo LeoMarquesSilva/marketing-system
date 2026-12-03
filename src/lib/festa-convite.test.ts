@@ -10,6 +10,7 @@ import {
   dietarySummary,
   isInviteToken,
   newGuestProblem,
+  suggestMobile,
   parseGuestAnswer,
   stageOf,
   toggleDietary,
@@ -39,6 +40,7 @@ function invite(patch: Partial<BoardInvite> = {}): BoardInvite {
     dietary: null,
     respondedAt: null,
     consultant: false,
+    plusOneAllowed: true,
     ...patch,
   };
 }
@@ -193,7 +195,7 @@ describe("lugares da festa", () => {
 
   it("cada pessoa é um lugar e o acompanhante vem em linha própria", () => {
     const people = buildHeadcountPeople([
-      invite({ name: "Cliente sem resposta" }),
+      invite({ name: "Cliente sem resposta", plusOneAllowed: true }),
       invite({ name: "Equipe com acompanhante", guestType: "colaborador", status: "confirmado", plusOne: true, plusOneName: "Fulana" }),
       invite({ name: "Equipe sozinha", guestType: "colaborador", status: "confirmado", plusOne: false, plusOneAllowed: true }),
       invite({ name: "Cliente que não vai", status: "recusado" }),
@@ -223,7 +225,19 @@ describe("lugares da festa", () => {
 });
 
 describe("newGuestProblem", () => {
-  const base = { guestType: "cliente" as const, name: "Givaldo Franco Alves", company: "Grupo PST", phone: "(19) 99905-2163", email: null, role: null, senderUserId: null };
+  const base = {
+    guestType: "cliente" as const,
+    name: "Givaldo Franco Alves",
+    company: "Grupo PST",
+    phone: "(19) 99905-2163",
+    email: null,
+    role: null,
+    senderUserId: null,
+    plusOneAllowed: true,
+    showLogo: true,
+    answer: null,
+    note: null,
+  };
 
   it("aceita cliente com grupo e celular, e consultor sem grupo nem telefone", () => {
     expect(newGuestProblem(base)).toBeNull();
@@ -235,5 +249,28 @@ describe("newGuestProblem", () => {
     expect(newGuestProblem({ ...base, name: " " })).toBe("Informe o nome do convidado.");
     expect(newGuestProblem({ ...base, phone: "3251-0000" })).toMatch(/WhatsApp com DDD/);
     expect(newGuestProblem({ ...base, email: "givaldo@" })).toBe("Confira o e-mail.");
+  });
+});
+
+describe("acompanhante por convite", () => {
+  it("cliente individual (sem acompanhante) não reserva lugar de convidado", () => {
+    const people = buildHeadcountPeople([
+      { id: "a", name: "Cliente individual", guestType: "cliente", status: "sem_resposta", notes: null, plusOne: null, plusOneName: null, plusOneAllowed: false, detail: null, imageUrl: null, imageIsLogo: false },
+      { id: "b", name: "Parceiro com acompanhante", guestType: "parceiro", status: "sem_resposta", notes: null, plusOne: null, plusOneName: null, plusOneAllowed: true, detail: null, imageUrl: null, imageIsLogo: false },
+    ]);
+    expect(people.map((person) => person.name)).toEqual(["Cliente individual", "Parceiro com acompanhante", "Acompanhante reservado"]);
+  });
+
+  it("não aceita nome de acompanhante quando o convite é individual", () => {
+    const guest = { guestType: "cliente" as const, name: "Fulano de Tal", company: "Grupo X", phone: null, email: null, role: null, senderUserId: null, plusOneAllowed: false, showLogo: true, answer: { attending: true, plusOneName: "Ciclana" }, note: null };
+    expect(newGuestProblem(guest)).toMatch(/acompanhante/);
+    expect(newGuestProblem({ ...guest, plusOneAllowed: true })).toBeNull();
+  });
+
+  it("sugere o 9 para celular no formato antigo e não mexe em fixo", () => {
+    expect(suggestMobile("43 9619-1966")).toBe("(43) 99619-1966");
+    expect(suggestMobile("+55 15 8127-6764")).toBe("(15) 98127-6764");
+    expect(suggestMobile("(19) 3251-0000")).toBeNull();
+    expect(suggestMobile("(19) 99905-2163")).toBeNull();
   });
 });

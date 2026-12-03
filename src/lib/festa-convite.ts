@@ -230,6 +230,8 @@ export interface BoardInvite {
   respondedAt: string | null;
   /** Consultor parceiro (não é cliente): aparece com a etiqueta "Consultor". */
   consultant: boolean;
+  /** Pode levar 1 acompanhante (vale o que está marcado no convite; consultor parceiro, em geral, não). */
+  plusOneAllowed: boolean;
 }
 
 /** Categorias do quadro de lugares. Cada pessoa ocupa um lugar; o acompanhante é uma pessoa à parte. */
@@ -329,7 +331,8 @@ export function buildHeadcountPeople(invites: HeadcountInvite[]): HeadcountPerso
   for (const invite of invites) {
     const status = headcountStatusOf(invite.status);
     const named = invite.plusOne === true ? invite.plusOneName?.trim() || null : null;
-    const reserves = status === "sem_resposta" && (invite.guestType === "cliente" || invite.plusOneAllowed);
+    // Vale o que está marcado em cada convite (clientes, por padrão, podem; cada um pode ser individual).
+    const reserves = status === "sem_resposta" && invite.plusOneAllowed;
     const hasCompanion = status !== "recusado" && (invite.plusOne === true || reserves);
     people.push({
       id: invite.id,
@@ -450,6 +453,25 @@ export interface NewGuest {
   /** Cargo (vai para as notas). */
   role: string | null;
   senderUserId: string | null;
+  /** Pode levar 1 acompanhante (padrão: cliente sim, consultor parceiro não). */
+  plusOneAllowed: boolean;
+  /** Mostra a logo do grupo no convite (quando o grupo tem logo no ICP). */
+  showLogo: boolean;
+  /** Já respondeu por fora (WhatsApp, telefone): entra confirmado ou como "não vai". */
+  answer: { attending: boolean; plusOneName: string | null } | null;
+  /** Observação livre (ex.: "indicação do Gustavo"); vai para as notas. */
+  note: string | null;
+}
+
+/**
+ * Celular sem o 9 (formato antigo, comum no WhatsApp): devolve o número com o 9 para a pessoa conferir.
+ * Só sugere; quem confirma é quem está incluindo.
+ */
+export function suggestMobile(raw: string | null | undefined): string | null {
+  let digits = (raw ?? "").replace(/\D/g, "");
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith("55")) digits = digits.slice(2);
+  if (digits.length !== 10 || !/[6-9]/.test(digits[2])) return null;
+  return classifyPhone(`${digits.slice(0, 2)}9${digits.slice(2)}`).display;
 }
 
 /** Grupo do cadastro de clientes, para escolher ao incluir um convidado. */
@@ -466,11 +488,14 @@ export function newGuestProblem(guest: NewGuest): string | null {
   if (guest.guestType === "cliente" && !guest.company?.trim()) return "Escolha o grupo do cliente.";
   if (guest.phone && classifyPhone(guest.phone).kind !== "celular") return "Informe o WhatsApp com DDD, como (19) 91234-5678.";
   if (guest.email && !EMAIL_PATTERN.test(guest.email)) return "Confira o e-mail.";
+  if (guest.answer?.plusOneName && !guest.plusOneAllowed) return "Para informar o acompanhante, deixe marcado que ele pode levar um.";
   return null;
 }
 
 export type BoardAction =
   | { action: "add_guest"; guest: NewGuest }
+  /** Libera ou tira o acompanhante de um convite (só quem gerencia). */
+  | { action: "set_plus_one_allowed"; inviteId: string; allowed: boolean }
   | { action: "mark_sent"; inviteId: string; channel: SentChannel }
   | { action: "unmark_sent"; inviteId: string }
   | { action: "set_phone"; inviteId: string; phone: string }

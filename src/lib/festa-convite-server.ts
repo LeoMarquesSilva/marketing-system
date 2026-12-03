@@ -38,7 +38,7 @@ const SENT_CHANNELS: SentChannel[] = ["whatsapp", "copia", "manual"];
 /** Quem recebe o convite pelo link pessoal: clientes e consultores parceiros. */
 const INVITE_GUEST_TYPES = ["cliente", "parceiro"];
 const INVITE_SELECT =
-  "id, name, guest_type, email, phone, company, notes, invite_token, sender_user_id, sent_at, sent_channel, opened_at, open_count, confirmation_status, plus_one, plus_one_name, dietary_restrictions, dietary_info, show_company_logo, responded_at";
+  "id, name, guest_type, email, phone, company, notes, invite_token, sender_user_id, sent_at, sent_channel, opened_at, open_count, confirmation_status, plus_one, plus_one_name, dietary_restrictions, dietary_info, show_company_logo, responded_at, plus_one_allowed";
 
 interface InviteRow {
   id: string;
@@ -61,6 +61,7 @@ interface InviteRow {
   dietary_info: unknown;
   show_company_logo: boolean | null;
   responded_at: string | null;
+  plus_one_allowed: boolean | null;
 }
 
 function fail(message: string, status: number, code: string): never {
@@ -150,7 +151,7 @@ function toGuestView(row: InviteRow, closesAt: string | null, sample: boolean, l
     dietary: answered ? dietary.guest : null,
     plusOneDietary: answered ? dietary.plusOne : null,
     respondedAt: row.responded_at,
-    plusOneAllowed: row.guest_type !== "parceiro",
+    plusOneAllowed: row.plus_one_allowed === true,
     sample,
   };
 }
@@ -182,8 +183,8 @@ export async function saveGuestAnswer(token: string, answer: GuestAnswer): Promi
   if (token === CONVITE_SAMPLE_TOKEN) fail("Esta é uma página de demonstração: nada é gravado.", 409, "SAMPLE");
   const closesAt = await loadDeadline(db);
   const row = await findByToken(db, token);
-  // Consultor parceiro: convite individual, mesmo que a resposta venha com convidado.
-  if (row.guest_type === "parceiro") answer = { ...answer, plusOne: false, plusOneName: null, plusOneDietary: null };
+  // Convite individual (consultor parceiro ou cliente sem acompanhante): ignora convidado que venha na resposta.
+  if (row.plus_one_allowed !== true) answer = { ...answer, plusOne: false, plusOneName: null, plusOneDietary: null };
   if (!isOpen(closesAt)) {
     const when = closesAt ? ` em ${formatRsvpDeadline(closesAt)}` : "";
     fail(`O prazo para responder terminou${when}. Fale com o seu contato no escritório.`, 409, "CLOSED");
@@ -413,6 +414,7 @@ async function buildBoard(db: SupabaseClient, viewer: RsvpViewer, asUserId: stri
     dietary: row.dietary_restrictions,
     respondedAt: row.responded_at,
     consultant: row.guest_type === "parceiro",
+    plusOneAllowed: row.plus_one_allowed === true,
   }));
 
   return {
@@ -520,9 +522,19 @@ export function parseBoardAction(body: unknown): BoardAction | null {
         email: text(raw.email, 120)?.toLowerCase() ?? null,
         role: text(raw.role, 80),
         senderUserId: sender,
+        plusOneAllowed: typeof raw.plusOneAllowed === "boolean" ? raw.plusOneAllowed : guestType === "cliente",
+        showLogo: raw.showLogo !== false,
+        answer: null,
+        note: text(raw.note, 200),
       };
+      const answer = (raw.answer ?? null) as Record<string, unknown> | null;
+      if (answer && typeof answer.attending === "boolean") {
+        guest.answer = { attending: answer.attending, plusOneName: answer.attending ? text(answer.plusOneName, 80) : null };
+      }
       return { action: "add_guest", guest };
     }
+    case "set_plus_one_allowed":
+      return inviteId && typeof input.allowed === "boolean" ? { action: "set_plus_one_allowed", inviteId, allowed: input.allowed } : null;
     case "set_deadline": {
       if (input.closesAt === null) return { action: "set_deadline", closesAt: null };
       const date = typeof input.closesAt === "string" ? new Date(input.closesAt) : null;
@@ -576,8 +588,13 @@ async function addGuest(db: SupabaseClient, viewer: RsvpViewer, guest: NewGuest)
 
   const day = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
   const marker = await cadastroMarker(db, guest);
+  const answerNote = guest.answer
+    ? `${guest.answer.attending ? `Vai${guest.answer.plusOneName ? ` com ${guest.answer.plusOneName}` : ""}` : "Não vai"}: registrado por ${viewer.name || "alguém do escritório"} em ${day} (resposta fora do convite).`
+    : null;
   const notes = [
-    `Incluído por ${viewer.name || "alguém do escritório"} em ${day} pela tela de convites${guest.guestType === "parceiro" ? " (convite individual, sem acompanhante)" : ", com direito a acompanhante"}.${guest.role ? ` Cargo: ${guest.role}.` : ""}`,
+    `Incluído por ${viewer.name || "alguém do escritório"} em ${day} pela tela de convites${guest.plusOneAllowed ? ", com direito a acompanhante" : " (convite individual, sem acompanhante)"}.${guest.role ? ` Cargo: ${guest.role}.` : ""}`,
+    guest.note ? `Observação: ${guest.note}` : null,
+    answerNote,
     marker,
   ]
     .filter(Boolean)
@@ -595,9 +612,12 @@ async function addGuest(db: SupabaseClient, viewer: RsvpViewer, guest: NewGuest)
       invite_token: randomBytes(12).toString("base64url"),
       sender_user_id: guest.senderUserId,
       invite_status: "nao_enviado",
-      confirmation_status: "sem_resposta",
-      plus_one_allowed: false,
-      show_company_logo: guest.guestType === "cliente",
+      confirmation_status: guest.answer ? (guest.answer.attending ? "confirmado" : "recusado") : "sem_resposta",
+      responded_at: guest.answer ? new Date().toISOString() : null,
+      plus_one: guest.answer?.attending === true && Boolean(guest.answer.plusOneName),
+      plus_one_name: guest.answer?.attending ? guest.answer.plusOneName : null,
+      plus_one_allowed: guest.plusOneAllowed,
+      show_company_logo: guest.guestType === "cliente" && guest.showLogo,
     })
     .select("id")
     .single();
@@ -637,6 +657,30 @@ export async function applyBoardAction(action: BoardAction): Promise<ConvitesBoa
 
   if (action.action === "add_guest") {
     await addGuest(db, viewer, action.guest);
+  } else if (action.action === "set_plus_one_allowed") {
+    if (!isManager(viewer)) fail("Só quem gerencia os convites libera ou tira o acompanhante.", 403, "FORBIDDEN");
+    const { data: current } = await db
+      .from("event_invites")
+      .select("id, name, notes, plus_one, plus_one_name")
+      .eq("id", action.inviteId)
+      .eq("event_id", EVENT_ID)
+      .in("guest_type", INVITE_GUEST_TYPES)
+      .maybeSingle();
+    if (!current) fail("Convite não encontrado.", 404, "NOT_FOUND");
+    if (!action.allowed && current.plus_one === true) {
+      fail(
+        `${current.name as string} já confirmou com ${(current.plus_one_name as string | null) ?? "um acompanhante"}. Para tirar, registre a resposta de novo, sem o acompanhante.`,
+        409,
+        "HAS_COMPANION"
+      );
+    }
+    const day = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const note = `Acompanhante ${action.allowed ? "liberado" : "retirado (convite individual)"} por ${viewer.name || "alguém do escritório"} em ${day}.`;
+    ({ error } = await db
+      .from("event_invites")
+      .update({ plus_one_allowed: action.allowed, notes: `${(current.notes as string | null) ?? ""}
+${note}`.trim(), updated_at: now })
+      .eq("id", current.id));
   } else if (action.action === "mark_sent") {
     const invite = await ownInvite(db, viewer, action.inviteId);
     ({ error } = await db

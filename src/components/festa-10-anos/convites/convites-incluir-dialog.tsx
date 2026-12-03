@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { Building2, Handshake, LoaderCircle, Search, UserPlus, UserRound, type LucideIcon } from "lucide-react";
+import { Building2, CheckCheck, Clock3, Handshake, ImageIcon, LoaderCircle, Search, UserPlus, UserRound, UserRoundX, type LucideIcon } from "lucide-react";
+import { SwitchRow } from "@/components/rh/form-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -9,7 +10,15 @@ import { Input } from "@/components/ui/input";
 import { PersonFace } from "@/components/pesquisas/shared";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/ferias/filters";
-import { classifyPhone, newGuestProblem, type BoardInvite, type BoardPerson, type ClientGroupOption, type NewGuest } from "@/lib/festa-convite";
+import { classifyPhone, newGuestProblem, suggestMobile, type BoardInvite, type BoardPerson, type ClientGroupOption, type NewGuest } from "@/lib/festa-convite";
+
+type AnswerChoice = "ainda_nao" | "vai" | "nao_vai";
+
+const ANSWER_OPTIONS: { key: AnswerChoice; label: string; icon: LucideIcon }[] = [
+  { key: "ainda_nao", label: "Ainda não", icon: Clock3 },
+  { key: "vai", label: "Vai", icon: CheckCheck },
+  { key: "nao_vai", label: "Não vai", icon: UserRoundX },
+];
 import { DIALOG, FOOTER, HEADER, LABEL, SenderDialog } from "./convites-dialogs";
 
 const API = "/api/festa-10-anos/convites";
@@ -108,6 +117,17 @@ export function AddGuestDialog({
   const [senderChoice, setSenderChoice] = useState<string | null | undefined>(undefined);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [plusOneAllowed, setPlusOneAllowed] = useState(true);
+  const [showLogo, setShowLogo] = useState(true);
+  const [answer, setAnswer] = useState<AnswerChoice>("ainda_nao");
+  const [companionName, setCompanionName] = useState("");
+  const [note, setNote] = useState("");
+
+  const chooseType = (next: NewGuest["guestType"]) => {
+    setGuestType(next);
+    // Padrão de cada tipo: cliente leva 1 acompanhante, consultor parceiro vai sozinho (dá para mudar abaixo).
+    setPlusOneAllowed(next === "cliente");
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -148,9 +168,17 @@ export function AddGuestDialog({
     email: email.trim().toLowerCase() || null,
     role: role.replace(/\s+/g, " ").trim() || null,
     senderUserId: senderId ?? null,
+    plusOneAllowed,
+    showLogo,
+    answer:
+      answer === "ainda_nao"
+        ? null
+        : { attending: answer === "vai", plusOneName: answer === "vai" && plusOneAllowed ? companionName.replace(/\s+/g, " ").trim() || null : null },
+    note: note.replace(/\s+/g, " ").trim() || null,
   };
   const problem = newGuestProblem(guest);
   const phoneInvalid = Boolean(guest.phone) && classifyPhone(guest.phone).kind !== "celular";
+  const phoneSuggestion = phoneInvalid ? suggestMobile(guest.phone) : null;
 
   const save = async () => {
     if (problem || busy) return;
@@ -181,8 +209,8 @@ export function AddGuestDialog({
             }}
           >
             <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Tipo de convidado">
-              <TypeOption icon={Building2} title="Cliente" hint="Pode levar 1 acompanhante" active={client} onClick={() => setGuestType("cliente")} />
-              <TypeOption icon={Handshake} title="Consultor parceiro" hint="Convite individual, sem grupo" active={!client} onClick={() => setGuestType("parceiro")} />
+              <TypeOption icon={Building2} title="Cliente" hint="De um grupo do cadastro" active={client} onClick={() => chooseType("cliente")} />
+              <TypeOption icon={Handshake} title="Consultor parceiro" hint="De fora do escritório, sem grupo" active={!client} onClick={() => chooseType("parceiro")} />
             </div>
 
             {client && (
@@ -282,7 +310,18 @@ export function AddGuestDialog({
                     WhatsApp
                   </label>
                   <Input id={`${fieldId}-whats`} type="tel" inputMode="tel" value={phone} onChange={(event) => setPhone(event.target.value)} maxLength={30} placeholder="(19) 91234-5678" aria-invalid={phoneInvalid} />
-                  {phoneInvalid ? (
+                  {phoneSuggestion ? (
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-destructive">
+                      Parece faltar o 9.
+                      <button
+                        type="button"
+                        onClick={() => setPhone(phoneSuggestion)}
+                        className="rounded-full border border-[#dce9eb] bg-white px-2 py-0.5 font-medium text-[#285f7a] outline-none hover:border-[#47cdd0]/70 focus-visible:ring-[3px] focus-visible:ring-[#47cdd0]/40"
+                      >
+                        Usar {phoneSuggestion}
+                      </button>
+                    </p>
+                  ) : phoneInvalid ? (
                     <p className="text-xs text-destructive">Informe o celular com DDD.</p>
                   ) : (
                     <p className="text-xs text-muted-foreground">Sem celular, o convite fica em “Aguardando contato”.</p>
@@ -301,6 +340,67 @@ export function AddGuestDialog({
                 </label>
                 <Input id={`${fieldId}-cargo`} value={role} onChange={(event) => setRole(event.target.value)} maxLength={80} placeholder="Ex.: Diretor Financeiro" />
               </div>
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-[#dce9eb] px-3 py-3">
+              <SwitchRow
+                icon={UserPlus}
+                checked={plusOneAllowed}
+                onChange={setPlusOneAllowed}
+                label="Pode levar 1 acompanhante"
+                hint={plusOneAllowed ? "O convite pergunta pelo convidado e o lugar dele fica reservado." : "Convite individual: o convite e a mensagem não falam em convidado."}
+              />
+              {client && selectedGroup?.logoUrl && (
+                <SwitchRow
+                  icon={ImageIcon}
+                  checked={showLogo}
+                  onChange={setShowLogo}
+                  label="Mostrar a logo da empresa no convite"
+                  hint="Desligue se a logo do cadastro estiver errada ou desatualizada."
+                  className="border-t border-[#eef4f5] pt-3"
+                />
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <p className={LABEL}>Já respondeu?</p>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Já respondeu?">
+                {ANSWER_OPTIONS.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-pressed={answer === option.key}
+                    onClick={() => setAnswer(option.key)}
+                    className={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-[#47cdd0]/40",
+                      answer === option.key ? "border-[#347796] bg-[#347796] text-white" : "border-[#dce9eb] bg-white text-foreground hover:border-[#47cdd0]/70"
+                    )}
+                  >
+                    <option.icon className="size-3.5" aria-hidden />
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {answer === "ainda_nao"
+                  ? "Ele recebe o convite e responde pelo link."
+                  : "Para quem já respondeu por WhatsApp ou telefone: entra direto na contagem, e o convite ainda pode ser enviado."}
+              </p>
+              {answer === "vai" && plusOneAllowed && (
+                <div className="space-y-1.5 pt-1">
+                  <label htmlFor={`${fieldId}-acomp`} className={LABEL}>
+                    Nome do acompanhante <span className="font-normal normal-case">(se já souber)</span>
+                  </label>
+                  <Input id={`${fieldId}-acomp`} value={companionName} onChange={(event) => setCompanionName(event.target.value)} maxLength={80} placeholder="Nome e sobrenome" />
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor={`${fieldId}-obs`} className={LABEL}>
+                Observação <span className="font-normal normal-case">(opcional, só para a equipe)</span>
+              </label>
+              <Input id={`${fieldId}-obs`} value={note} onChange={(event) => setNote(event.target.value)} maxLength={200} placeholder="Ex.: indicação do Gustavo, conhecido do Renato" />
             </div>
 
             <div className="space-y-2">
