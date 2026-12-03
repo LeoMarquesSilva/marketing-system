@@ -113,6 +113,21 @@ describe("ritmo e projeção da fila", () => {
     expect(painel.projecao.fimEm).toBe("2026-11-24T15:10:00.000Z");
   });
 
+  it("'baixando' sem sinal há mais de 20 min é pedido parado: não conta como download em curso", () => {
+    const pedidos = [
+      feito(10, "2026-11-24T14:00:00Z"),
+      pedido({ processo_id: "parado", status: "em_andamento", robo: "robo-a", iniciado_em: "2026-11-24T12:49:00Z", atualizado_em: "2026-11-24T12:55:00Z" }),
+      pedido({ processo_id: "vivo", status: "em_andamento", robo: "robo-a", criado_em: "2026-11-24T14:50:00Z", iniciado_em: "2026-11-24T14:58:00Z", atualizado_em: "2026-11-24T14:59:00Z" }),
+    ];
+    const painel = montarPainelDoRobo({ processos: [], pedidos, documentos: [], sugestoes: semSugestoes, agoraMs: AGORA });
+    expect(painel.abertos.map((item) => [item.processoId, item.parado, item.previsaoEm === null])).toEqual([
+      ["parado", true, true],
+      ["vivo", false, false],
+    ]);
+    expect(painel.projecao.emParalelo).toBe(1);
+    expect(painel.robos.find((robo) => robo.nome === "robo-a")?.baixando).toBe(1);
+  });
+
   it("fila esperando sem robô dando sinal: parada, sem previsão", () => {
     const pedidos = [feito(10, "2026-11-24T10:00:00Z"), pedido({ processo_id: "b", status: "pendente", robo: null, criado_em: "2026-11-24T13:00:00Z" })];
     const painel = montarPainelDoRobo({ processos: [], pedidos, documentos: [], sugestoes: semSugestoes, agoraMs: AGORA });
