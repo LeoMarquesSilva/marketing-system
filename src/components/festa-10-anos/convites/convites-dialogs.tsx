@@ -44,10 +44,10 @@ import {
 import { getInitials } from "@/lib/ferias/filters";
 import { ClientFace, ConsultantBadge, GROUP_ICON, StageBadge, copyText, formatDay, messageFor } from "./convites-festa-client";
 
-const DIALOG = "flex max-h-[90dvh] flex-col gap-0 p-0";
-const HEADER = "border-b border-[#e6eef0] px-5 py-4 pr-12";
-const FOOTER = "flex flex-wrap items-center justify-end gap-2 border-t border-[#e6eef0] px-5 py-3";
-const LABEL = "text-xs font-semibold uppercase text-muted-foreground";
+export const DIALOG = "flex max-h-[90dvh] flex-col gap-0 p-0";
+export const HEADER = "border-b border-[#e6eef0] px-5 py-4 pr-12";
+export const FOOTER = "flex flex-wrap items-center justify-end gap-2 border-t border-[#e6eef0] px-5 py-3";
+export const LABEL = "text-xs font-semibold uppercase text-muted-foreground";
 
 const CHANNEL_LABEL = { whatsapp: "pelo WhatsApp", copia: "com a mensagem copiada", manual: "marcado à mão" } as const;
 

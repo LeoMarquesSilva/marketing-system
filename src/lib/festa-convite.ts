@@ -438,7 +438,39 @@ export function countBoard(invites: BoardInvite[]): BoardCounts {
   return counts;
 }
 
+/** Convidado incluído pela tela de convites (quem gerencia), sem passar pelo cadastro. */
+export interface NewGuest {
+  /** Cliente leva 1 acompanhante; consultor parceiro tem convite individual. */
+  guestType: "cliente" | "parceiro";
+  name: string;
+  /** Grupo do cliente, como no cadastro (a logo vem por ele). */
+  company: string | null;
+  phone: string | null;
+  email: string | null;
+  /** Cargo (vai para as notas). */
+  role: string | null;
+  senderUserId: string | null;
+}
+
+/** Grupo do cadastro de clientes, para escolher ao incluir um convidado. */
+export interface ClientGroupOption {
+  name: string;
+  logoUrl: string | null;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Confere o convidado novo; devolve o motivo quando falta algo (texto para a pessoa). */
+export function newGuestProblem(guest: NewGuest): string | null {
+  if (guest.name.trim().length < 2) return "Informe o nome do convidado.";
+  if (guest.guestType === "cliente" && !guest.company?.trim()) return "Escolha o grupo do cliente.";
+  if (guest.phone && classifyPhone(guest.phone).kind !== "celular") return "Informe o WhatsApp com DDD, como (19) 91234-5678.";
+  if (guest.email && !EMAIL_PATTERN.test(guest.email)) return "Confira o e-mail.";
+  return null;
+}
+
 export type BoardAction =
+  | { action: "add_guest"; guest: NewGuest }
   | { action: "mark_sent"; inviteId: string; channel: SentChannel }
   | { action: "unmark_sent"; inviteId: string }
   | { action: "set_phone"; inviteId: string; phone: string }

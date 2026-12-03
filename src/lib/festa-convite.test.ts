@@ -9,6 +9,7 @@ import {
   countBoard,
   dietarySummary,
   isInviteToken,
+  newGuestProblem,
   parseGuestAnswer,
   stageOf,
   toggleDietary,
@@ -218,5 +219,21 @@ describe("lugares da festa", () => {
       ["familia", 0, 1],
       ["acompanhantes", 1, 2],
     ]);
+  });
+});
+
+describe("newGuestProblem", () => {
+  const base = { guestType: "cliente" as const, name: "Givaldo Franco Alves", company: "Grupo PST", phone: "(19) 99905-2163", email: null, role: null, senderUserId: null };
+
+  it("aceita cliente com grupo e celular, e consultor sem grupo nem telefone", () => {
+    expect(newGuestProblem(base)).toBeNull();
+    expect(newGuestProblem({ ...base, guestType: "parceiro", name: "Caio", company: null, phone: null })).toBeNull();
+  });
+
+  it("pede grupo para cliente, nome, celular com DDD e e-mail válido", () => {
+    expect(newGuestProblem({ ...base, company: null })).toBe("Escolha o grupo do cliente.");
+    expect(newGuestProblem({ ...base, name: " " })).toBe("Informe o nome do convidado.");
+    expect(newGuestProblem({ ...base, phone: "3251-0000" })).toMatch(/WhatsApp com DDD/);
+    expect(newGuestProblem({ ...base, email: "givaldo@" })).toBe("Confira o e-mail.");
   });
 });
