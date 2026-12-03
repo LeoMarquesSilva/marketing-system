@@ -11,9 +11,10 @@ import type { ItemSugerido } from "./rec-credito-leitura";
 import { incluirItem } from "./rec-credito-server";
 import type { ItemTrabalhistaSugerido } from "./trabalhista-leitura";
 import { alterarItemTrabalhista, incluirItemTrabalhista } from "./trabalhista-server";
-import { db, falhou, type Ator } from "./server";
+import { db, emLotes, falhou, type Ator } from "./server";
 import { aplicarNaParte, entradaDaPessoa } from "./sugestoes";
 import { campoPorChave, textoDoValor } from "./campos";
+import { grupoComAceiteAutomatico, gruposDaLista } from "./areas";
 import type { OrigemAlteracao, ProcessoDetalhe } from "./types";
 
 /** No histórico: "ia" para o que veio dos autos; "datajud", "jusbr" ou "cnj" para a capa das fontes oficiais. */
@@ -146,4 +147,79 @@ export async function limparSugestoesJaNoCadastro(processoId: string): Promise<n
   const { error: erro } = await db().from("proc_sugestoes").delete().in("id", iguais.map((item) => item.id as string)).eq("situacao", "pendente");
   if (erro) falhou("tirar as sugestões que o cadastro já tem", erro);
   return iguais.length;
+}
+
+/* ------------------------------------------------------- aceite automático */
+
+/** Grupos com aceite automático das sugestões da IA (PROCESSOS_GRUPOS_ACEITE_IA). */
+export const aceiteAutomaticoDoGrupo = grupoComAceiteAutomatico;
+
+/** Quem pediu os autos responde pelo aceite (no histórico, "aceite automático da IA"). */
+async function atorDoAceite(processoId: string): Promise<Ator> {
+  const { data } = await db().from("proc_autos_pedidos").select("pedido_por, pedido_por_nome").eq("processo_id", processoId).order("criado_em", { ascending: false }).limit(1).maybeSingle();
+  const nome = (data?.pedido_por_nome as string | null) ?? null;
+  return { authUserId: (data?.pedido_por as string | null) ?? (null as unknown as string), nome: nome ? `${nome} (aceite automático da IA)` : "Aceite automático da IA" };
+}
+
+/** Pessoas novas primeiro (os dados delas chegam depois), depois os campos, por fim o resto. */
+const ORDEM_DO_ACEITE: Record<string, number> = { parte_nova: 0, campo: 1 };
+
+/**
+ * Aprova, como vieram, as sugestões pendentes deste documento. A que não grava (parte que sumiu, valor que não serve)
+ * fica pendente para alguém olhar. Devolve quantas entraram no cadastro.
+ */
+export async function aceitarSugestoesAutomaticamente(processoId: string, documentoId: string): Promise<number> {
+  const { data, error } = await db().from("proc_sugestoes").select("id, tipo").eq("processo_id", processoId).eq("documento_id", documentoId).eq("situacao", "pendente");
+  if (error) falhou("carregar as sugestões para o aceite automático", error);
+  const pendentes = ((data ?? []) as { id: string; tipo: string }[]).sort((a, b) => (ORDEM_DO_ACEITE[a.tipo] ?? 2) - (ORDEM_DO_ACEITE[b.tipo] ?? 2));
+  if (!pendentes.length) return 0;
+  const ator = await atorDoAceite(processoId);
+  let aceitas = 0;
+  for (const sugestao of pendentes) {
+    try {
+      await decidirSugestao(sugestao.id, { acao: "aprovar" }, ator);
+      aceitas += 1;
+    } catch (erro) {
+      console.warn(`[processos] aceite automático da sugestão ${sugestao.id} (${sugestao.tipo}):`, erro instanceof Error ? erro.message : erro);
+    }
+  }
+  return aceitas;
+}
+
+/**
+ * Rede de segurança do aceite automático: a leitura que estoura o tempo da rota deixa sugestões pendentes. Aprova
+ * as pendentes lidas dos autos (não as da capa) dos grupos com aceite automático, até o prazo.
+ */
+export async function aceitarPendentesDosGrupos(prazoMs = 60_000, env: Record<string, string | undefined> = process.env): Promise<{ aceitas: number; restantes: number }> {
+  const grupos = gruposDaLista(env.PROCESSOS_GRUPOS_ACEITE_IA);
+  if (!grupos.length) return { aceitas: 0, restantes: 0 };
+  const inicio = Date.now();
+  const processos: string[] = [];
+  for (const grupo of grupos) {
+    const { data, error } = await db().from("proc_processos").select("id").ilike("grupo_cliente", grupo.replace(/[%_]/g, "")).limit(5000);
+    if (error) falhou("carregar os processos do aceite automático", error);
+    processos.push(...(data ?? []).map((linha) => linha.id as string));
+  }
+  const pares = new Map<string, Set<string>>();
+  for (const lote of emLotes(processos, 200)) {
+    const { data, error } = await db().from("proc_sugestoes").select("processo_id, documento_id").in("processo_id", lote).eq("situacao", "pendente").not("documento_id", "is", null).limit(5000);
+    if (error) falhou("carregar as sugestões pendentes do aceite automático", error);
+    for (const linha of data ?? []) {
+      const documentos = pares.get(linha.processo_id as string) ?? new Set<string>();
+      documentos.add(linha.documento_id as string);
+      pares.set(linha.processo_id as string, documentos);
+    }
+  }
+  let aceitas = 0;
+  let restantes = 0;
+  for (const [processoId, documentos] of pares) {
+    for (const documentoId of documentos) {
+      if (Date.now() - inicio > prazoMs) {
+        restantes += 1;
+        continue;
+      }
+      aceitas += await aceitarSugestoesAutomaticamente(processoId, documentoId);
+    }
+  }
+  return { aceitas, restantes };
 }

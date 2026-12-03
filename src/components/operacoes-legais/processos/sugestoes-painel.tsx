@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { AutosDoProcesso, Confianca, ContatoSugerido, EnderecoSugerido, PessoaSugerida, Sugestao, ValorDeCampo } from "@/lib/processos/autos-types";
 import { ehTrabalhista } from "@/lib/processos/trabalhista";
+import { perfilDaArea } from "@/lib/processos/areas";
 import { GRUPOS_CAMPO, campoPorChave, estaPreenchido, formatarValor, rotuloDoCampo } from "@/lib/processos/campos";
 import { ITENS_SANEAMENTO } from "@/lib/processos/preenchimento";
 import { MEIOS_CITACAO, RESULTADOS_CITACAO, ROTULO_DO_ITEM, SITUACOES_PEDIDO, formatarData, formatarReal } from "@/lib/processos/rec-credito";
@@ -537,9 +538,13 @@ export function PainelSugestoes({
 
   // Na reclamação trabalhista, o "devedor" das regras de partes é o reclamante, e o advogado dele.
   const trabalhista = ehTrabalhista(processo.valores.area);
+  // No contencioso (Cível, Tributário…), o "devedor" das regras de partes é a parte contrária.
+  const contencioso = !trabalhista && perfilDaArea(processo.valores.area) !== "rec_credito";
   const rotuloDoItem = (item: string) => {
     if (trabalhista && item.startsWith("advogado_executado")) return item.endsWith("contatos") ? "Advogado do reclamante: contatos" : "Advogado do reclamante";
     if (trabalhista && item.startsWith("executado_")) return "Reclamante";
+    if (contencioso && item.startsWith("advogado_executado")) return item.endsWith("contatos") ? "Advogado da parte contrária: contatos" : "Advogado da parte contrária";
+    if (contencioso && item.startsWith("executado_")) return "Parte contrária";
     return ROTULO_ITEM.get(item) ?? "Cadastro";
   };
 

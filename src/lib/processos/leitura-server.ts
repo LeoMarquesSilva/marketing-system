@@ -18,7 +18,18 @@ import { comoSugeridos, creditoDosTitulos, sugestoesDaRecCredito, sugestoesDoCre
 import { itensDoProcesso, tiposDeTitulo } from "./rec-credito-server";
 import { lerSistema } from "./tribunais";
 import { campoPorChave } from "./campos";
-import { ehTrabalhista } from "./trabalhista";
+import { perfilDaArea, type PerfilArea } from "./areas";
+import {
+  ESQUEMA_SINTESE_CONTENCIOSO,
+  esquemaLeituraContencioso,
+  instrucoesDaLeituraContencioso,
+  instrucoesDaSinteseContencioso,
+  juntarLeiturasContencioso,
+  sugestaoDasDecisoes,
+  type LeituraDosAutosContencioso,
+  type PerfilContencioso,
+} from "./contencioso-leitura";
+import { aceitarSugestoesAutomaticamente, aceiteAutomaticoDoGrupo } from "./sugestoes-server";
 import { ESQUEMA_LEITURA_TRABALHISTA, instrucoesDaLeituraTrabalhista, juntarLeiturasTrabalhistas, sugestoesTrabalhistas, type LeituraDosAutosTrabalhista } from "./trabalhista-leitura";
 import { itensTrabalhistasDoProcesso } from "./trabalhista-server";
 import { db, falhou } from "./server";
@@ -66,17 +77,24 @@ export interface ResultadoDaLeitura {
   aviso: string | null;
 }
 
-type LeituraDoBloco = { tipo: "geral"; leitura: LeituraDosAutos } | { tipo: "trabalhista"; leitura: LeituraDosAutosTrabalhista };
+type LeituraDoBloco =
+  | { tipo: "geral"; leitura: LeituraDosAutos }
+  | { tipo: "trabalhista"; leitura: LeituraDosAutosTrabalhista }
+  | { tipo: "contencioso"; leitura: LeituraDosAutosContencioso };
 
-async function lerBloco(apiKey: string, modelo: string, contexto: ContextoDaLeitura, bloco: BlocoDeTexto, total: number, trabalhista: boolean): Promise<{ lido: LeituraDoBloco; entrada: number; cache: number; custoUS: number }> {
+const ehContencioso = (perfil: PerfilArea): perfil is PerfilContencioso => perfil !== "rec_credito" && perfil !== "trabalhista";
+
+async function lerBloco(apiKey: string, modelo: string, contexto: ContextoDaLeitura, bloco: BlocoDeTexto, total: number, perfil: PerfilArea): Promise<{ lido: LeituraDoBloco; entrada: number; cache: number; custoUS: number }> {
   const raciocinio = isOpenAIReasoningModel(modelo);
+  const trabalhista = perfil === "trabalhista";
+  const chaveDoCache = trabalhista ? "processos-autos-trabalhista" : ehContencioso(perfil) ? `processos-autos-${perfil}` : "processos-autos";
   const comum = {
     model: createOpenAI({ apiKey })(modelo),
-    prompt: entradaDaLeitura(contexto, bloco, total, trabalhista),
+    prompt: entradaDaLeitura(contexto, bloco, total, trabalhista ? true : ehContencioso(perfil) ? "contencioso" : false),
     temperature: raciocinio ? undefined : 0,
     providerOptions: {
       // As instruções são iguais em todas as chamadas: a chave ajuda a OpenAI a usar o cache.
-      openai: { ...(raciocinio ? { reasoningEffort: "low" as const } : {}), promptCacheKey: trabalhista ? "processos-autos-trabalhista" : "processos-autos", store: false },
+      openai: { ...(raciocinio ? { reasoningEffort: "low" as const } : {}), promptCacheKey: chaveDoCache, store: false },
     },
   };
   const uso = (usage: { inputTokens?: number; inputTokenDetails?: { cacheReadTokens?: number }; outputTokens?: number }) => {
@@ -88,6 +106,11 @@ async function lerBloco(apiKey: string, modelo: string, contexto: ContextoDaLeit
     // Reclamação trabalhista: campos, afastamentos e pedidos próprios; nada de Rec. Crédito.
     const { object, usage } = await generateObject({ ...comum, schema: ESQUEMA_LEITURA_TRABALHISTA, schemaName: "leitura_dos_autos_trabalhista", system: instrucoesDaLeituraTrabalhista() });
     return { lido: { tipo: "trabalhista", leitura: object }, ...uso(usage) };
+  }
+  if (ehContencioso(perfil)) {
+    // Cível, Tributário, Contratos, Insolvência e as demais: a praxe do contencioso, com os campos da área.
+    const { object, usage } = await generateObject({ ...comum, schema: esquemaLeituraContencioso(perfil), schemaName: "leitura_dos_autos_contencioso", system: instrucoesDaLeituraContencioso(perfil) });
+    return { lido: { tipo: "contencioso", leitura: object as LeituraDosAutosContencioso }, ...uso(usage) };
   }
   const { object, usage } = await generateObject({ ...comum, schema: ESQUEMA_LEITURA, schemaName: "leitura_dos_autos", system: instrucoesDaLeitura() });
   return { lido: { tipo: "geral", leitura: object }, ...uso(usage) };
@@ -120,20 +143,28 @@ export async function redigirSintese(
   fatos: FatoDosAutos[],
   total: number,
   anterior: string | null = null,
-  trabalhista = false
-): Promise<{ sintese: SinteseDosAutos; custoUS: number }> {
+  modo: boolean | "contencioso" = false
+): Promise<{ sintese: SinteseDosAutos & { decisoes_relevantes?: string | null }; custoUS: number }> {
   const raciocinio = isOpenAIReasoningModel(modelo);
+  const contencioso = modo === "contencioso";
+  const trabalhista = modo === true;
   const { object, usage } = await generateObject({
     model: createOpenAI({ apiKey })(modelo),
-    schema: ESQUEMA_SINTESE,
+    schema: contencioso ? ESQUEMA_SINTESE_CONTENCIOSO : ESQUEMA_SINTESE,
     schemaName: "sintese_do_processo",
-    system: instrucoesDaSintese(trabalhista),
+    system: contencioso ? instrucoesDaSinteseContencioso() : instrucoesDaSintese(trabalhista),
     prompt: entradaDaSintese(contexto, fatos, total, anterior),
     temperature: raciocinio ? undefined : 0,
-    providerOptions: { openai: { ...(raciocinio ? { reasoningEffort: "medium" as const } : {}), promptCacheKey: trabalhista ? "processos-sintese-trabalhista" : "processos-sintese", store: false } },
+    providerOptions: {
+      openai: {
+        ...(raciocinio ? { reasoningEffort: "medium" as const } : {}),
+        promptCacheKey: trabalhista ? "processos-sintese-trabalhista" : contencioso ? "processos-sintese-contencioso" : "processos-sintese",
+        store: false,
+      },
+    },
   });
   return {
-    sintese: object,
+    sintese: object as SinteseDosAutos & { decisoes_relevantes?: string | null },
     custoUS: custoDaChamada({ entrada: usage.inputTokens ?? 0, cache: usage.inputTokenDetails?.cacheReadTokens ?? 0, saida: usage.outputTokens ?? 0 }),
   };
 }
@@ -279,7 +310,9 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
     const processo = await detalharProcesso(documento.processoId);
     const contexto: ContextoDaLeitura = { valores: processo.valores, partes: processo.partes };
     const modelo = OPENAI_DEFAULT_MODEL;
-    const trabalhista = ehTrabalhista(processo.valores.area);
+    const perfil = perfilDaArea(processo.valores.area);
+    const trabalhista = perfil === "trabalhista";
+    const contencioso = ehContencioso(perfil);
     const leituras: LeituraDoBloco[] = [];
     const blocosLidos: BlocoDeTexto[] = [];
     let tokensDeEntrada = 0;
@@ -294,7 +327,7 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
         const bloco = blocos[proximo];
         proximo += 1;
         try {
-          const resultado = await lerBloco(apiKey as string, modelo, contexto, bloco, texto.total, trabalhista);
+          const resultado = await lerBloco(apiKey as string, modelo, contexto, bloco, texto.total, perfil);
           leituras.push(resultado.lido);
           blocosLidos.push(bloco);
           custoUS += resultado.custoUS;
@@ -318,6 +351,11 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
       sugestoes.push(...montarSugestoes(leitura, contexto, texto.paginas));
       // Afastamentos pelo INSS e pedidos com o resultado em cada decisão, sem repetir a ficha.
       sugestoes.push(...sugestoesTrabalhistas(leitura.trabalhista, await itensTrabalhistasDoProcesso(documento.processoId), criarConferidor(texto.paginas)));
+      fatosLidos = leitura.fatos;
+      lidoDosAcordos = leitura.acordos;
+    } else if (contencioso) {
+      const leitura = juntarLeiturasContencioso(leituras.flatMap((item) => (item.tipo === "contencioso" ? [item.leitura] : [])));
+      sugestoes.push(...montarSugestoes(leitura, contexto, texto.paginas));
       fatosLidos = leitura.fatos;
       lidoDosAcordos = leitura.acordos;
     } else {
@@ -372,10 +410,12 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
         // Síntese que a IA já escreveu (no cadastro, ou pendente de outro documento): a nova a consolida, para
         // o processo ter uma síntese só.
         const anterior = await sinteseAnterior(documento.processoId, documentoId, processo.valores.sintese);
-        const redigida = await redigirSintese(apiKey, modelo, contexto, fatos, texto.total, anterior, trabalhista);
+        const redigida = await redigirSintese(apiKey, modelo, contexto, fatos, texto.total, anterior, trabalhista ? true : contencioso ? "contencioso" : false);
         custoUS += redigida.custoUS;
         const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
         const daSintese = sugestoesDaSintese(redigida.sintese, contexto, documentoId, hoje, Boolean(anterior));
+        const decisoes = contencioso ? sugestaoDasDecisoes(redigida.sintese.decisoes_relevantes, processo.valores, documentoId) : null;
+        if (decisoes) daSintese.push(decisoes);
         sugestoes.push(...daSintese);
         for (const item of daSintese) if (item.campo && (CAMPOS_REDIGIDOS as readonly string[]).includes(item.campo)) camposRedigidos.add(item.campo);
       } catch (erro) {
@@ -410,8 +450,8 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
         avisos.push(`O processo migrou para o eproc (p. ${migracao.pagina}), mas o pedido dos autos de lá falhou: peça na ficha.`);
       }
     }
-    // Processo trabalhista não recebe proposta de campo da Rec. Crédito (próximos passos da carteira, crédito).
-    if (trabalhista) {
+    // Processo trabalhista e do contencioso não recebe proposta de campo da Rec. Crédito (próximos passos da carteira, crédito).
+    if (trabalhista || contencioso) {
       for (let i = sugestoes.length - 1; i >= 0; i -= 1) if (sugestoes[i].tipo === "campo" && campoPorChave(sugestoes[i].campo ?? "")?.tabela === "credito") sugestoes.splice(i, 1);
     }
     const gravadas = await gravarSugestoes(documento.processoId, documentoId, sugestoes);
@@ -442,9 +482,18 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
       leitura_custo_us: Math.round(custoUS * 10000) / 10000,
       lido_em: new Date().toISOString(),
     });
+    // Grupo com aceite automático (saneamento em massa de uma carteira): as sugestões entram no cadastro sem conferência.
+    let aceitas = 0;
+    if (gravadas && aceiteAutomaticoDoGrupo(processo.valores.grupo_cliente)) {
+      try {
+        aceitas = await aceitarSugestoesAutomaticamente(documento.processoId, documentoId);
+      } catch (erro) {
+        console.error("[processos] aceite automático das sugestões:", erro instanceof Error ? erro.message : erro);
+      }
+    }
     // Nada a conferir neste PDF (nenhuma sugestão pendente): ele já pode sair do armazenamento.
     if (!naoLidos) await descartarSeConcluido(documentoId);
-    return { situacao: "lida", paginas: texto.total, paginasLidas, sugestoes: gravadas, aviso };
+    return { situacao: "lida", paginas: texto.total, paginasLidas, sugestoes: gravadas - aceitas, aviso };
   } catch (erro) {
     const mensagem = erro instanceof ProcessosError ? erro.message : "A leitura falhou. Tente de novo.";
     if (!(erro instanceof ProcessosError)) console.error("[processos] leitura dos autos:", erro instanceof Error ? erro.message : erro);

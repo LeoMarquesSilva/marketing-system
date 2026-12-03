@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CircleCheck, CircleDashed, FolderSearch, ListChecks, RefreshCw, SearchX, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { ITENS_SANEAMENTO } from "@/lib/processos/preenchimento";
 import type { ProcessoResumo } from "@/lib/processos/types";
 import { LogoGrupo } from "../vistagem/marcas";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
@@ -63,7 +62,8 @@ function Saneamento() {
     return contagem;
   }, [todos]);
 
-  const opcoesItem: OpcaoSeletor[] = ITENS_SANEAMENTO.filter((opcao) => faltas.has(opcao.rotulo)).map((opcao) => ({ valor: opcao.rotulo, rotulo: opcao.rotulo, contagem: faltas.get(opcao.rotulo) }));
+  // Cada área tem a sua lista: os itens vêm do que falta nos processos, os mais frequentes primeiro.
+  const opcoesItem: OpcaoSeletor[] = [...faltas.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR")).map(([rotulo, contagem]) => ({ valor: rotulo, rotulo, contagem }));
   const opcoesGrupo: OpcaoSeletor[] = [...new Set(todos.map((processo) => processo.grupoCliente).filter((valor): valor is string => Boolean(valor)))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((valor) => ({ valor, rotulo: valor }));
 
   const filtrados = useMemo(() => {

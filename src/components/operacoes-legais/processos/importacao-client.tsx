@@ -121,6 +121,7 @@ function Importacao() {
         <Indicador icone={Database} rotulo="Recorte da carga" valor={situacao.recorte.grupos ? situacao.recorte.grupos.length : "∞"}>
           <span className="line-clamp-2">
             {lista(situacao.recorte.areas)} · {lista(situacao.recorte.grupos)}
+            {situacao.recorte.gruposTodasAreas?.length ? ` · todas as áreas: ${situacao.recorte.gruposTodasAreas.join(", ")}` : ""}
           </span>
         </Indicador>
       </Indicadores>
