@@ -7,7 +7,8 @@ import { AlertCircle, ChevronLeft, ChevronRight, Download, ExternalLink, FileTex
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MALA_DIRETA_MODELOS_PATH } from "@/lib/access-control";
-import type { GrupoDoSioe, PastaDoGrupo } from "@/lib/mala-direta/lotes-server";
+import type { GrupoDoSioe, PastaDoGrupo, ProcessoForaDaMala } from "@/lib/mala-direta/lotes-server";
+import { cnjsDoTexto } from "@/lib/mala-direta/regras";
 import { LIMITE_ARQUIVO_MB, ROTULO_ROTA, rotuloDoTipo, type Modelo } from "@/lib/mala-direta/tipos";
 import { cn } from "@/lib/utils";
 import { Seletor, SeletorBusca } from "../vistagem/seletor";
@@ -65,10 +66,13 @@ function Nova() {
   const [grupo, setGrupo] = useState("");
   const [suspensos, setSuspensos] = useState(false);
   const [arquivados, setArquivados] = useState(false);
+  const [exClientes, setExClientes] = useState(false);
+  const [processosTexto, setProcessosTexto] = useState("");
   const [anexos, setAnexos] = useState<AnexoNaTela[]>([]);
   const [observacao, setObservacao] = useState("");
 
   const [pastas, setPastas] = useState<PastaDoGrupo[] | null>(null);
+  const [fora, setFora] = useState<ProcessoForaDaMala[]>([]);
   const [lendoPastas, setLendoPastas] = useState(false);
   const [erroPastas, setErroPastas] = useState<string | null>(null);
   const [indice, setIndice] = useState(0);
@@ -94,31 +98,42 @@ function Nova() {
       .catch((e) => setErroListas(mensagemDeErro(e)));
   }, []);
 
-  const situacoes = useMemo(() => ["Ativo", ...(suspensos ? ["Suspenso"] : []), ...(arquivados ? ["Arquivado Provisoriamente"] : [])], [suspensos, arquivados]);
+  const situacoes = useMemo(
+    () => ["Ativo", ...(suspensos ? ["Suspenso"] : []), ...(arquivados ? ["Arquivado Provisoriamente"] : []), ...(exClientes ? ["Encerrado - Ex-Cliente"] : [])],
+    [suspensos, arquivados, exClientes]
+  );
   const grupoAtual = grupos?.find((g) => g.grupo === grupo) ?? null;
+  // "Só estes processos": os CNJs colados (a chave em texto evita reler o SIOE a cada letra que não muda a lista).
+  const chaveCnjs = useMemo(() => cnjsDoTexto(processosTexto).join(" "), [processosTexto]);
+  const cnjs = useMemo(() => (chaveCnjs ? chaveCnjs.split(" ") : []), [chaveCnjs]);
 
-  // As pastas do grupo (só leitura no SIOE), a cada troca de grupo ou de situações.
+  // As pastas do grupo (só leitura no SIOE), a cada troca de grupo, de situações ou dos processos escolhidos.
   useEffect(() => {
     if (!grupo) {
       setPastas(null);
+      setFora([]);
       return;
     }
     let cancelado = false;
     setLendoPastas(true);
     setErroPastas(null);
-    malaApi
-      .post<{ pastas: PastaDoGrupo[] }>("/grupos", { grupo, situacoes })
-      .then((r) => {
-        if (cancelado) return;
-        setPastas(r.pastas);
-        setIndice(0);
-      })
-      .catch((e) => !cancelado && setErroPastas(mensagemDeErro(e)))
-      .finally(() => !cancelado && setLendoPastas(false));
+    const timer = setTimeout(() => {
+      malaApi
+        .post<{ pastas: PastaDoGrupo[]; fora: ProcessoForaDaMala[] }>("/grupos", { grupo, situacoes, cnjs })
+        .then((r) => {
+          if (cancelado) return;
+          setPastas(r.pastas);
+          setFora(r.fora ?? []);
+          setIndice(0);
+        })
+        .catch((e) => !cancelado && setErroPastas(mensagemDeErro(e)))
+        .finally(() => !cancelado && setLendoPastas(false));
+    }, 300);
     return () => {
       cancelado = true;
+      clearTimeout(timer);
     };
-  }, [grupo, situacoes]);
+  }, [grupo, situacoes, cnjs]);
 
   const pastaAtual = pastas?.[indice] ?? null;
   const anexosProntos = anexos.filter((a) => a.path);
@@ -192,7 +207,8 @@ function Nova() {
   const pendencias = [
     !modeloId && "Escolha o modelo da petição.",
     !grupo && "Escolha o grupo cliente.",
-    grupo && pastas && pastas.length === 0 && "O grupo não tem pastas nas situações escolhidas.",
+    processosTexto.trim() && cnjs.length === 0 && "Nenhum número de processo (CNJ) em Só estes processos.",
+    grupo && pastas && pastas.length === 0 && (cnjs.length ? "Nenhum dos processos informados entra: veja o motivo em Processos que entram." : "O grupo não tem pastas nas situações escolhidas."),
     anexosProntos.length === 0 && "Anexe o documento que acompanha a petição.",
     anexos.some((a) => !a.path && !a.erro) && "Espere os anexos terminarem de subir.",
     anexos.some((a) => a.erro) && "Tire da lista os anexos com erro.",
@@ -207,6 +223,7 @@ function Nova() {
         modeloId,
         grupoCliente: grupo,
         situacoes,
+        cnjs,
         observacao,
         anexos: anexosProntos.map((a) => ({ path: a.path, nome: a.nome, tamanho: a.tamanho })),
       });
@@ -262,7 +279,14 @@ function Nova() {
                 valor: g.grupo,
                 rotulo: g.grupo,
                 contagem: g.ativo,
-                descricao: [`${g.ativo} ativas`, g.suspenso ? `${g.suspenso} suspensas` : null, g.arquivadoProvisoriamente ? `${g.arquivadoProvisoriamente} arquiv. provisoriamente` : null].filter(Boolean).join(" · "),
+                descricao: [
+                  `${g.ativo} ativas`,
+                  g.suspenso ? `${g.suspenso} suspensas` : null,
+                  g.arquivadoProvisoriamente ? `${g.arquivadoProvisoriamente} arquiv. provisoriamente` : null,
+                  g.exCliente ? `${g.exCliente} ex-cliente` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
               }))}
             />
             <fieldset className="space-y-2">
@@ -279,7 +303,25 @@ function Nova() {
                 <input type="checkbox" checked={arquivados} onChange={(e) => setArquivados(e.target.checked)} className="size-4 accent-[#347796]" />
                 Arquivadas provisoriamente{grupoAtual ? ` (${grupoAtual.arquivadoProvisoriamente})` : ""}
               </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={exClientes} onChange={(e) => setExClientes(e.target.checked)} className="size-4 accent-[#347796]" />
+                Encerradas (ex-cliente){grupoAtual ? ` (${grupoAtual.exCliente})` : ""}
+                <span className="text-xs text-muted-foreground">— as do cliente que saiu, para a renúncia</span>
+              </label>
             </fieldset>
+            <div className="space-y-1.5">
+              <label htmlFor="so-estes-processos" className="text-xs font-medium text-muted-foreground">
+                Só estes processos (opcional)
+              </label>
+              <Textarea
+                id="so-estes-processos"
+                value={processosTexto}
+                onChange={(e) => setProcessosTexto(e.target.value)}
+                rows={3}
+                placeholder="Cole os números (CNJ), um por linha ou como vierem da planilha. Em branco, entram todas as pastas do grupo nas situações marcadas."
+              />
+              {cnjs.length ? <p className="text-xs text-muted-foreground">{cnjs.length} processo(s) informado(s): entram só as pastas deles, nas situações marcadas.</p> : null}
+            </div>
           </div>
         </Bloco>
 
@@ -348,6 +390,17 @@ function Nova() {
               <Aviso tom="erro">{erroPastas}</Aviso>
             ) : pastas ? (
               <div className="space-y-4">
+                {fora.length ? (
+                  <Aviso tom="alerta" titulo={`${fora.length} processo(s) informado(s) não entra(m)`}>
+                    <ul className="space-y-1">
+                      {fora.map((f) => (
+                        <li key={f.cnj}>
+                          <span className="font-mono">{f.cnj}</span>: {f.motivo}
+                        </li>
+                      ))}
+                    </ul>
+                  </Aviso>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   {(["jusbr", "eproc", "manual"] as const).map((rota) =>
                     porRota.get(rota) ? (

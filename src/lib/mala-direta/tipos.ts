@@ -202,12 +202,20 @@ export const MOTIVOS_NAO_RECEBE = [
   "Outro",
 ] as const;
 
-/** Situações do SIOE que entram na foto do grupo; "Ativo" sempre. */
-export const SITUACOES_DO_SIOE = ["Ativo", "Suspenso", "Arquivado Provisoriamente"] as const;
+/**
+ * Situações do SIOE que entram na foto do grupo; "Ativo" sempre. "Encerrado - Ex-Cliente" é como o VIOS marca as
+ * pastas do cliente que saiu: são as da renúncia.
+ */
+export const SITUACOES_DO_SIOE = ["Ativo", "Suspenso", "Arquivado Provisoriamente", "Encerrado - Ex-Cliente"] as const;
 
 /** "pastas ativas, suspensas" para o cabeçalho do lote. */
 export function rotuloDasSituacoes(situacoes: string[]): string {
-  const plural: Record<string, string> = { Ativo: "ativas", Suspenso: "suspensas", "Arquivado Provisoriamente": "arquivadas provisoriamente" };
+  const plural: Record<string, string> = {
+    Ativo: "ativas",
+    Suspenso: "suspensas",
+    "Arquivado Provisoriamente": "arquivadas provisoriamente",
+    "Encerrado - Ex-Cliente": "encerradas (ex-cliente)",
+  };
   return situacoes.map((s) => plural[s] ?? s.toLowerCase()).join(", ");
 }
 

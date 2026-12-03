@@ -311,6 +311,8 @@ export interface GrupoDoSioe {
   ativo: number;
   suspenso: number;
   arquivadoProvisoriamente: number;
+  /** Pastas "Encerrado - Ex-Cliente": as do cliente que saiu (renúncia). */
+  exCliente: number;
 }
 
 function sioe(): SupabaseClient {
@@ -321,17 +323,27 @@ function sioe(): SupabaseClient {
   }
 }
 
-/** Os grupos cliente com pasta ativa, suspensa ou arquivada provisoriamente (contagem diária do SIOE). */
+/**
+ * Os grupos cliente com pasta ativa, suspensa, arquivada provisoriamente ou de ex-cliente (contagem diária do SIOE).
+ * O grupo que saiu inteiro do escritório só tem pastas de ex-cliente e é justamente o da renúncia.
+ */
 export async function listarGrupos(): Promise<GrupoDoSioe[]> {
   const { data, error } = await sioe()
     .from("contagem_ci_por_grupo")
-    .select("grupo_cliente, ativo, suspenso, arquivado_provisoriamente")
+    .select("grupo_cliente, ativo, suspenso, arquivado_provisoriamente, ex_cliente")
     .order("grupo_cliente")
     .limit(5000);
   if (error) throw new MalaDiretaError(`Não foi possível ler os grupos no SIOE: ${error.message}`, 502);
-  return ((data ?? []) as { grupo_cliente: string | null; ativo: number | null; suspenso: number | null; arquivado_provisoriamente: number | null }[])
-    .filter((r) => r.grupo_cliente?.trim() && (r.ativo ?? 0) + (r.suspenso ?? 0) + (r.arquivado_provisoriamente ?? 0) > 0)
-    .map((r) => ({ grupo: r.grupo_cliente!.trim(), ativo: r.ativo ?? 0, suspenso: r.suspenso ?? 0, arquivadoProvisoriamente: r.arquivado_provisoriamente ?? 0 }));
+  type Linha = { grupo_cliente: string | null; ativo: number | null; suspenso: number | null; arquivado_provisoriamente: number | null; ex_cliente: number | null };
+  return ((data ?? []) as Linha[])
+    .map((r) => ({
+      grupo: r.grupo_cliente?.trim() ?? "",
+      ativo: r.ativo ?? 0,
+      suspenso: r.suspenso ?? 0,
+      arquivadoProvisoriamente: r.arquivado_provisoriamente ?? 0,
+      exCliente: r.ex_cliente ?? 0,
+    }))
+    .filter((g) => g.grupo && g.ativo + g.suspenso + g.arquivadoProvisoriamente + g.exCliente > 0);
 }
 
 export interface PastaDoGrupo {
@@ -374,22 +386,57 @@ function cnjDaPasta(cnj: string | null): string | null {
   return digitos ? mascaraCnj(digitos) : limpo;
 }
 
-/** As pastas do grupo no SIOE (nome exato do grupo), nas situações escolhidas. */
-export async function pastasDoGrupo(grupo: string, situacoes: string[]): Promise<PastaDoGrupo[]> {
+/** Até quantos processos cabem em "Só estes processos". */
+const LIMITE_CNJS = 1000;
+/** CNJs por consulta ao SIOE (cada um vai com e sem máscara na URL). */
+const CNJS_POR_CONSULTA = 100;
+
+/** "Só estes processos": os CNJs válidos, com a máscara e sem repetir. */
+function cnjsValidos(valor: unknown): string[] {
+  if (!Array.isArray(valor)) return [];
+  const cnjs = new Set<string>();
+  for (const v of valor) {
+    const digitos = typeof v === "string" ? digitosDoCnj(v) : null;
+    if (digitos) cnjs.add(mascaraCnj(digitos));
+  }
+  if (cnjs.size > LIMITE_CNJS) throw new MalaDiretaError(`Até ${LIMITE_CNJS} processos em "Só estes processos".`, 400);
+  return [...cnjs];
+}
+
+/** O SIOE guarda o CNJ com ou sem a máscara: procura dos dois jeitos. */
+function comESemMascara(cnjs: string[]): string[] {
+  return cnjs.flatMap((cnj) => [cnj, cnj.replace(/\D/g, "")]);
+}
+
+/** Em blocos, para a URL da consulta não passar do limite. */
+function emBlocos<T>(lista: T[], tamanho: number): T[][] {
+  const blocos: T[][] = [];
+  for (let i = 0; i < lista.length; i += tamanho) blocos.push(lista.slice(i, i + tamanho));
+  return blocos;
+}
+
+/**
+ * As pastas do grupo no SIOE (nome exato do grupo), nas situações escolhidas. Com `cnjs` ("Só estes processos"), só
+ * as pastas desses processos.
+ */
+export async function pastasDoGrupo(grupo: string, situacoes: string[], cnjs: string[] = []): Promise<PastaDoGrupo[]> {
   const nome = grupo.trim();
   if (!nome) throw new MalaDiretaError("Escolha o grupo cliente.", 400);
   const linhas: PastaSioeRow[] = [];
-  for (let inicio = 0; ; inicio += 1000) {
-    const { data, error } = await sioe()
-      .from("processos_completo")
-      .select(COLUNAS_SIOE)
-      .eq("grupo_cliente", nome)
-      .in("situacao_processo", situacoes)
-      .order("ci")
-      .range(inicio, inicio + 999);
-    if (error) throw new MalaDiretaError(`Não foi possível ler as pastas do grupo no SIOE: ${error.message}`, 502);
-    linhas.push(...((data ?? []) as PastaSioeRow[]));
-    if (!data || data.length < 1000) break;
+  const consulta = () => sioe().from("processos_completo").select(COLUNAS_SIOE).eq("grupo_cliente", nome).in("situacao_processo", situacoes);
+  if (cnjs.length) {
+    for (const bloco of emBlocos(cnjs, CNJS_POR_CONSULTA)) {
+      const { data, error } = await consulta().in("nro_cnj", comESemMascara(bloco)).order("ci");
+      if (error) throw new MalaDiretaError(`Não foi possível ler as pastas do grupo no SIOE: ${error.message}`, 502);
+      linhas.push(...((data ?? []) as PastaSioeRow[]));
+    }
+  } else {
+    for (let inicio = 0; ; inicio += 1000) {
+      const { data, error } = await consulta().order("ci").range(inicio, inicio + 999);
+      if (error) throw new MalaDiretaError(`Não foi possível ler as pastas do grupo no SIOE: ${error.message}`, 502);
+      linhas.push(...((data ?? []) as PastaSioeRow[]));
+      if (!data || data.length < 1000) break;
+    }
   }
   const vistos = new Set<string>();
   const pastas: PastaDoGrupo[] = [];
@@ -414,10 +461,60 @@ export async function pastasDoGrupo(grupo: string, situacoes: string[]): Promise
   return pastas.sort((a, b) => (a.advogadoResponsavel ?? "").localeCompare(b.advogadoResponsavel ?? "", "pt-BR") || (a.cnj ?? "").localeCompare(b.cnj ?? ""));
 }
 
-/** Para a tela "Nova mala direta": as pastas que entrariam, sem gravar nada. */
-export async function previaDoGrupo(grupo: string, situacoesPedidas: unknown): Promise<{ pastas: PastaDoGrupo[]; situacoes: string[] }> {
+/** Um processo de "Só estes processos" que não entra na mala direta, e por quê. */
+export interface ProcessoForaDaMala {
+  cnj: string;
+  motivo: string;
+}
+
+/** A caixa da tela "Nova mala direta" que traz as pastas de cada situação. */
+const CAIXA_DA_SITUACAO: Record<string, string> = {
+  Suspenso: "Suspensas",
+  "Arquivado Provisoriamente": "Arquivadas provisoriamente",
+  "Encerrado - Ex-Cliente": "Encerradas (ex-cliente)",
+};
+
+/** Por que cada CNJ de "Só estes processos" ficou de fora: a pasta está noutra situação, noutro grupo ou não existe. */
+async function processosForaDaMala(grupo: string, cnjs: string[], pastas: PastaDoGrupo[]): Promise<ProcessoForaDaMala[]> {
+  const dentro = new Set(pastas.map((p) => digitosDoCnj(p.cnj)).filter(Boolean));
+  const faltam = cnjs.filter((cnj) => !dentro.has(cnj.replace(/\D/g, "")));
+  if (!faltam.length) return [];
+  const achados = new Map<string, { grupo: string | null; situacao: string | null }[]>();
+  for (const bloco of emBlocos(faltam, CNJS_POR_CONSULTA)) {
+    const { data, error } = await sioe()
+      .from("processos_completo")
+      .select("nro_cnj, grupo_cliente, situacao_processo")
+      .in("nro_cnj", comESemMascara(bloco))
+      .limit(1000);
+    if (error) throw new MalaDiretaError(`Não foi possível procurar os processos no SIOE: ${error.message}`, 502);
+    for (const r of (data ?? []) as { nro_cnj: string | null; grupo_cliente: string | null; situacao_processo: string | null }[]) {
+      const digitos = digitosDoCnj(r.nro_cnj);
+      if (!digitos) continue;
+      achados.set(digitos, [...(achados.get(digitos) ?? []), { grupo: r.grupo_cliente?.trim() || null, situacao: r.situacao_processo?.trim() || null }]);
+    }
+  }
+  const deste = chaveDeNome(grupo);
+  return faltam.map((cnj) => {
+    const encontradas = achados.get(cnj.replace(/\D/g, "")) ?? [];
+    if (!encontradas.length) return { cnj, motivo: "Não está no VIOS (base do SIOE) com este número." };
+    const doGrupo = encontradas.filter((p) => chaveDeNome(p.grupo) === deste);
+    if (!doGrupo.length) return { cnj, motivo: `Está em outro grupo: ${[...new Set(encontradas.map((p) => p.grupo ?? "sem grupo"))].join(", ")}.` };
+    const situacoes = [...new Set(doGrupo.map((p) => p.situacao ?? "sem situação"))];
+    const caixas = situacoes.map((s) => CAIXA_DA_SITUACAO[s]).filter(Boolean);
+    return { cnj, motivo: `A pasta está como ${situacoes.join(" / ")}${caixas.length ? `: marque ${caixas.join(" ou ")}.` : " e não entra na mala direta."}` };
+  });
+}
+
+/** Para a tela "Nova mala direta": as pastas que entrariam, sem gravar nada (e, em "Só estes processos", o que fica de fora). */
+export async function previaDoGrupo(
+  grupo: string,
+  situacoesPedidas: unknown,
+  cnjsPedidos?: unknown
+): Promise<{ pastas: PastaDoGrupo[]; situacoes: string[]; cnjs: string[]; fora: ProcessoForaDaMala[] }> {
   const situacoes = situacoesValidas(situacoesPedidas);
-  return { pastas: await pastasDoGrupo(grupo, situacoes), situacoes };
+  const cnjs = cnjsValidos(cnjsPedidos);
+  const pastas = await pastasDoGrupo(grupo, situacoes, cnjs);
+  return { pastas, situacoes, cnjs, fora: cnjs.length ? await processosForaDaMala(grupo, cnjs, pastas) : [] };
 }
 
 /* ------------------------------------------------------------------ arquivos enviados pelo navegador */
@@ -482,8 +579,11 @@ export async function criarLote(corpo: Record<string, unknown>, ator: Ator): Pro
   const doSioe = grupos.find((g) => g.grupo === grupo) ?? grupos.find((g) => chaveDeNome(g.grupo) === chaveDeNome(grupo));
   if (!doSioe) throw new MalaDiretaError("Grupo cliente não encontrado no SIOE.", 400);
 
-  const pastas = await pastasDoGrupo(doSioe.grupo, situacoes);
-  if (pastas.length === 0) throw new MalaDiretaError("O grupo não tem pastas nas situações escolhidas.", 400);
+  const cnjs = cnjsValidos(corpo.cnjs);
+  const pastas = await pastasDoGrupo(doSioe.grupo, situacoes, cnjs);
+  if (pastas.length === 0) {
+    throw new MalaDiretaError(cnjs.length ? "Nenhum dos processos informados está no grupo nas situações escolhidas." : "O grupo não tem pastas nas situações escolhidas.", 400);
+  }
 
   const { data: criado, error } = await db()
     .from("mala_direta_lotes")
@@ -524,7 +624,8 @@ export async function criarLote(corpo: Record<string, unknown>, ator: Ator): Pro
       falhou("gravar os processos da mala direta", erroItens);
     }
   }
-  await registrar(criado.id, ator.nome, "Pedido", `${modelo.nome} · ${doSioe.grupo} · ${pastas.length} pastas (${situacoes.join(", ")})`);
+  const soEstes = cnjs.length ? ` · só os ${cnjs.length} processo(s) informado(s)` : "";
+  await registrar(criado.id, ator.nome, "Pedido", `${modelo.nome} · ${doSioe.grupo} · ${pastas.length} pastas (${situacoes.join(", ")})${soEstes}`);
   return { id: criado.id as string, numero: Number(criado.numero), total: pastas.length };
 }
 

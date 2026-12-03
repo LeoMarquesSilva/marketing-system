@@ -22,6 +22,19 @@ export function mascaraCnj(digitos: string): string {
   return `${digitos.slice(0, 7)}-${digitos.slice(7, 9)}.${digitos.slice(9, 13)}.${digitos.slice(13, 14)}.${digitos.slice(14, 16)}.${digitos.slice(16, 20)}`;
 }
 
+/** Um CNJ no meio de um texto: com ou sem a máscara. */
+const PADRAO_CNJ = /\d{7}-?\d{2}\.?\d{4}\.?\d\.?\d{2}\.?\d{4}/g;
+
+/**
+ * Os processos colados em "Só estes processos" (de uma planilha, de um e-mail…): cada CNJ achado no texto, com a
+ * máscara, na ordem e sem repetir. O resto do texto é ignorado.
+ */
+export function cnjsDoTexto(texto: string): string[] {
+  const cnjs = new Set<string>();
+  for (const achado of texto.match(PADRAO_CNJ) ?? []) cnjs.add(mascaraCnj(achado.replace(/\D/g, "")));
+  return [...cnjs];
+}
+
 /** Dígito verificador do CNJ (Resolução CNJ 65/2008: módulo 97). */
 export function cnjConfere(digitos: string): boolean {
   if (!/^\d{20}$/.test(digitos)) return false;

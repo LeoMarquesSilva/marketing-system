@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   alertasDoItem,
   cnjConfere,
+  cnjsDoTexto,
   cnjsRepetidos,
   ehDoResponsavel,
   hojeEmBrasilia,
@@ -62,6 +63,15 @@ describe("CNJ", () => {
   it("confere o dígito verificador", () => {
     expect(cnjConfere(CNJ.replace(/\D/g, ""))).toBe(true);
     expect(cnjConfere(CNJ_ERRADO.replace(/\D/g, ""))).toBe(false);
+  });
+});
+
+describe("cnjsDoTexto", () => {
+  it("acha os CNJs com ou sem máscara no meio do texto, sem repetir", () => {
+    const texto = `0010236-32.2021.5.03.0142 - Grupo Recicla
+10006589220245020613; 1000658-92.2024.5.02.0613, CI 123`;
+    expect(cnjsDoTexto(texto)).toEqual(["0010236-32.2021.5.03.0142", CNJ]);
+    expect(cnjsDoTexto("sem número")).toEqual([]);
   });
 });
 
