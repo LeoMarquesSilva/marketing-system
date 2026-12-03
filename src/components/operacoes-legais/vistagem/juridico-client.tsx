@@ -81,7 +81,6 @@ import {
   CONTAGENS_PRAZO,
   ROTULO_CONTAGEM,
   criarCalendario,
-  criarCalendarioDePrazo,
   criarNomeDoDia,
   dataDaTarefaSemPrazo,
   datasDoPrazo,
@@ -98,7 +97,7 @@ import {
   pedeTarefaEsocial,
   type ClassificacaoEsocial,
 } from "@/lib/vistagem/esocial";
-import { avisoDaFatal, fatalComExpediente } from "@/lib/vistagem/dias-dos-tribunais";
+import { avisoDaFatal, calendarioDoPrazoNoTribunal, fatalComExpediente } from "@/lib/vistagem/dias-dos-tribunais";
 import { CADEIA_PADRAO, cadeiaDoFluxo, semPrazoProprio } from "@/lib/vistagem/fluxo-vios";
 import { ROTULO_AJUSTE, emOrdemDeArvore, fluxoDoPrazo, fluxoPrevisto } from "@/lib/vistagem/fluxo-previsto";
 import { fataisDoFluxo, prazoLegalDaTarefa } from "@/lib/vistagem/prazo-legal";
@@ -1178,13 +1177,13 @@ export function EditorVistagem({
   }, []);
   const primeiroDia = detalhe ? primeiroDiaDaTarefa(detalhe.hoje, hora, ehDiaUtil) : "";
   const depoisDoHorario = Boolean(detalhe && primeiroDia > detalhe.hoje);
-  // A fatal conta só dias úteis fora do recesso forense; Enviar/Revisar/Protocolar seguem o expediente.
-  const contaPrazo = useMemo(() => criarCalendarioDePrazo(detalhe?.feriados ?? []), [detalhe?.feriados]);
-  // A fatal num dia sem expediente do tribunal (07 ou 08/12/2026 no TJSP) vai para o próximo dia com expediente; as
-  // outras datas podem cair nesses dias (regra de 27/11/2026). No calendário da fatal, esses dias ficam em cinza.
+  // A fatal conta só dias úteis fora do recesso forense e com expediente no tribunal: os dias sem expediente (07 e
+  // 08/12/2026 no TJSP) não contam, e a fatal num deles vai para o próximo dia com expediente (regras de 27/11 e
+  // 03/12/2026). No calendário da fatal, esses dias ficam em cinza. Enviar/Revisar/Protocolar seguem o expediente do
+  // escritório e podem cair nesses dias.
   const semExpediente = useMemo(() => detalhe?.diasSemExpediente ?? {}, [detalhe?.diasSemExpediente]);
+  const contaPrazo = useMemo(() => calendarioDoPrazoNoTribunal(detalhe?.feriados ?? [], semExpediente), [detalhe?.feriados, semExpediente]);
   const fatalNoExpediente = useCallback((iso: string) => fatalComExpediente(iso, semExpediente, contaPrazo), [semExpediente, contaPrazo]);
-  const contaPrazoDaFatal = useCallback((iso: string) => contaPrazo(iso) && !semExpediente[iso], [contaPrazo, semExpediente]);
   const nomeDoDiaDaFatal = useMemo(
     () => criarNomeDoDia({ ...(detalhe?.nomesDosFeriados ?? {}), ...semExpediente }, { recesso: true }),
     [detalhe?.nomesDosFeriados, semExpediente]
@@ -1901,7 +1900,8 @@ export function EditorVistagem({
                       ? linha.dataFatal
                         ? avisosDaData(linha.dataFatal, detalhe.hoje)
                             .concat(
-                              contaPrazo(linha.dataFatal)
+                              // O dia sem expediente do tribunal tem o aviso dele, com a data certa.
+                              contaPrazo(linha.dataFatal) || avisoDoExpediente?.bloqueia
                                 ? []
                                 : [noRecessoForense(linha.dataFatal) ? "A data fatal cai no recesso forense (20/12 a 20/01)." : "A data fatal não é dia útil."]
                             )
@@ -2099,7 +2099,7 @@ export function EditorVistagem({
                                       <CampoData
                                         rotulo={`Data fatal da tarefa ${indice + 1}`}
                                         valor={linha.dataFatal}
-                                        ehDiaUtil={contaPrazoDaFatal}
+                                        ehDiaUtil={contaPrazo}
                                         nomeDoDia={nomeDoDiaDaFatal}
                                         onChange={(data) =>
                                           alterar(linha.chave, { dataFatal: fatalNoExpediente(data), diasPrazo: null, origemPrazo: data ? "calendario" : null })

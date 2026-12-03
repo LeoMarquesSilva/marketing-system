@@ -1,11 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { avisoDaFatal, expedienteDoTribunal, fatalComExpediente } from "./dias-dos-tribunais";
-import { criarCalendarioDePrazo } from "./dias-uteis";
+import { avisoDaFatal, calendarioDoPrazoNoTribunal, expedienteDoTribunal, fatalComExpediente } from "./dias-dos-tribunais";
+import { criarCalendarioDePrazo, fatalPorContagem, somarDiasUteis } from "./dias-uteis";
 
 // Dia útil fora do recesso forense, sem outros feriados.
 const ehDiaDePrazo = criarCalendarioDePrazo([]);
 const semExpediente = (tribunal: string, djen_orgao: string | null = null) => expedienteDoTribunal({ tribunal, djen_orgao }).semExpediente;
 const fatal = (iso: string, tribunal: string, orgao: string | null = null) => fatalComExpediente(iso, semExpediente(tribunal, orgao), ehDiaDePrazo);
+const noTribunal = (tribunal: string, orgao: string | null = null) => calendarioDoPrazoNoTribunal([], semExpediente(tribunal, orgao));
+
+describe("contagem do prazo sem os dias sem expediente do tribunal (regra de 03/12/2026)", () => {
+  it("1011015-19 (TJSP, Vila Prudente): 15 dias úteis da publicação de 03/12/2026 vencem em 28/01/2027, não 26/01", () => {
+    expect(fatalPorContagem("2026-12-03", 15, "uteis", ehDiaDePrazo)).toBe("2027-01-26");
+    expect(fatalPorContagem("2026-12-03", 15, "uteis", noTribunal("TJSP", "UPJ da 1ª a 4ª Varas Cíveis - Regional IX - Vila Prudente"))).toBe(
+      "2027-01-28"
+    );
+  });
+
+  it("TRF-3 e TRT-2 pulam 1 dia; TJPR não pula nenhum em dezembro (07 e 08/12 com expediente)", () => {
+    // 5 dias úteis da publicação de 03/12: 04, 07, 08, 09, 10 → 10/12 sem pular nada.
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TJPR"))).toBe("2026-12-10");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TRF3"))).toBe("2026-12-11");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TRT2", "3ª Vara do Trabalho de Santo André"))).toBe("2026-12-11");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TRT2", "5ª Vara do Trabalho de Guarulhos"))).toBe("2026-12-14");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TJSP"))).toBe("2026-12-14");
+  });
+
+  it("dias corridos: contam todos os dias; o vencimento num dia sem expediente vai para o próximo com expediente", () => {
+    // 4 dias corridos da publicação de 03/12: começa em 04/12 (1º dia útil) e vence em 07/12.
+    expect(fatalPorContagem("2026-12-03", 4, "corridos", ehDiaDePrazo)).toBe("2026-12-07");
+    expect(fatalPorContagem("2026-12-03", 4, "corridos", noTribunal("TJSP"))).toBe("2026-12-09");
+    expect(fatalPorContagem("2026-12-03", 4, "corridos", noTribunal("TRF3"))).toBe("2026-12-07");
+  });
+
+  it("o início do prazo (1º dia útil após a publicação) também pula: publicação em 04/12 no TJSP começa a contar em 09/12", () => {
+    expect(somarDiasUteis("2026-12-04", 1, noTribunal("TJSP"))).toBe("2026-12-09");
+    expect(somarDiasUteis("2026-12-04", 1, noTribunal("TRF3"))).toBe("2026-12-07");
+  });
+});
 
 describe("expediente do tribunal (Dia da Justiça 2026, planilha do Samuel)", () => {
   it("TJSP e TRT-15 fecham em 07 e 08/12", () => {

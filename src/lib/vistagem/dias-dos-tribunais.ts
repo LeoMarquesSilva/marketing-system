@@ -5,16 +5,20 @@
  *
  * Fonte: levantamento do Samuel, de 25/11/2026 (planilha "Dia da Justiça 2026 – expediente 7 e 8/12 por tribunal").
  *
- * Regra (decisão do usuário, 27/11/2026): só a data fatal muda.
+ * Regra (decisões do usuário de 27/11 e 03/12/2026): só o prazo muda.
+ * - A contagem em dias úteis pula os dias sem expediente do tribunal (`calendarioDoPrazoNoTribunal`). Exemplo:
+ *   1011015-19 (TJSP), 15 dias úteis da publicação de 03/12/2026: com 07 e 08/12 contando, a fatal dava 26/01/2027;
+ *   pulando, 28/01/2027.
  * - A fatal num dia sem expediente do tribunal passa para o próximo dia com expediente: 07 ou 08/12 no TJSP → 09/12.
- *   No TRT-2, que fecha só em 07/12, vai para 08/12. No TRF-3, que funciona em 07/12, a fatal de 07/12 fica.
+ *   No TRT-2, que fecha só em 07/12, vai para 08/12. No TRF-3, que funciona em 07/12, a fatal de 07/12 fica. Isso vale
+ *   também para a fatal escolhida no calendário e para os dias corridos.
  * - As outras datas (Enviar, 2. REVISAR, 3. PROTOCOLAR antes da fatal, Providência, Compromisso) podem cair nesses
  *   dias. A trava delas é a de antes: fim de semana, SIOE e os feriados do VIOS.
- * - A contagem dos dias do prazo não muda: os dias sem expediente no meio continuam contando (lado seguro, a fatal
- *   fica mais cedo). Só o vencimento passa para frente.
  * - Tribunal sem linha para o dia (o STM, que não foi confirmado) não muda nada.
  * A regra de 26/11 (travar todas as tarefas nos dias sem expediente) foi substituída por esta.
  */
+
+import { criarCalendarioDePrazo } from "./dias-uteis";
 
 export interface DiaDoTribunal {
   /** AAAA-MM-DD */
@@ -147,6 +151,15 @@ export function expedienteDoTribunal(
     else semExpediente[dia] = `${vale.motivo}: sem expediente no ${tribunal}`;
   }
   return { semExpediente, comExpediente: comExpediente.sort() };
+}
+
+/**
+ * O calendário da contagem do prazo no tribunal da publicação: dia útil fora do recesso (`criarCalendarioDePrazo`),
+ * menos os dias sem expediente do tribunal. Em dias úteis, a contagem pula esses dias; em dias corridos, a fatal que
+ * vence num deles passa para o próximo dia com expediente. Também é o início do prazo (1º dia útil após a publicação).
+ */
+export function calendarioDoPrazoNoTribunal(feriados: Iterable<string>, semExpediente: Record<string, string>): (iso: string) => boolean {
+  return criarCalendarioDePrazo([...feriados, ...Object.keys(semExpediente)]);
 }
 
 function diaSeguinte(iso: string): string {

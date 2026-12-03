@@ -39,7 +39,7 @@ import {
   vaiDiretoAoRobo,
 } from "./ciencia-agendamentos";
 import { alteracaoDaVistagem, inicioDaConferenciaSegura, reabertaParaAlterar } from "./alterar-vistagem";
-import { criarCalendario, criarCalendarioDePrazo, type ContagemPrazo } from "./dias-uteis";
+import { criarCalendario, type ContagemPrazo } from "./dias-uteis";
 import { RESPONSAVEL_ESOCIAL, pedeEsocial, tarefaEsocialDaLista, validarEsocial, type ClassificacaoEsocial } from "./esocial";
 import { registrarDecisaoDaIa } from "./ia-registro-server";
 import {
@@ -54,7 +54,7 @@ import {
 import { carregarFeriados, carregarNomesDosFeriados } from "./feriados";
 import { nomesDosDiasSemTarefaNoVios, ondeEstaOProcesso } from "./feriados-vios";
 import { carregarFeriadosVios } from "./feriados-vios-server";
-import { avisoDaFatal, expedienteDoTribunal } from "./dias-dos-tribunais";
+import { avisoDaFatal, calendarioDoPrazoNoTribunal, expedienteDoTribunal } from "./dias-dos-tribunais";
 import { lerConfiguracoes } from "./configuracoes-server";
 import { cadeiaDoFluxo, montarFluxo, semPrazoProprio, type FluxoDaTarefa, type TipoNaArvore } from "./fluxo-vios";
 import {
@@ -213,17 +213,22 @@ async function feriadosViosDaPublicacao(publicacao: OndeEAPublicacao): Promise<R
 }
 
 /**
- * Dias sem expediente no tribunal da publicação (`dias-dos-tribunais.ts`), com o motivo. A data fatal não fica num
- * deles: passa para o próximo dia com expediente (07 ou 08/12/2026 no TJSP → 09/12).
+ * Dias sem expediente no tribunal da publicação (`dias-dos-tribunais.ts`), com o motivo. Não contam no prazo em dias
+ * úteis, e a data fatal não fica num deles: passa para o próximo dia com expediente (07 ou 08/12/2026 no TJSP → 09/12).
  */
 function diasSemExpedienteDaPublicacao(publicacao: OndeEAPublicacao): Record<string, string> {
   return expedienteDoTribunal(publicacao).semExpediente;
 }
 
+/** Calendário da contagem do prazo desta publicação: dia útil fora do recesso e com expediente no tribunal. */
+function calendarioDoPrazo(publicacao: OndeEAPublicacao, feriados: string[]): (iso: string) => boolean {
+  return calendarioDoPrazoNoTribunal(feriados, diasSemExpedienteDaPublicacao(publicacao));
+}
+
 /** A trava da data fatal no servidor: a fatal num dia sem expediente do tribunal não grava, e o erro diz a data certa. */
 function problemaDaFatalNoTribunal(publicacao: OndeEAPublicacao, feriados: string[]): (fatal: string) => string | null {
   const semExpediente = diasSemExpedienteDaPublicacao(publicacao);
-  const ehDiaDePrazo = criarCalendarioDePrazo(feriados);
+  const ehDiaDePrazo = calendarioDoPrazo(publicacao, feriados);
   return (fatal) => {
     const aviso = avisoDaFatal(fatal, semExpediente, ehDiaDePrazo);
     return aviso?.bloqueia ? aviso.texto : null;
@@ -763,7 +768,7 @@ export async function salvarVistagem(
         esocial,
         tarefaEsocialId: tarefaEsocialDaLista(catalogo.tarefas.PROVIDENCIA)?.id ?? null,
         dataPublicacao: publicacao.data_publicacao,
-        ehDiaDePrazo: criarCalendarioDePrazo(feriados),
+        ehDiaDePrazo: calendarioDoPrazo(publicacao, feriados),
       })
     : null;
 
@@ -1406,9 +1411,15 @@ async function comAlteracao(itens: ConferenciaItem[], authUserId: string, ehAdmi
   });
 }
 
-/** Área que decide a árvore do fluxo de um item da conferência. */
+/** Área que decide a árvore do fluxo de um item da conferência, e o tribunal e o órgão que decidem o prazo. */
 function areaDoItem(item: ConferenciaItem): AreaDaPublicacao {
-  return { area_processo: item.areaProcesso, escritorio_responsavel: item.publicacao.escritorioResponsavel, data_publicacao: item.publicacao.dataPublicacao };
+  return {
+    area_processo: item.areaProcesso,
+    escritorio_responsavel: item.publicacao.escritorioResponsavel,
+    data_publicacao: item.publicacao.dataPublicacao,
+    tribunal: item.publicacao.tribunal,
+    djen_orgao: item.publicacao.djenOrgao,
+  };
 }
 
 /** Texto da publicação na Conferência: 9 em cada 10 cabem inteiras; as maiores têm o "Ver texto completo". */
@@ -1427,13 +1438,17 @@ export async function listarConferencia(): Promise<ConferenciaResposta> {
   const comFluxo = (itens: ConferenciaItem[]): ConferenciaItem[] => {
     if (!base) return itens;
     const ehDiaUtil = criarCalendario(base.feriados);
-    const ehDiaDePrazo = criarCalendarioDePrazo(base.feriados);
     const hoje = hojeEmSaoPaulo();
     return itens.map((item) => ({
       ...item,
-      // Com o calendário, a fatal da sugestão sai como o jurídico viu na tela.
+      // Com o calendário do tribunal, a fatal da sugestão sai como o jurídico viu na tela.
       sugestaoIa: item.sugestaoIa
-        ? sugestaoNaVistagem(item.sugestaoIa.sugestao, item.sugestaoIa.resultado, item.publicacao.dataPublicacao, ehDiaDePrazo)
+        ? sugestaoNaVistagem(
+            item.sugestaoIa.sugestao,
+            item.sugestaoIa.resultado,
+            item.publicacao.dataPublicacao,
+            calendarioDoPrazo(areaDoItem(item), base.feriados)
+          )
         : item.sugestaoIa,
       agendamentos: comFluxoPrevisto(item.agendamentos, areaDoItem(item), base, hoje, ehDiaUtil),
     }));

@@ -2,7 +2,8 @@ import "server-only";
 
 import { areaDoCatalogo, contagemPadraoDaArea } from "./agendamento";
 import { dataDaCienciaNoEnvio, repetidasNaVistagem } from "./ciencia-agendamentos";
-import { criarCalendario, criarCalendarioDePrazo } from "./dias-uteis";
+import { calendarioDoPrazoNoTribunal, expedienteDoTribunal } from "./dias-dos-tribunais";
+import { criarCalendario } from "./dias-uteis";
 import { carregarFeriados } from "./feriados";
 import { arvoreComResponsavelDaArea, fluxoDoPrazo, fluxoPrevisto, prazoApertado, type PrazoDaPublicacao } from "./fluxo-previsto";
 import { arvoreDaArea, montarFluxo, prazoSoComATarefa, type TipoNaArvore } from "./fluxo-vios";
@@ -11,9 +12,16 @@ import type { AgendamentoResumo, TarefaPrevista } from "./types";
 
 /**
  * O que decide a lista de tarefas (e a árvore) de uma publicação: a área da pasta ou, sem ela, a do escritório. A data
- * da publicação conta o prazo marcado no calendário (regra da insolvência, `fluxoDoPrazo`).
+ * da publicação conta o prazo marcado no calendário (regra da insolvência, `fluxoDoPrazo`), sem os dias sem expediente
+ * do tribunal e do órgão (`calendarioDoPrazoNoTribunal`).
  */
-export type AreaDaPublicacao = { area_processo: string | null; escritorio_responsavel: string | null; data_publicacao?: string | null };
+export type AreaDaPublicacao = {
+  area_processo: string | null;
+  escritorio_responsavel: string | null;
+  data_publicacao?: string | null;
+  tribunal?: string | null;
+  djen_orgao?: string | null;
+};
 
 export function catalogoDaPublicacao(areas: CatalogoArea[], publicacao: AreaDaPublicacao): CatalogoArea | null {
   return catalogoDaArea(areas, areaDoCatalogo(publicacao.area_processo, publicacao.escritorio_responsavel, areas.map((item) => item.area)));
@@ -21,13 +29,13 @@ export function catalogoDaPublicacao(areas: CatalogoArea[], publicacao: AreaDaPu
 
 /**
  * Como contar o prazo marcado com a fatal no calendário: o dia da publicação e a contagem padrão da área, como a tela
- * da vistagem (o escritório ou, sem ele, a área do catálogo).
+ * da vistagem (o escritório ou, sem ele, a área do catálogo). Os dias sem expediente do tribunal não contam.
  */
 export function prazoDaPublicacao(publicacao: AreaDaPublicacao, areas: CatalogoArea[], feriados: string[]): PrazoDaPublicacao {
   return {
     dataPublicacao: publicacao.data_publicacao ?? null,
     contagem: contagemPadraoDaArea(publicacao.escritorio_responsavel ?? catalogoDaPublicacao(areas, publicacao)?.area),
-    ehDiaDePrazo: criarCalendarioDePrazo(feriados),
+    ehDiaDePrazo: calendarioDoPrazoNoTribunal(feriados, expedienteDoTribunal(publicacao).semExpediente),
   };
 }
 
