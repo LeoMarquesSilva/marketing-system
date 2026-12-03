@@ -228,14 +228,16 @@ function Tela(props: PropsTela) {
   const visiveis = useMemo(() => {
     const termos = semAcento(filtros.busca).split(/\s+/).filter(Boolean);
     return itens.filter((item) => {
-      if (filtros.soMeus && !ehMeu(item)) return false;
+      // "Só os meus" (o link da Conferência jurídico liga) só vale para quem tem processo no lote: o admin ou a
+      // controladoria sem processo próprio vê todos, em vez de uma lista vazia sem o botão para desligar o filtro.
+      if (filtros.soMeus && meus.size > 0 && !ehMeu(item)) return false;
       if (filtros.responsavel && (item.advogadoResponsavel?.trim() || "Sem responsável no VIOS") !== filtros.responsavel) return false;
       if (filtros.decisao && item.decisao !== filtros.decisao) return false;
       if (!termos.length) return true;
       const texto = semAcento(`${item.cnj ?? ""} ${(item.cnj ?? "").replace(/\D/g, "")} ${item.ci ?? ""} ${item.cliente ?? ""} ${item.clientePeca ?? ""} ${item.acao ?? ""}`);
       return termos.every((t) => texto.includes(t));
     });
-  }, [itens, filtros.soMeus, filtros.responsavel, filtros.decisao, filtros.busca, ehMeu]);
+  }, [itens, filtros.soMeus, filtros.responsavel, filtros.decisao, filtros.busca, ehMeu, meus]);
 
   const pendentesVisiveis = visiveis.filter((i) => i.decisao === "pendente" && podeResponder(i));
   const meusPendentes = itens.filter((i) => ehMeu(i) && i.decisao === "pendente").length;
