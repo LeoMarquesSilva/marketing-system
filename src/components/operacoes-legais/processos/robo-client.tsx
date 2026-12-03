@@ -441,10 +441,11 @@ function Robo() {
             </CabecalhoLista>
             <ul className="divide-y divide-[#e6eef0]">
               {painel.abertos.map((pedido) => {
-                const selo = STATUS_PEDIDO[pedido.status] ?? { tom: "neutro" as TomSelo, rotulo: pedido.status };
+                // Sem sinal do robô há mais de 20 min: não está baixando; a fila devolve o pedido depois dos que esperam.
+                const selo = pedido.parado ? { tom: "alerta" as TomSelo, rotulo: "Parado, volta à fila" } : (STATUS_PEDIDO[pedido.status] ?? { tom: "neutro" as TomSelo, rotulo: pedido.status });
                 return (
                   <li key={pedido.id} className={`space-y-1 px-4 py-2.5 text-sm lg:space-y-0 ${COLUNAS_FILA}`}>
-                    <span className="block tabular-nums text-muted-foreground">{pedido.posicao ? `${pedido.posicao}º` : pedido.status === "em_andamento" ? <LoaderCircle className="size-4 animate-spin text-[#3e84a8]" aria-label="Baixando" /> : "—"}</span>
+                    <span className="block tabular-nums text-muted-foreground">{pedido.posicao ? `${pedido.posicao}º` : pedido.status === "em_andamento" && !pedido.parado ? <LoaderCircle className="size-4 animate-spin text-[#3e84a8]" aria-label="Baixando" /> : "—"}</span>
                     <Link href={`/operacoes-legais/processos/${pedido.processoId}`} className="block truncate font-medium tabular-nums text-[#285f7a] underline-offset-2 hover:underline">
                       {pedido.cnj}
                     </Link>
@@ -458,7 +459,13 @@ function Robo() {
                       <Selo tom={selo.tom}>{selo.rotulo}</Selo>
                       {pedido.motivoEspera ? <span className="text-xs text-muted-foreground">{ESPERA[pedido.motivoEspera] ?? pedido.motivoEspera}</span> : null}
                       {pedido.robo && pedido.status !== "pendente" ? <span className="text-xs text-muted-foreground">{pedido.robo}</span> : null}
-                      {pedido.iniciadoEm ? <span className="text-xs tabular-nums text-muted-foreground">· {ha(pedido.iniciadoEm, agora)}</span> : null}
+                      {pedido.parado ? (
+                        <span className="text-xs tabular-nums text-muted-foreground" title="O robô parou de dar notícia deste pedido. Ele volta a ser oferecido ao robô depois dos que estão na fila.">
+                          · sem sinal {ha(pedido.atualizadoEm, agora)}
+                        </span>
+                      ) : pedido.iniciadoEm ? (
+                        <span className="text-xs tabular-nums text-muted-foreground">· {ha(pedido.iniciadoEm, agora)}</span>
+                      ) : null}
                     </span>
                     <span className="block text-xs tabular-nums text-muted-foreground" title={new Date(pedido.criadoEm).toLocaleString("pt-BR")}>
                       {ha(pedido.criadoEm, agora)}
@@ -468,6 +475,8 @@ function Robo() {
                         `≈ ${quando(pedido.previsaoEm, agora)}`
                       ) : pedido.status === "aguardando_pessoa" ? (
                         <span className="text-xs text-muted-foreground">depende da pessoa</span>
+                      ) : pedido.parado ? (
+                        <span className="text-xs text-muted-foreground">depois da fila</span>
                       ) : pedido.status === "em_andamento" && !projecao.parada ? (
                         <span className="text-xs text-muted-foreground">a qualquer momento</span>
                       ) : (

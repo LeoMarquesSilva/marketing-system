@@ -4,6 +4,7 @@
  * O painel não leva nome de parte nem de cliente: só CI, número do processo, tribunal e estado.
  */
 
+import { PEDIDO_PARADO_MS } from "./fila-escolha";
 import { inicioDoDiaBr } from "./fila-resumo";
 
 /* ------------------------------------------------------------- entradas */
@@ -96,6 +97,11 @@ export interface PedidoAberto {
   iniciadoEm: string | null;
   /** Lugar na fila (1 = o próximo); null para quem já está baixando ou espera uma pessoa. */
   posicao: number | null;
+  /**
+   * "Baixando" sem sinal do robô há mais de 20 min: o robô caiu ou largou o pedido no meio. A fila devolve o pedido
+   * ao robô depois dos que estão esperando; a tela não mostra como se ainda estivesse baixando.
+   */
+  parado: boolean;
   /** Quando o download deste pedido deve terminar, pelo ritmo recente; null sem base para estimar. */
   previsaoEm: string | null;
 }
@@ -238,12 +244,13 @@ export function montarPainelDoRobo(entrada: {
   const motivos: Record<string, number> = {};
   for (const pedido of abertos) if (pedido.status === "aguardando_pessoa" && pedido.motivo_espera) motivos[pedido.motivo_espera] = (motivos[pedido.motivo_espera] ?? 0) + 1;
 
+  const parado = (pedido: PedidoDoPainel) => pedido.status === "em_andamento" && agoraMs - Date.parse(pedido.atualizado_em) > PEDIDO_PARADO_MS;
   const robos = new Map<string, PainelDoRobo["robos"][number]>();
   for (const pedido of pedidos) {
     if (!pedido.robo) continue;
     const atual = robos.get(pedido.robo) ?? { nome: pedido.robo, ultimoSinalEm: pedido.atualizado_em, baixando: 0, concluidos: 0, erros: 0 };
     if (pedido.atualizado_em > atual.ultimoSinalEm) atual.ultimoSinalEm = pedido.atualizado_em;
-    if (pedido.status === "em_andamento") atual.baixando += 1;
+    if (pedido.status === "em_andamento" && !parado(pedido)) atual.baixando += 1;
     if (pedido.status === "concluido") atual.concluidos += 1;
     if (pedido.status === "erro") atual.erros += 1;
     robos.set(pedido.robo, atual);
@@ -251,7 +258,8 @@ export function montarPainelDoRobo(entrada: {
 
   // Projeção: quem está baixando termina no que falta do ritmo (nada, se já passou dele); a fila anda de `emParalelo` em `emParalelo`.
   const ritmo = ritmoDoRobo(finais);
-  const baixando = abertos.filter((pedido) => pedido.status === "em_andamento");
+  // Quem parou no meio não está baixando: não entra no paralelo nem na projeção.
+  const baixando = abertos.filter((pedido) => pedido.status === "em_andamento" && !parado(pedido));
   const emParalelo = Math.max(1, new Set(baixando.map((pedido) => pedido.robo ?? pedido.id)).size);
   const ultimoSinalMs = Math.max(0, ...pedidos.filter((pedido) => pedido.robo).map((pedido) => Date.parse(pedido.atualizado_em)));
   const parada = naFila.length > 0 && baixando.length === 0 && agoraMs - Math.max(ultimoSinalMs, Date.parse(naFila[0].criado_em)) > MINUTOS_SEM_SINAL * 60_000;
@@ -260,6 +268,7 @@ export function montarPainelDoRobo(entrada: {
   const emCurso = baixando.length ? Math.max(...baixando.map(faltaDe)) : 0;
   const previsaoDe = (pedido: PedidoDoPainel): { posicao: number | null; previsaoEm: string | null } => {
     // Quem já passou do ritmo não tem hora: termina a qualquer momento.
+    if (parado(pedido)) return { posicao: null, previsaoEm: null };
     if (pedido.status === "em_andamento") return { posicao: null, previsaoEm: passo === null || !faltaDe(pedido) ? null : new Date(agoraMs + faltaDe(pedido)).toISOString() };
     const posicao = naFila.indexOf(pedido) + 1;
     if (!posicao) return { posicao: null, previsaoEm: null };
@@ -325,6 +334,7 @@ export function montarPainelDoRobo(entrada: {
       atualizadoEm: pedido.atualizado_em,
       iniciadoEm: pedido.status === "em_andamento" ? pedido.iniciado_em : null,
       ...previsaoDe(pedido),
+      parado: parado(pedido),
     })),
     leitura: {
       documentos: documentos.length,
