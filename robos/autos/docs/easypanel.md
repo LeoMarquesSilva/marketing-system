@@ -537,6 +537,47 @@ O robô lê logo ao subir e de novo em cada horário de `PAUTA_HORARIOS`, sem ma
 2. Trocar para `ROBO_COMANDO=pauta-ciclo`, com `ORQESTRAI_URL` e `ROBO_AUTOS_TOKEN`, e fazer o deploy. O log passa a dizer "gravado no ORQESTRAI · {…}".
 3. Para uma leitura fora de hora, reinicie o serviço: ele lê ao subir. Não rode `iniciar-robo pauta` dentro do contêiner em funcionamento: seriam dois navegadores no mesmo perfil.
 
+## Robô da Mala Direta (Jus.br)
+
+Decisão de 04/12/2026: a Mala Direta (Operações Legais do ORQESTRAI) roda num serviço próprio, `robo-mala-direta`, para não atrapalhar a fila de autos. É o mesmo código e a mesma imagem do robô de autos; `MALA_DIRETA=so` faz o robô cuidar só da Mala Direta:
+
+- consulta no Jus.br, só lendo, os processos das malas em andamento (se o portal deixa peticionar, se termina no eproc ou no STJ), pelas rotas `/api/robos/peticoes/proximos` e `/sondagem`;
+- protocola o que a controladoria validou (a validação é a ordem de protocolar), até 10 processos seguidos, e traz o recibo, pelas rotas `/api/robos/peticoes/protocolo/proximo` e `/protocolo` (`src/protocolo.ts`);
+- não pega pedidos de autos nem completa capas pelo DataJud.
+
+Sem `MALA_DIRETA=so`, o robô não mexe na Mala Direta: o `robo-autos-eproc-tjsp` deixa a consulta que fazia desde 02/12 assim que receber a versão nova. `MALA_DIRETA_SONDAR=nao` e `MALA_DIRETA_PROTOCOLO=nao` desligam cada parte no serviço da Mala Direta.
+
+### Serviço `robo-mala-direta` no projeto `bibliotecaBP`
+
+Igual aos [serviços do robô de autos](#3-serviços-do-robô-app-um-por-linha-da-tabela), com estas diferenças:
+
+1. **Fonte:** branch `main`; **Build Path** `/robos/autos`; **Dockerfile**.
+2. **Environment:** copie as variáveis do `robo-autos-eproc-tjsp` (inclusive `NAVEGADOR_PROXY`, se houver: o Jus.br bloqueia o IP do servidor sem ele) e troque estas:
+
+   | Variável | Valor |
+   |---|---|
+   | `ROBO_NOME` | `servidor-mala-direta` |
+   | `ROBO_CONECTORES` | `jusbr` |
+   | `MALA_DIRETA` | `so` |
+   | `CAPA_DATAJUD` | `nao` |
+   | `VNC_SENHA` | senha da tela remota deste serviço |
+   | `TELA_REMOTA_URL` | `https://<domínio da tela deste serviço>/vnc.html` |
+
+   `ROBO_AUTOS_TOKEN` e `VNC_SENHA` quem cola é o usuário.
+3. **Mounts:** volume `/dados` **próprio** (o perfil do navegador é de um robô só); binds de `/srv/robos/certificados` em `/certificados` e de `/srv/robos/segredos` em `/segredos`, os mesmos dos outros serviços.
+4. **Domains:** domínio próprio para a tela remota, HTTPS, porta **6080**, com **Basic Auth** ligado antes do primeiro deploy.
+5. **Resources:** 1 vCPU e 2 GB de memória; reserva 0. O navegador só abre quando há processo a consultar ou protocolar e fecha depois de 10 min parado (`NAVEGADOR_FECHAR_PARADO_MINUTOS`); parado, o serviço fica só com a tela virtual, o noVNC e o Node.
+6. **Deploy:** 1 réplica, sem zero-downtime.
+
+O login no Jus.br é o mesmo dos autos (certificado do painel e segredo `pdpj`): o advogado entra em mais de um serviço ao mesmo tempo, como o `robo-pauta` já faz.
+
+### Ordem
+
+1. A versão com `MALA_DIRETA=so` na `main` **antes** de qualquer deploy dos robôs.
+2. Criar e subir o `robo-mala-direta`. No log, ao subir: `Robô "servidor-mala-direta" só da Mala Direta (MALA_DIRETA=so)…`, `Mala Direta: consulta no Jus.br (só leitura)…` e `Mala Direta: protocola no Jus.br o que a controladoria validar…`.
+3. Deploy do `robo-autos-eproc-tjsp` (versão nova): o log dele deixa de ter as linhas da Mala Direta.
+4. Primeiro protocolo: a próxima mala validada. Cada processo aparece no log como `Mala Direta #N · <CNJ>: protocolada (…)`, `erro: …` ou `fica para depois: …`; na tela da mala, o número do protocolo e o comprovante na subpasta do SharePoint.
+
 ## Decisões que ficam com o usuário e os advogados
 
 1. **Código do e-SAJ por e-mail:** no servidor, a pessoa digita pela tela remota a cada login. Para automatizar: uma regra na caixa do advogado encaminha só os e-mails de código do e-SAJ para uma caixa que o robô lê (exige ajuste no robô, não feito); ou um piloto do Web Signer em Linux.

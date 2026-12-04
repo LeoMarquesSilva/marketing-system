@@ -294,7 +294,12 @@ async function principal(): Promise<void> {
     return;
   }
 
-  registrar(`Robô "${config.nome}" atendendo ${CONECTORES.map((conector) => conector.chave).join(", ")} em ${config.orqestraiUrl}.`);
+  if (config.soMalaDireta && !CONECTORES.includes(JUSBR)) throw new Error("MALA_DIRETA=so precisa do Jus.br: ROBO_CONECTORES=jusbr.");
+  registrar(
+    config.soMalaDireta
+      ? `Robô "${config.nome}" só da Mala Direta (MALA_DIRETA=so): consulta e protocolo no Jus.br, em ${config.orqestraiUrl}. Não atende a fila de autos.`
+      : `Robô "${config.nome}" atendendo ${CONECTORES.map((conector) => conector.chave).join(", ")} em ${config.orqestraiUrl}.`
+  );
   registrar(
     config.navegadorParadoMs > 0
       ? `Com a fila parada por ${Math.round(config.navegadorParadoMs / 60_000)} min, o navegador fecha e reabre no próximo pedido (NAVEGADOR_FECHAR_PARADO_MINUTOS).`
@@ -327,11 +332,11 @@ async function principal(): Promise<void> {
     }
   }
 
-  // Mala Direta: com a fila de autos vazia, o robô do Jus.br consulta (só lendo) os processos das malas diretas do
+  // Mala Direta (só no serviço com MALA_DIRETA=so): consulta (só lendo) no Jus.br os processos das malas diretas do
   // Orquestra (peticoes.ts). Reabre o navegador só se houver processo a consultar.
   const filaDePeticoes = new FilaDePeticoes(config);
   const sondaMalaDireta = config.sondarMalaDireta && CONECTORES.includes(JUSBR);
-  if (sondaMalaDireta) registrar("Com a fila vazia, consulta no Jus.br (só leitura) os processos da Mala Direta (MALA_DIRETA_SONDAR=nao desliga).");
+  if (sondaMalaDireta) registrar("Mala Direta: consulta no Jus.br (só leitura) os processos das malas em andamento (MALA_DIRETA_SONDAR=nao desliga).");
   let proximaSondagem = 0;
   let catalogoEnviadoEm = 0;
   async function sondarMalaDireta(): Promise<number> {
@@ -372,7 +377,7 @@ async function principal(): Promise<void> {
   // frente dos autos, até PROTOCOLOS_POR_VOLTA processos seguidos. Fila vazia: pergunta de novo a cada 2 min.
   const PROTOCOLOS_POR_VOLTA = 10;
   const protocolaMalaDireta = config.protocolarMalaDireta && CONECTORES.includes(JUSBR);
-  if (CONECTORES.includes(JUSBR)) {
+  if (config.soMalaDireta) {
     registrar(
       protocolaMalaDireta
         ? "Mala Direta: protocola no Jus.br o que a controladoria validar (MALA_DIRETA_PROTOCOLO=nao desliga)."
@@ -420,7 +425,8 @@ async function principal(): Promise<void> {
     let pedido: Pedido | null = null;
     const pedir = descansos.ativos(CONECTORES.map((conector) => conector.chave), Date.now());
     try {
-      if (pedir.length) pedido = await fila.proximo(pedir);
+      // O serviço da Mala Direta não pega autos: eles ficam com o robô de autos.
+      if (pedir.length && !config.soMalaDireta) pedido = await fila.proximo(pedir);
     } catch (erro) {
       registrar(`Não consegui consultar a fila: ${mensagemLimpa(erro)}`);
     }
@@ -436,7 +442,7 @@ async function principal(): Promise<void> {
         navegador = null;
         await aberto?.fechar().catch((erro) => registrar(`O navegador não fechou direito: ${mensagemLimpa(erro)}`));
       }
-      if (config.capaDataJud && Date.now() >= proximaCapa) proximaCapa = await completarUmaCapa();
+      if (config.capaDataJud && !config.soMalaDireta && Date.now() >= proximaCapa) proximaCapa = await completarUmaCapa();
       if (sondaMalaDireta && Date.now() >= proximaSondagem) proximaSondagem = await sondarMalaDireta();
       await dormir(config.intervaloMs);
       continue;

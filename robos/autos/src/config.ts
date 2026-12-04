@@ -102,13 +102,19 @@ export interface Config {
   /** Pausa entre duas consultas ao DataJud. */
   pausaCapaMs: number;
   /**
-   * Com a fila de autos vazia, o robô do Jus.br consulta (só lendo) os processos das malas diretas do Orquestra:
-   * se o portal deixa peticionar, se termina no eproc ou no STJ (src/peticoes.ts). MALA_DIRETA_SONDAR=nao desliga.
+   * Mala Direta (Operações Legais do Orquestra) num serviço próprio, para não atrapalhar os autos (decisão de
+   * 04/12/2026): com MALA_DIRETA=so o robô cuida só dela (consulta e protocolo no Jus.br) e não atende a fila de autos
+   * nem as capas do DataJud. Sem a variável, o robô não mexe na Mala Direta.
+   */
+  soMalaDireta: boolean;
+  /**
+   * Só com MALA_DIRETA=so: consulta (só lendo) os processos das malas diretas no Jus.br, se o portal deixa peticionar,
+   * se termina no eproc ou no STJ (src/peticoes.ts). MALA_DIRETA_SONDAR=nao desliga.
    */
   sondarMalaDireta: boolean;
   /**
-   * Mala Direta, fase 2: o robô do Jus.br monta o rascunho ou protocola o que a controladoria mandou na tela (um
-   * processo por vez; src/protocolo.ts). Só mexe no que está na fila do Orquestra. MALA_DIRETA_PROTOCOLO=nao desliga.
+   * Só com MALA_DIRETA=so: protocola no Jus.br o que a controladoria validou (src/protocolo.ts). Só mexe no que está
+   * na fila do Orquestra. MALA_DIRETA_PROTOCOLO=nao desliga.
    */
   protocolarMalaDireta: boolean;
   esaj: { login: ModoDeLogin; certificado: string; usuario: string; senha: string };
@@ -213,6 +219,7 @@ export function lerConfig(): Config {
   if (navegadorHeadless && navegadorModo !== "playwright") throw new Error("NAVEGADOR_HEADLESS só vale com NAVEGADOR_MODO=playwright.");
   const navegadorProxy = lerProxy(texto("NAVEGADOR_PROXY"), texto("NAVEGADOR_PROXY_IGNORAR"));
   if (navegadorProxy && navegadorModo !== "playwright") throw new Error("NAVEGADOR_PROXY só vale com NAVEGADOR_MODO=playwright.");
+  const soMalaDireta = /^(so|só)$/i.test(texto("MALA_DIRETA"));
 
   return {
     orqestraiUrl,
@@ -235,8 +242,9 @@ export function lerConfig(): Config {
     geracaoPdfMs: numero("GERACAO_PDF_MINUTOS", 20) * 60_000,
     capaDataJud: !/^(nao|não|0|false)$/i.test(texto("CAPA_DATAJUD")),
     pausaCapaMs: numero("PAUSA_CAPA_SEGUNDOS", 30) * 1000,
-    sondarMalaDireta: !/^(nao|não|0|false)$/i.test(texto("MALA_DIRETA_SONDAR")),
-    protocolarMalaDireta: !/^(nao|não|0|false)$/i.test(texto("MALA_DIRETA_PROTOCOLO")),
+    soMalaDireta,
+    sondarMalaDireta: soMalaDireta && !/^(nao|não|0|false)$/i.test(texto("MALA_DIRETA_SONDAR")),
+    protocolarMalaDireta: soMalaDireta && !/^(nao|não|0|false)$/i.test(texto("MALA_DIRETA_PROTOCOLO")),
     esaj: { login, certificado: texto("ESAJ_CERTIFICADO"), usuario: texto("ESAJ_USUARIO"), senha: texto("ESAJ_SENHA") },
     // Perfil escolhido quando o advogado tem mais de um no eproc (ex.: inscrições SP e ES): o que começa por este prefixo.
     eproc: { login: loginEproc, usuario: texto("EPROC_USUARIO"), senha: texto("EPROC_SENHA"), perfil: (texto("EPROC_PERFIL") || PERFIL_EPROC_PADRAO).toUpperCase() },
