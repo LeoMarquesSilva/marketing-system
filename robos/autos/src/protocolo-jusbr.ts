@@ -182,20 +182,32 @@ export function tiposDoTribunal(tribunal: Bruto, catalogo: unknown[], tpu: unkno
       .filter((t): t is Bruto => Boolean(t))
       .filter((t) => !objeto(t.funcionalidade) || objeto(t.funcionalidade)?.codigo === "PETICAO_INTERCORRENTE");
     const de = (tipos: number[]) => doTribunal.filter((t) => tipos.includes(Number(t.tipo))).map((t) => comoTipo(t, t.nomeDocumento)).filter(Boolean) as TipoDeDocumento[];
-    return { origem, principal: de([1, 3]), anexos: de([2, 3]), anexoPadrao: null, formularios };
+    // Justiça do Trabalho (TRT3, visto em 04/12): os 165 tipos vêm todos como de peça, e os de anexo se chamam
+    // "ANEXO …" (ANEXO Documento Diverso, ANEXO Substabelecimento sem Reserva de Poderes…). Nunca vão na peça; sem
+    // lista própria de anexos, são eles os tipos dos anexos.
+    const principal = de([1, 3]);
+    const anexos = de([2, 3]);
+    const deAnexo = (t: TipoDeDocumento) => PREFIXO_ANEXO.test(semAcento(t.descricao));
+    return { origem, principal: principal.filter((t) => !deAnexo(t)), anexos: anexos.length ? anexos : principal.filter(deAnexo), anexoPadrao: null, formularios };
   }
   return { origem, principal: doCatalogo, anexos: doCatalogo, anexoPadrao: doCatalogo.find((t) => String(t.codigo) === "401") ?? null, formularios };
 }
 
 const semAcento = (texto: string) => texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
-/** O primeiro tipo da lista que atende a uma das preferências (na ordem): id exato ou expressão sobre a descrição. */
+/** "ANEXO Documento Diverso": tipo de anexo na lista da Justiça do Trabalho. */
+const PREFIXO_ANEXO = /^anexo\s+/;
+
+/**
+ * O primeiro tipo da lista que atende a uma das preferências (na ordem): id exato ou expressão sobre a descrição
+ * (sem acento, minúscula e sem o "ANEXO " da Justiça do Trabalho).
+ */
 export function escolherTipo(tipos: TipoDeDocumento[], preferencias: (number | RegExp)[]): TipoDeDocumento | null {
   for (const preferencia of preferencias) {
     const achado =
       typeof preferencia === "number"
         ? tipos.find((t) => Number(t.id) === preferencia)
-        : tipos.find((t) => preferencia.test(semAcento(t.descricao)));
+        : tipos.find((t) => preferencia.test(semAcento(t.descricao).replace(PREFIXO_ANEXO, "")));
     if (achado) return achado;
   }
   return null;
@@ -204,11 +216,19 @@ export function escolherTipo(tipos: TipoDeDocumento[], preferencias: (number | R
 /** Tipos genéricos de anexo, se o nome do arquivo não sugerir um tipo próprio e a tela não tiver um padrão. */
 const ANEXO_GENERICO: RegExp[] = [/^documento de comprovacao/, /^outros documentos/, /^documento diverso/, /^documentos? diversos?/, /^outros/, /^documento$/];
 
-/** O que o nome do anexo sugere (substabelecimento, procuração…): vale antes do padrão da tela. */
+/**
+ * O que o nome do anexo sugere (substabelecimento, procuração…): vale antes do padrão da tela. Substabelecimento
+ * com ou sem reserva só pelo nome do arquivo ("SUBS SEM RESERVA.pdf"): sem isso, só o tipo que não diz qual é (a
+ * lista do TRT só tem os dois, e aí o anexo fica com o genérico, nunca com um chute).
+ */
 export function preferenciasDoAnexo(nome: string): RegExp[] {
   const n = semAcento(nome);
   const especificas: RegExp[] = [];
-  if (/subs/.test(n)) especificas.push(/^substabelecimento/);
+  if (/subs/.test(n)) {
+    if (/sem[\W_]*reserva/.test(n)) especificas.push(/^substabelecimento sem reserva/);
+    else if (/com[\W_]*reserva/.test(n)) especificas.push(/^substabelecimento com reserva/);
+    especificas.push(/^substabelecimento$/);
+  }
   if (/procura/.test(n)) especificas.push(/^procuracao/);
   if (/renuncia/.test(n)) especificas.push(/renuncia/);
   if (/contrato|estatuto|social/.test(n)) especificas.push(/^(contrato social|estatuto|ato constitutivo)/);
@@ -239,11 +259,22 @@ export function preferenciasDaPeticao(tipoDaMala: string): (number | RegExp)[] {
   return [TIPO_PETICAO_OUTRAS];
 }
 
-/** O que o tipo da mala pede para a peça numa lista própria do tribunal: o tipo do próprio ato, antes do genérico. */
+/**
+ * O que o tipo da mala pede para a peça numa lista própria do tribunal: o tipo do próprio ato, antes do genérico.
+ * No TRT3: "Apresentação de Renúncia de Procuração/Substabelecimento" e "Apresentação de Substabelecimento com/sem
+ * Reserva de Poderes" (com ou sem, só se o modelo disser).
+ */
 function pecaDaMala(tipoDaMala: string): RegExp[] {
   const t = semAcento(tipoDaMala);
-  if (t.includes("renuncia")) return [/^renuncia de (mandato|poderes|procuracao)/, /^renuncia/];
-  if (t.includes("subs")) return [/^substabelecimento$/, /^substabelecimento/];
+  if (t.includes("renuncia")) return [/^renuncia de (mandato|poderes|procuracao)/, /^renuncia/, /^apresentacao de renuncia/];
+  if (t.includes("subs")) {
+    const variante = /sem reserva/.test(t) ? "sem" : /com reserva/.test(t) ? "com" : null;
+    return [
+      ...(variante ? [new RegExp(`^substabelecimento ${variante} reserva`), new RegExp(`^apresentacao de substabelecimento ${variante} reserva`)] : []),
+      /^substabelecimento$/,
+      /^apresentacao de substabelecimento$/,
+    ];
+  }
   return [];
 }
 
@@ -264,6 +295,17 @@ export function preferenciasDaPeca(origem: number, tipoDaPeticao: TipoDeDocument
     /^manifestacao$/,
     /^manifestacao/,
   ];
+}
+
+/** Quantos tipos a configuração do tribunal tem por "tipo" (1 peça, 2 anexo, 3 os dois) e funcionalidade: para o detalhe. */
+export function contagemDosTiposDoTribunal(tribunal: Bruto): Record<string, number> {
+  const contagem: Record<string, number> = {};
+  for (const t of lista(tribunal.tribunalTipoDocumentos).map(objeto)) {
+    if (!t) continue;
+    const chave = `tipo ${String(t.tipo ?? "-")} · ${String(objeto(t.funcionalidade)?.codigo ?? "sem funcionalidade")}`;
+    contagem[chave] = (contagem[chave] ?? 0) + 1;
+  }
+  return contagem;
 }
 
 /** Os nomes de uma lista de tipos, em ordem alfabética, para conferir quando nenhum serve (vai no detalhe do protocolo). */

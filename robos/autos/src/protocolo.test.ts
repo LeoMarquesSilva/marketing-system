@@ -322,6 +322,33 @@ describe("protocolo da Mala Direta, com o Jus.br falso", () => {
     expect(passos[1].detalhe?.listaDoTribunal).toBeUndefined();
   });
 
+  it("TRT3 como ele é (04/12): tudo tipo 1, anexos 'ANEXO …': peça de renúncia e anexo genérico (o nome não diz com/sem reserva)", async () => {
+    const nomes = [
+      "Manifestação",
+      "Apresentação de Renúncia de Procuração/Substabelecimento",
+      "Apresentação de Substabelecimento sem Reserva de Poderes",
+      "Agravo de Petição",
+      "ANEXO Documento Diverso",
+      "ANEXO Substabelecimento com Reserva de Poderes",
+      "ANEXO Substabelecimento sem Reserva de Poderes",
+      "ANEXO Procuração",
+    ];
+    const tribunal = { ...TRIBUNAL, origemTipoDocumento: { id: 2 }, tribunalTipoDocumentos: nomes.map((nomeDocumento, i) => ({ id: 13970 + i, codigo: String(i), nomeDocumento, tipo: 1 })) };
+    const portal = montarPortal({ tribunal });
+    const { etapas, passos } = await rodar(portal, pedido());
+    expect(etapas).toEqual(["rascunho_criado", "protocolada"]);
+    const criar = portal.chamadas.find((c) => c.metodo === "POST" && c.caminho === "/v1/peticoes")!;
+    const documentos = (criar.corpo as Record<string, any>).peticaoDocumentos.map((d: any) => d.documento);
+    expect(documentos[0]).toMatchObject({ principal: true, nomeTipoDocumento: "Apresentação de Renúncia de Procuração/Substabelecimento", idTipoDocumento: 13971 });
+    expect(documentos[1]).toMatchObject({ principal: false, nome: "DOC01_SUBS.pdf", nomeTipoDocumento: "ANEXO Documento Diverso", idTipoDocumento: 13974 });
+
+    // Com o nome dizendo "sem reserva", o anexo vai com o tipo certo.
+    const outro = montarPortal({ tribunal });
+    await rodar(outro, pedido({ anexos: [{ nome: "DOC01 SUBS SEM RESERVA.pdf", url: "https://orquestra.falso/doc1.pdf" }] }));
+    const anexo = (outro.chamadas.find((c) => c.metodo === "POST" && c.caminho === "/v1/peticoes")!.corpo as Record<string, any>).peticaoDocumentos[1].documento;
+    expect(anexo).toMatchObject({ nomeTipoDocumento: "ANEXO Substabelecimento sem Reserva de Poderes", idTipoDocumento: 13976 });
+  });
+
   it("lista própria do tribunal sem nada que sirva: erro antes de subir, com a lista no detalhe", async () => {
     const tribunal = {
       ...TRIBUNAL,
@@ -336,7 +363,13 @@ describe("protocolo da Mala Direta, com o Jus.br falso", () => {
     const { etapas, passos } = await rodar(portal, pedido());
     expect(etapas).toEqual(["erro"]);
     expect(passos[0].mensagem).toMatch(/^Nenhum tipo de documento do TRT3 serve para a peça .*2 tipos; origem 2\)\. A lista do tribunal ficou no detalhe/);
-    expect(passos[0].detalhe?.listaDoTribunal).toEqual({ tribunal: "TRT3", origem: 2, peca: ["Ata de Audiência", "Contestação"], anexos: ["Documento Diverso"] });
+    expect(passos[0].detalhe?.listaDoTribunal).toEqual({
+      tribunal: "TRT3",
+      origem: 2,
+      contagem: { "tipo 1 · sem funcionalidade": 2, "tipo 2 · sem funcionalidade": 1 },
+      peca: ["Ata de Audiência", "Contestação"],
+      anexos: ["Documento Diverso"],
+    });
     expect(conta(portal.chamadas, "POST", `/v1/documentos/${DIGITOS}/upload/url`)).toBe(0);
     expect(conta(portal.chamadas, "POST", "/v1/peticoes")).toBe(0);
   });

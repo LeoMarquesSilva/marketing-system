@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { listaDoCatalogo } from "./peticoes-jusbr.ts";
 import {
   cnjComMascara,
+  contagemDosTiposDoTribunal,
   dataDoFiltro,
   descricaoDoArquivo,
   distribuidoEm,
@@ -212,6 +213,25 @@ describe("tipos de documento", () => {
       "Substabelecimento",
       "Substabelecimento com Reserva de Poderes",
     ]);
+  });
+  it("origem 2 com tudo tipo 1 e os de anexo como 'ANEXO …' (TRT3): eles saem da peça e viram os anexos", () => {
+    const nomes = ["Manifestação", "Apresentação de Renúncia de Procuração/Substabelecimento", "Apresentação de Substabelecimento com Reserva de Poderes", "Apresentação de Substabelecimento sem Reserva de Poderes", "ANEXO Documento Diverso", "ANEXO Procuração", "ANEXO Substabelecimento com Reserva de Poderes", "ANEXO Substabelecimento sem Reserva de Poderes"];
+    const tribunal = { origemTipoDocumento: { id: 2 }, tribunalTipoDocumentos: nomes.map((nomeDocumento, id) => ({ id, codigo: String(id), nomeDocumento, tipo: 1 })) };
+    const tipos = tiposDoTribunal(tribunal, CATALOGO, null);
+    expect(tipos.principal.map((t) => t.id)).toEqual([0, 1, 2, 3]);
+    expect(tipos.anexos.map((t) => t.id)).toEqual([4, 5, 6, 7]);
+    const renuncia = { id: 69, descricao: "Renúncia de mandato" };
+    expect(escolherTipo(tipos.principal, preferenciasDaPeca(2, renuncia, "renuncia Renúncia de poderes"))?.id).toBe(1);
+    const subs = { id: 70, descricao: "Substabelecimento" };
+    expect(escolherTipo(tipos.principal, preferenciasDaPeca(2, subs, "subs Substabelecimento sem reserva de poderes"))?.id).toBe(3);
+    expect(escolherTipo(tipos.principal, preferenciasDaPeca(2, subs, "subs Substabelecimento com reserva de poderes"))?.id).toBe(2);
+    // Sem dizer com ou sem reserva, nunca chuta: vai para o genérico (Manifestação).
+    expect(escolherTipo(tipos.principal, preferenciasDaPeca(2, subs, "subs Substabelecimento"))?.id).toBe(0);
+    expect(tipoDoAnexo("DOC01_SUBS.pdf", tipos)?.id).toBe(4);
+    expect(tipoDoAnexo("subs_sem_reserva.pdf", tipos)?.id).toBe(7);
+    expect(tipoDoAnexo("SUBS COM RESERVA.pdf", tipos)?.id).toBe(6);
+    expect(tipoDoAnexo("Procuração Latasa.pdf", tipos)?.id).toBe(5);
+    expect(contagemDosTiposDoTribunal(tribunal)).toEqual({ "tipo 1 · sem funcionalidade": 8 });
   });
   it("origem 1 (TPU): a mesma lista para peça e anexos", () => {
     const tipos = tiposDoTribunal({ origemTipoDocumento: { id: 1 } }, CATALOGO, [

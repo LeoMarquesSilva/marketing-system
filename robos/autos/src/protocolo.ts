@@ -10,6 +10,7 @@ import {
   ORIGEM_TPU,
   SITUACOES,
   cnjComMascara,
+  contagemDosTiposDoTribunal,
   dataDoFiltro,
   descricaoDoArquivo,
   escolherTipo,
@@ -183,7 +184,13 @@ export class ProtocoloNoJusbr {
     if (!tipoPeticao) throw new ProtocoloRecusado("A lista de tipos de petição do Jus.br veio sem o tipo padrão (50).");
     // Sem tipo que sirva, a lista do tribunal fica no detalhe do protocolo, para escolher a regra sem adivinhar.
     const anotarLista = () => {
-      this.detalhe.listaDoTribunal = { tribunal: tribunalSigla, origem: tipos.origem, peca: nomesDosTipos(tipos.principal), anexos: nomesDosTipos(tipos.anexos) };
+      this.detalhe.listaDoTribunal = {
+        tribunal: tribunalSigla,
+        origem: tipos.origem,
+        contagem: contagemDosTiposDoTribunal(tribunal),
+        peca: nomesDosTipos(tipos.principal),
+        anexos: nomesDosTipos(tipos.anexos),
+      };
     };
     const tipoPeca = escolherTipo(tipos.principal, preferenciasDaPeca(tipos.origem, tipoPeticao, `${pedido.tipo} ${pedido.modeloNome}`));
     if (!tipoPeca) {
