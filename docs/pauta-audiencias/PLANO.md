@@ -40,7 +40,7 @@ redesignação ou cancelamento vira texto na planilha. Ninguém é avisado.
 | Telas | `/operacoes-legais/pauta` (Pauta), `/distribuicao` (reunião diária), `/tribunal` (o que mudou), `/configuracoes`. Componentes em `src/components/operacoes-legais/pauta/`. |
 | Permissão e menu | `PAUTA_KEY` em `access-control.ts`, `requirePautaAccess` em `api-auth.ts`, entrada no grupo Operações Legais em `navigation.ts`, cartão em `operacoes-legais-client.tsx`. |
 | Rotina | `vercel.json`: `pauta-tick` uma vez por dia (plano Hobby). A cada 10 minutos precisa do pg_cron (ver passo 7). |
-| Robô do PJe | `robos/autos/src/pauta.ts` (`npm run pauta`). |
+| Robô do PJe | `autos/src/pauta.ts` no repositório RPAS-BP (`npm run pauta`; até 04/12/2026 ficava em `robos/autos` aqui). |
 | Export do VIOS | `vios-app/index.js --audiencias` gera `Audiencias.csv`. |
 
 Testes: `npx vitest run src/lib/audiencias` (34). Tipos e lint passavam no projeto inteiro em 18/11/2026.
@@ -101,7 +101,7 @@ O envio de verdade precisa das duas chaves: a do ambiente (`…_MODO=real`) e a 
 2. **Liberar "Pauta de Audiências"** em Usuários para a equipe trabalhista e a controladoria.
 3. **Configurações → "Trazer a equipe do VIOS"**; preencher e-mail e WhatsApp de cada pessoa; marcar quem é
    coordenação e quem não faz audiência.
-4. **Primeira leitura do PJe**: rodar `npm run pauta` em `robos/autos` (login do advogado). Conferir em
+4. **Primeira leitura do PJe**: rodar `npm run pauta` em `autos/` do RPAS-BP (login do advogado). Conferir em
    Configurações → Leituras e na tela Tribunal. Se o robô travar, salvar a resposta da Minha Pauta e mandar por
    `POST /api/operacoes-legais/pauta/importacao` (JSON `{ tribunal, registros }`, admin).
 5. **Conferir as telas com dados reais** (Pauta, Distribuição, Tribunal, Configurações): duplas certas, choques,
@@ -110,7 +110,7 @@ O envio de verdade precisa das duas chaves: a do ambiente (`…_MODO=real`) e a 
 7. **pg_cron a cada 10 minutos** chamando `/api/cron/pauta-tick` com `Authorization: Bearer CRON_SECRET` (pg_net),
    no Supabase do ORQESTRAI ou no do SAMA, como o `orquestra-envios`.
 8. **Agendador do Windows** na máquina dos robôs: `node index.js --audiencias` no `vios-app` (6h30, 11h30, 16h30) e
-   `npm run pauta` no `robos/autos` (6h45, 11h45, 16h45).
+   `npm run pauta` no `autos/` do RPAS-BP (6h45, 11h45, 16h45).
 9. **Falta construir:** a rotina ler o `Audiencias.csv` direto do SharePoint (`baixarArquivoPorCaminho`, site da
    Controladoria, pasta "Bases Atualizacoes"). Hoje o relatório do VIOS entra por upload em Configurações.
 10. **Ligar os envios**: TI concede `Calendars.ReadWrite` (de preferência limitado à caixa da controladoria);
