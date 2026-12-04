@@ -9,6 +9,8 @@ import { calcularPreenchimento } from "./preenchimento";
 import { carregarParaPlanilha } from "./processos-server";
 import { SEM_ATUALIZACAO, formatarMomento } from "./rec-credito";
 import { autosPorProcesso } from "./rec-credito-server";
+import { CORES_TRIAGEM } from "./rescisao-indireta";
+import { triagensDosProcessos } from "./rescisao-indireta-server";
 import { linhaDaCarteiraTrabalhista, type LinhaCarteiraTrabalhista } from "./trabalhista-carteira";
 import { itensTrabalhistasPorProcesso } from "./trabalhista-server";
 
@@ -23,10 +25,19 @@ export async function carregarCarteiraTrabalhista(ids: string[] | null = null): 
     autosPorProcesso(escolhidos),
     negociacoesPorProcesso(escolhidos),
   ]);
+  const vazios = { afastamentos: [], pedidos: [] };
+  const triagens = await triagensDosProcessos(
+    processos.map(({ id, valores }) => ({ id, cnj: typeof valores.cnj === "string" ? valores.cnj : null, itens: itens.get(id) ?? vazios }))
+  ).catch((erro) => {
+    // A triagem não derruba a carteira.
+    console.error("[processos] triagem de rescisão indireta na carteira:", erro instanceof Error ? erro.message : erro);
+    return null;
+  });
   return processos
     .map(({ id, valores, partes, naoAplicaveis }) => {
-      const doProcesso = itens.get(id) ?? { afastamentos: [], pedidos: [] };
+      const doProcesso = itens.get(id) ?? vazios;
       const negociacao = negociacoes.get(id);
+      const triagem = triagens?.mapa.get(id);
       return linhaDaCarteiraTrabalhista(
         id,
         valores,
@@ -34,7 +45,10 @@ export async function carregarCarteiraTrabalhista(ids: string[] | null = null): 
         doProcesso,
         calcularPreenchimento(valores, partes, naoAplicaveis, { pedidos: doProcesso.pedidos.length }),
         autos.get(id) ?? SEM_ATUALIZACAO,
-        { status: negociacao?.status ?? "a_enviar", valorMaximoCliente: negociacao?.valorMaximoCliente ?? null, emAcordos: negociacao?.emAcordos ?? false }
+        { status: negociacao?.status ?? "a_enviar", valorMaximoCliente: negociacao?.valorMaximoCliente ?? null, emAcordos: negociacao?.emAcordos ?? false },
+        triagem?.disponivel
+          ? { cor: triagem.triagem.cor, motivos: triagem.triagem.motivos, revisao: triagem.triagem.revisao, alertas: triagem.alertas, proximoAto: triagem.proximoAto, pedidoRi: triagem.dados?.pedidoRi ?? null }
+          : null
       );
     })
     .sort((a, b) => (b.ci ?? "").localeCompare(a.ci ?? "", "pt-BR", { numeric: true }));
@@ -58,6 +72,7 @@ const COLUNAS: { rotulo: string; largura: number; real?: boolean; percentual?: b
   { rotulo: "Admissão", largura: 12, valor: (linha) => data(linha.admissao) },
   { rotulo: "Término", largura: 12, valor: (linha) => data(linha.termino) },
   { rotulo: "Tipo de término", largura: 22, valor: (linha) => linha.tipoTermino },
+  { rotulo: "Triagem RI", largura: 14, valor: (linha) => (linha.triagem ? (linha.triagem.cor ? (CORES_TRIAGEM.find((item) => item.valor === linha.triagem?.cor)?.rotulo ?? null) : "Sem leitura") : null) },
   { rotulo: "Afastamentos INSS", largura: 11, valor: (linha) => linha.afastamentos || null },
   { rotulo: "Laudo", largura: 22, valor: (linha) => linha.laudo },
   { rotulo: "Decisão que prevalece", largura: 18, valor: (linha) => linha.decisao },

@@ -17,6 +17,8 @@ import { ValorAtualizadoTrabalhista } from "./memoria-trabalhista";
 import { type CapaConsultada, LinhaDoTempo } from "./linha-do-tempo";
 import { BarraPreenchimento } from "./preenchimento-ui";
 import { TextoSintese } from "./texto-sintese";
+import { SeloDaTriagemNaFicha } from "./triagem-rescisao";
+import { ehTrabalhista } from "@/lib/processos/trabalhista";
 
 /** Grupos de campos que formam a capa do processo (ficam no cabeçalho; o resto fica no corpo da ficha). */
 export const GRUPOS_DA_CAPA: GrupoCampo[] = ["identificacao", "classificacao", "responsaveis", "orgao", "datas", "andamento"];
@@ -335,6 +337,7 @@ export function CabecalhoDoProcesso({
                 Demanda de risco
               </Selo>
             ) : null}
+            {ehTrabalhista(area) ? <SeloDaTriagemNaFicha processoId={processo.id} /> : null}
             {texto("polo_cliente") ? <span>{frasePoloDoCliente(texto("polo_cliente") as string)}</span> : null}
           </p>
           <p className="truncate text-base font-semibold text-foreground" title={grupo ?? undefined}>

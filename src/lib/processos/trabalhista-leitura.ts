@@ -2,6 +2,7 @@ import { z } from "zod";
 import { ESQUEMA_ACORDOS, instrucoesAcordos, juntarAcordos, leituraAcordosVazia } from "./acordos-leitura";
 import type { Confianca, SugestaoNova } from "./autos-types";
 import type { ConferidorDeTrecho } from "./rec-credito-leitura";
+import { ESQUEMA_RESCISAO, instrucoesDaRescisao, leituraRescisaoVazia } from "./rescisao-indireta-leitura";
 import { ESQUEMA_LEITURA, MAGISTRADO_NA_LEITURA } from "./sugestoes";
 import {
   AGENTES_LAUDO,
@@ -86,6 +87,7 @@ export const ESQUEMA_TRABALHISTA = z.object({
       ...origem,
     })
   ),
+  rescisao: ESQUEMA_RESCISAO,
 });
 
 export type LeituraTrabalhista = z.infer<typeof ESQUEMA_TRABALHISTA>;
@@ -102,7 +104,7 @@ export const ESQUEMA_LEITURA_TRABALHISTA = ESQUEMA_LEITURA.omit({ rec_credito: t
 export type LeituraDosAutosTrabalhista = z.infer<typeof ESQUEMA_LEITURA_TRABALHISTA>;
 
 export function leituraTrabalhistaVazia(): LeituraDosAutosTrabalhista {
-  return { campos: [], pessoas: [], enderecos: [], contatos: [], fatos: [], trabalhista: { afastamentos: [], pedidos: [] }, acordos: leituraAcordosVazia() };
+  return { campos: [], pessoas: [], enderecos: [], contatos: [], fatos: [], trabalhista: { afastamentos: [], pedidos: [], rescisao: leituraRescisaoVazia() }, acordos: leituraAcordosVazia() };
 }
 
 export function juntarLeiturasTrabalhistas(leituras: LeituraDosAutosTrabalhista[]): LeituraDosAutosTrabalhista {
@@ -116,6 +118,7 @@ export function juntarLeiturasTrabalhistas(leituras: LeituraDosAutosTrabalhista[
     tudo.trabalhista.afastamentos.push(...(leitura.trabalhista?.afastamentos ?? []));
     tudo.trabalhista.pedidos.push(...(leitura.trabalhista?.pedidos ?? []));
   }
+  // A rescisão indireta é juntada à parte (rescisaoDaLeitura), pedaço a pedaço.
   tudo.acordos = juntarAcordos(leituras.map((leitura) => leitura.acordos));
   return tudo;
 }
@@ -174,6 +177,8 @@ export function instrucoesDaLeituraTrabalhista(): string {
     "- O mesmo pedido aparece uma vez por decisão: não repita o pedido com outro nome nem divida um pedido em pedaços.",
     "- Intimação, certidão ou despacho que só noticia o acórdão, sem o texto da decisão, não traz resultado: não devolva pedido dela.",
     "- prescricao e prescricao_marco do pedido: quando a decisão pronuncia (ou rejeita) a prescrição de um pedido específico, inclusive do adicional de insalubridade (ex.: parcelas anteriores ao marco quinquenal). Na contestação, prescrição arguida e ainda não decidida é \"alegada\".",
+    "",
+    ...instrucoesDaRescisao(),
     "",
     "fatos (matéria-prima da síntese do processo, redigida depois com os fatos de todos os pedaços):",
     "- Os atos que importam: o que a inicial pede e com que fundamento; a contestação; o laudo pericial e a conclusão; audiências e acordos tentados; a sentença e o que decidiu; recursos e o julgamento; trânsito em julgado; liquidação e execução; o que ficou pendente.",

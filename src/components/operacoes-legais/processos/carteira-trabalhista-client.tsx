@@ -3,10 +3,31 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowDown, ArrowUp, ArrowUpDown, ArrowRight, ClipboardCheck, FileSpreadsheet, FolderSearch, Handshake, LoaderCircle, RefreshCw, Scale, SearchX, TriangleAlert, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ArrowRight,
+  BellRing,
+  CircleCheck,
+  CircleHelp,
+  ClipboardCheck,
+  FileSpreadsheet,
+  FileWarning,
+  FolderSearch,
+  Handshake,
+  LoaderCircle,
+  OctagonAlert,
+  RefreshCw,
+  Scale,
+  SearchX,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { etapaDoAcordo, rotuloDaEtapa, rotuloDoStatus, type StatusNegociacao } from "@/lib/processos/negociacao";
 import { SITUACOES_DA_ATUALIZACAO, diaEmBrasilia, situacaoDaAtualizacao } from "@/lib/processos/rec-credito";
+import type { CorTriagem } from "@/lib/processos/rescisao-indireta";
 import type { LinhaCarteiraTrabalhista } from "@/lib/processos/trabalhista-carteira";
 import { formatarReais } from "@/lib/processos/trabalhista";
 import { cn } from "@/lib/utils";
@@ -17,6 +38,7 @@ import { AcessoProcessos } from "./acesso-processos";
 import { PainelDeAcordos } from "./acordos-trabalhistas-painel";
 import { AtualizacaoDosAutosNaLinha } from "./carteira-client";
 import { BarraPreenchimento } from "./preenchimento-ui";
+import { SeloDaTriagem } from "./triagem-rescisao";
 import { mensagemDeErro, processosApi } from "./processos-api";
 
 type Aba = "carteira" | "acordos";
@@ -80,6 +102,27 @@ const SANEAMENTO: OpcaoSeletor[] = [
   { valor: "sem_email", rotulo: "Sem e-mail do advogado" },
   { valor: "causa_diverge", rotulo: "Soma dos pedidos ≠ valor da causa" },
 ];
+const TRIAGENS: OpcaoSeletor[] = [
+  { valor: "vermelho", rotulo: "Vermelho" },
+  { valor: "amarelo", rotulo: "Amarelo" },
+  { valor: "verde", rotulo: "Verde" },
+  { valor: "sem_cor", rotulo: "Sem cor (revisar)" },
+  { valor: "nao_lido", rotulo: "Triagem sem leitura" },
+  { valor: "com_alerta", rotulo: "Com alerta (RI, tutela, audiência)" },
+  { valor: "com_ri", rotulo: "Com pedido de RI" },
+];
+const ORDEM_COR: Record<CorTriagem, number> = { vermelho: 0, amarelo: 1, verde: 2, sem_cor: 3 };
+
+/** O filtro "Triagem" da carteira. */
+function passaNaTriagem(linha: LinhaCarteiraTrabalhista, filtro: string): boolean {
+  if (!filtro) return true;
+  const triagem = linha.triagem;
+  if (filtro === "com_alerta") return Boolean(triagem?.alertas.length);
+  if (filtro === "com_ri") return triagem?.pedidoRi === true;
+  if (filtro === "nao_lido") return Boolean(triagem) && triagem?.cor === null;
+  return triagem?.cor === filtro;
+}
+
 const TOM_STATUS: Record<StatusNegociacao, TomSelo> = {
   a_enviar: "neutro",
   enviado: "marca",
@@ -93,6 +136,7 @@ const TOM_STATUS: Record<StatusNegociacao, TomSelo> = {
 type Valor = string | number | null;
 const COLUNAS: { titulo: string; valor: (linha: LinhaCarteiraTrabalhista) => Valor }[] = [
   { titulo: "Processo", valor: (linha) => linha.cnj ?? linha.ci },
+  { titulo: "Triagem RI", valor: (linha) => (linha.triagem?.cor ? `${ORDEM_COR[linha.triagem.cor]}${linha.triagem.alertas.length ? "0" : "1"}` : null) },
   { titulo: "Advogado do reclamante", valor: (linha) => linha.advogadosReclamante[0]?.nome ?? null },
   { titulo: "Robô e IA", valor: (linha) => linha.autos.roboEm },
   { titulo: "Situação", valor: (linha) => `${linha.encerrado ? "1" : "0"} ${linha.fase ?? ""}` },
@@ -130,6 +174,8 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
   const [situacao, setSituacao] = useState("");
   const [atualizacao, setAtualizacao] = useState("");
   const [saneamento, setSaneamento] = useState("");
+  const [triagem, setTriagem] = useState("");
+  const [baixandoRelatorio, setBaixandoRelatorio] = useState(false);
   const [ordem, setOrdem] = useState<{ coluna: string; sentido: 1 | -1 } | null>(null);
   const [baixando, setBaixando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
@@ -182,11 +228,12 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
       if (saneamento === "incompleto" && linha.saneamento.percentual >= 100) return false;
       if (saneamento === "sem_email" && linha.advogadosReclamante.some((item) => item.emails.length)) return false;
       if (saneamento === "causa_diverge" && linha.pedidosConferemComACausa !== false) return false;
+      if (!passaNaTriagem(linha, triagem)) return false;
       if (!termo) return true;
       if (digitos.length >= 4 && ((linha.cnj ?? "").replace(/\D/g, "").includes(digitos) || (linha.ci ?? "").includes(digitos))) return true;
       return [linha.reclamante, linha.cliente, linha.advogadoResponsavel, ...linha.advogadosReclamante.map((item) => item.nome)].some((campo) => campo?.toLowerCase().includes(termo));
     });
-  }, [todas, busca, grupo, advogado, situacao, atualizacao, saneamento, hoje]);
+  }, [todas, busca, grupo, advogado, situacao, atualizacao, saneamento, triagem, hoje]);
 
   const ordenadas = useMemo(() => {
     const coluna = ordem ? COLUNAS.find((item) => item.titulo === ordem.coluna) : null;
@@ -205,7 +252,13 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
   const semEmail = filtradas.filter((linha) => !linha.advogadosReclamante.some((item) => item.emails.length)).length;
   const fechados = filtradas.filter((linha) => linha.negociacao === "acordo_fechado").length;
   const emConversa = filtradas.filter((linha) => ["respondido", "proposta_recebida", "contraproposta"].includes(linha.negociacao)).length;
-  const filtrado = Boolean(busca || grupo || advogado || situacao || atualizacao || saneamento);
+  const filtrado = Boolean(busca || grupo || advogado || situacao || atualizacao || saneamento || triagem);
+  // Triagem de rescisão indireta: só aparece com a migration aplicada (a linha traz a triagem).
+  const comTriagem = todas.some((linha) => linha.triagem);
+  const porCor = (cor: CorTriagem) => filtradas.filter((linha) => linha.triagem?.cor === cor).length;
+  const semLeitura = filtradas.filter((linha) => linha.triagem && linha.triagem.cor === null).length;
+  const comAlerta = filtradas.filter((linha) => linha.triagem?.alertas.length).length;
+  const alternarTriagem = (valor: string) => setTriagem((atual) => (atual === valor ? "" : valor));
 
   async function atualizarAutos() {
     setAtualizando(true);
@@ -251,6 +304,17 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
     }
   }
 
+  async function baixarRelatorio() {
+    setBaixandoRelatorio(true);
+    try {
+      await processosApi.baixarRelatorioRescisao(filtrado ? filtradas.map((linha) => linha.id) : null, grupo || null);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    } finally {
+      setBaixandoRelatorio(false);
+    }
+  }
+
   async function baixar() {
     setBaixando(true);
     try {
@@ -278,6 +342,26 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
           {emConversa} em conversa
         </Indicador>
       </Indicadores>
+
+      {comTriagem ? (
+        <Indicadores className="lg:grid-cols-5">
+          <Indicador icone={OctagonAlert} rotulo="Triagem RI: vermelho" valor={porCor("vermelho")} tom={porCor("vermelho") ? "perigo" : "neutro"} ativo={triagem === "vermelho"} onClick={() => alternarTriagem("vermelho")} dica="Estabilidade, doença, acidente, gestação, afastamento INSS, RI procedente ou tutela de RI deferida">
+            estabilidade ou RI reconhecida
+          </Indicador>
+          <Indicador icone={TriangleAlert} rotulo="Amarelo" valor={porCor("amarelo")} tom={porCor("amarelo") ? "alerta" : "neutro"} ativo={triagem === "amarelo"} onClick={() => alternarTriagem("amarelo")} dica="Assédio, dano moral ou discriminação; ou alínea diversa de d/g e continua trabalhando">
+            assédio/dano moral ou §3º
+          </Indicador>
+          <Indicador icone={CircleCheck} rotulo="Verde" valor={porCor("verde")} tom={porCor("verde") ? "sucesso" : "neutro"} ativo={triagem === "verde"} onClick={() => alternarTriagem("verde")} dica="RI só em d/g e demais pedidos patrimoniais">
+            RI só em d/g, pedidos patrimoniais
+          </Indicador>
+          <Indicador icone={CircleHelp} rotulo="Sem cor (revisar)" valor={porCor("sem_cor")} ativo={triagem === "sem_cor"} onClick={() => alternarTriagem("sem_cor")} dica="Nenhuma regra se aplica: revisão humana">
+            {semLeitura} sem leitura dos autos
+          </Indicador>
+          <Indicador icone={BellRing} rotulo="Alertas" valor={comAlerta} tom={comAlerta ? "alerta" : "neutro"} ativo={triagem === "com_alerta"} onClick={() => alternarTriagem("com_alerta")} dica="RI julgada ou tutela decidida nos últimos dias; audiência ou ato nos próximos 7 dias">
+            RI julgada, tutela, audiência
+          </Indicador>
+        </Indicadores>
+      ) : null}
 
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
       {incluidos ? (
@@ -338,12 +422,23 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
         <Seletor valor={situacao} onChange={setSituacao} opcoes={SITUACOES} todos={{ rotulo: "Ativos e encerrados" }} rotulo="Situação" className="sm:w-48" />
         <Seletor valor={atualizacao} onChange={setAtualizacao} opcoes={ATUALIZACOES} todos={{ rotulo: "Toda atualização" }} rotulo="Atualização dos autos" className="sm:w-56" />
         <Seletor valor={saneamento} onChange={setSaneamento} opcoes={SANEAMENTO} todos={{ rotulo: "Todo saneamento" }} rotulo="Saneamento" className="sm:w-56" />
+        {comTriagem ? <Seletor valor={triagem} onChange={setTriagem} opcoes={TRIAGENS} todos={{ rotulo: "Toda triagem" }} rotulo="Triagem" className="sm:w-56" /> : null}
         <Button variant="outline" onClick={() => void atualizarAutos()} disabled={atualizando || !filtradas.length} title="Pede ao robô os autos dos processos filtrados: só o que entrou desde o último download, e a IA lê só o novo">
           {atualizando ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Atualizar autos ({filtradas.length})
         </Button>
         <Button variant="outline" onClick={() => void baixar()} disabled={baixando || !filtradas.length}>
           {baixando ? <LoaderCircle className="animate-spin" /> : <FileSpreadsheet />} Excel
         </Button>
+        {comTriagem ? (
+          <Button
+            variant="outline"
+            onClick={() => void baixarRelatorio()}
+            disabled={baixandoRelatorio || !filtradas.length}
+            title="Relatório de rescisão indireta (.xlsx): colunas A–S lidas nos autos, T–V para o cliente, resumo e legenda. Sai com os filtros da tela (e o grupo escolhido)."
+          >
+            {baixandoRelatorio ? <LoaderCircle className="animate-spin" /> : <FileWarning />} Relatório de RI
+          </Button>
+        ) : null}
       </BarraAba>
 
       <Painel>
@@ -405,6 +500,20 @@ function Carteira({ onIrParaAcordos }: { onIrParaAcordos: () => void }) {
                           </span>
                         </span>
                       </Link>
+                    </td>
+                    <td className="min-w-[10rem] max-w-[16rem] px-3 py-2.5 text-xs">
+                      {linha.triagem ? (
+                        <>
+                          <SeloDaTriagem cor={linha.triagem.cor} motivos={linha.triagem.motivos} />
+                          {linha.triagem.alertas.map((alerta) => (
+                            <p key={alerta.tipo} className="mt-1 flex items-start gap-1 font-medium text-amber-800">
+                              <BellRing className="mt-0.5 size-3 shrink-0" aria-hidden /> {alerta.texto}
+                            </p>
+                          ))}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </td>
                     <td className="min-w-[13rem] max-w-[18rem] px-3 py-2.5 text-xs">
                       {linha.advogadosReclamante.length ? (
