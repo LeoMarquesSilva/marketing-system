@@ -239,10 +239,36 @@ export function preferenciasDaPeticao(tipoDaMala: string): (number | RegExp)[] {
   return [TIPO_PETICAO_OUTRAS];
 }
 
-/** O tipo da peça principal: na origem 3 ela acompanha o tipo da petição; nas outras, "Petição". */
-export function preferenciasDaPeca(origem: number, tipoDaPeticao: TipoDeDocumento): (number | RegExp)[] {
+/** O que o tipo da mala pede para a peça numa lista própria do tribunal: o tipo do próprio ato, antes do genérico. */
+function pecaDaMala(tipoDaMala: string): RegExp[] {
+  const t = semAcento(tipoDaMala);
+  if (t.includes("renuncia")) return [/^renuncia de (mandato|poderes|procuracao)/, /^renuncia/];
+  if (t.includes("subs")) return [/^substabelecimento$/, /^substabelecimento/];
+  return [];
+}
+
+/**
+ * O tipo da peça principal. Na origem 3 a tela o amarra ao tipo da petição. Na 1 (TPU) e na 2 (lista do tribunal) a
+ * tela não escolhe nada, quem escolhe é a pessoa: o mesmo nome do tipo da petição, o do ato (renúncia,
+ * substabelecimento), "Petição" e, por último, "Manifestação" (o genérico da Justiça do Trabalho). Nunca pelo id:
+ * ali os ids são do tribunal, e o 50 do catálogo pegaria um tipo qualquer.
+ */
+export function preferenciasDaPeca(origem: number, tipoDaPeticao: TipoDeDocumento, tipoDaMala = ""): (number | RegExp)[] {
   if (origem === ORIGEM_COMPLEMENTO) return [Number(tipoDaPeticao.id)];
-  return [new RegExp(`^${semAcento(tipoDaPeticao.descricao).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), /^peticao$/, /^peticao (intercorrente|simples|avulsa)/, /^peticao/, TIPO_PETICAO_OUTRAS];
+  return [
+    new RegExp(`^${semAcento(tipoDaPeticao.descricao).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+    ...pecaDaMala(tipoDaMala),
+    /^peticao$/,
+    /^peticao (intercorrente|simples|avulsa)/,
+    /^peticao/,
+    /^manifestacao$/,
+    /^manifestacao/,
+  ];
+}
+
+/** Os nomes de uma lista de tipos, em ordem alfabética, para conferir quando nenhum serve (vai no detalhe do protocolo). */
+export function nomesDosTipos(tipos: TipoDeDocumento[], limite = 400): string[] {
+  return [...new Set(tipos.map((t) => t.descricao))].sort((a, b) => a.localeCompare(b, "pt-BR")).slice(0, limite);
 }
 
 export interface DadosDaPeticao {

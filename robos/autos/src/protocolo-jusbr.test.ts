@@ -12,6 +12,7 @@ import {
   pedidoDeUpload,
   peticaoNova,
   peticoesDaPagina,
+  nomesDosTipos,
   preferenciasDaPeca,
   preferenciasDaPeticao,
   reciboDaResposta,
@@ -184,6 +185,33 @@ describe("tipos de documento", () => {
     expect(escolherTipo(tipos.principal, preferenciasDaPeca(2, peticao))?.descricao).toBe("Petição");
     expect(tipoDoAnexo("PROCURAÇÃO.pdf", tipos)?.id).toBe(3);
     expect(tipoDoAnexo("DOC01.pdf", tipos)?.id).toBe(2);
+  });
+  it("origem 2 sem 'Petição' (Justiça do Trabalho): o tipo do ato, senão Manifestação; nunca o id 50 do catálogo", () => {
+    const lista = (nomes: [number, string][]) =>
+      tiposDoTribunal({ origemTipoDocumento: { id: 2 }, tribunalTipoDocumentos: nomes.map(([id, nome]) => ({ id, codigo: String(id), nomeDocumento: nome, tipo: 1 })) }, CATALOGO, null).principal;
+    const trt = lista([
+      [50, "Ata de Audiência"],
+      [10, "Manifestação"],
+      [11, "Renúncia de Mandato"],
+      [12, "Substabelecimento com Reserva de Poderes"],
+      [13, "Substabelecimento"],
+    ]);
+    const outras = { id: 50, descricao: "Petição (Outras)" };
+    expect(escolherTipo(trt, preferenciasDaPeca(2, outras, "renuncia Renúncia de poderes"))?.id).toBe(11);
+    expect(escolherTipo(trt, preferenciasDaPeca(2, outras, "subs Substabelecimento"))?.id).toBe(13);
+    expect(escolherTipo(trt, preferenciasDaPeca(2, outras, "habilitacao"))?.id).toBe(10);
+    // Sem o tipo do ato nem "Petição": Manifestação; e o 50 da lista (outro tipo no tribunal) nunca é escolhido pelo id.
+    expect(escolherTipo(lista([[50, "Ata de Audiência"], [10, "Manifestação"]]), preferenciasDaPeca(2, outras, "renuncia"))?.id).toBe(10);
+    expect(escolherTipo(lista([[50, "Ata de Audiência"]]), preferenciasDaPeca(2, outras, "renuncia"))).toBeNull();
+    // Com o mesmo nome do tipo da petição, ele vem primeiro.
+    expect(escolherTipo(lista([[10, "Manifestação"], [20, "Petição (Outras)"]]), preferenciasDaPeca(2, outras, "habilitacao"))?.id).toBe(20);
+    expect(nomesDosTipos([...trt, { id: 99, codigo: null, descricao: "Manifestação" }])).toEqual([
+      "Ata de Audiência",
+      "Manifestação",
+      "Renúncia de Mandato",
+      "Substabelecimento",
+      "Substabelecimento com Reserva de Poderes",
+    ]);
   });
   it("origem 1 (TPU): a mesma lista para peça e anexos", () => {
     const tipos = tiposDoTribunal({ origemTipoDocumento: { id: 1 } }, CATALOGO, [

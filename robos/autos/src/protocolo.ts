@@ -15,6 +15,7 @@ import {
   escolherTipo,
   faseDaPeticao,
   mensagemDoPortal,
+  nomesDosTipos,
   pedidoDeUpload,
   peticaoNova,
   peticoesDaPagina,
@@ -180,8 +181,17 @@ export class ProtocoloNoJusbr {
     const tipos = tiposDoTribunal(tribunal, catalogo, tpu);
     const tipoPeticao = escolherTipo(tiposDoCatalogo(catalogo), preferenciasDaPeticao(`${pedido.tipo} ${pedido.modeloNome}`));
     if (!tipoPeticao) throw new ProtocoloRecusado("A lista de tipos de petição do Jus.br veio sem o tipo padrão (50).");
-    const tipoPeca = escolherTipo(tipos.principal, preferenciasDaPeca(tipos.origem, tipoPeticao));
-    if (!tipoPeca) throw new ProtocoloRecusado(`Não achei o tipo "Petição" para a peça na lista do ${tribunalSigla} (origem ${tipos.origem}, ${tipos.principal.length} tipos).`);
+    // Sem tipo que sirva, a lista do tribunal fica no detalhe do protocolo, para escolher a regra sem adivinhar.
+    const anotarLista = () => {
+      this.detalhe.listaDoTribunal = { tribunal: tribunalSigla, origem: tipos.origem, peca: nomesDosTipos(tipos.principal), anexos: nomesDosTipos(tipos.anexos) };
+    };
+    const tipoPeca = escolherTipo(tipos.principal, preferenciasDaPeca(tipos.origem, tipoPeticao, `${pedido.tipo} ${pedido.modeloNome}`));
+    if (!tipoPeca) {
+      anotarLista();
+      throw new ProtocoloRecusado(
+        `Nenhum tipo de documento do ${tribunalSigla} serve para a peça (procurei o do ato, "Petição" e "Manifestação" entre ${tipos.principal.length} tipos; origem ${tipos.origem}). A lista do tribunal ficou no detalhe do protocolo.`
+      );
+    }
     this.detalhe.tipos = { origem: tipos.origem, peticao: `${tipoPeticao.descricao} (${tipoPeticao.id})`, peca: `${tipoPeca.descricao} (${tipoPeca.id})` };
     if (tipos.formularios.length) this.detalhe.formularios = tipos.formularios.map((f) => f.descricao);
 
@@ -196,7 +206,10 @@ export class ProtocoloNoJusbr {
       total += bytes.length;
       if (total > LIMITE_TOTAL_BYTES) throw new ProtocoloRecusado(`Peça e anexos passam de 20 MB juntos (limite do Jus.br).`);
       const tipo = arquivo.principal ? tipoPeca : tipoDoAnexo(arquivo.nome, tipos);
-      if (!tipo) throw new ProtocoloRecusado(`Não achei um tipo de documento para o anexo "${arquivo.nome}" na lista do ${tribunalSigla}.`);
+      if (!tipo) {
+        anotarLista();
+        throw new ProtocoloRecusado(`Não achei um tipo de documento para o anexo "${arquivo.nome}" na lista do ${tribunalSigla}. A lista do tribunal ficou no detalhe do protocolo.`);
+      }
       const hash = createHash("sha1").update(bytes).digest("hex");
       if (documentos.some((d) => d.hash === hash)) throw new ProtocoloRecusado(`"${arquivo.nome}" é o mesmo arquivo de outro documento ("Documento já anexado" no portal).`);
       documentos.push({

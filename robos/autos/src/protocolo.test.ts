@@ -298,6 +298,49 @@ describe("protocolo da Mala Direta, com o Jus.br falso", () => {
     expect(linha).toMatch(/^fica para depois: O Jus.br falhou/);
   });
 
+  it("lista própria do tribunal (origem 2, como o TRT3), sem 'Petição': peça como Renúncia, anexo como Substabelecimento", async () => {
+    const tribunal = {
+      ...TRIBUNAL,
+      origemTipoDocumento: { id: 2 },
+      tribunalTipoDocumentos: [
+        { id: 50, codigo: "50", nomeDocumento: "Ata de Audiência", tipo: 1 },
+        { id: 900, codigo: "900", nomeDocumento: "Manifestação", tipo: 1 },
+        { id: 901, codigo: "901", nomeDocumento: "Renúncia de Mandato", tipo: 3 },
+        { id: 902, codigo: "902", nomeDocumento: "Substabelecimento", tipo: 3 },
+        { id: 903, codigo: "903", nomeDocumento: "Documento Diverso", tipo: 2 },
+      ],
+    };
+    const portal = montarPortal({ tribunal });
+    const { linha, passos, etapas } = await rodar(portal, pedido());
+    expect(linha).toMatch(/^protocolada/);
+    expect(etapas).toEqual(["rascunho_criado", "protocolada"]);
+    const criar = portal.chamadas.find((c) => c.metodo === "POST" && c.caminho === "/v1/peticoes")!;
+    const documentos = (criar.corpo as Record<string, any>).peticaoDocumentos.map((d: any) => d.documento);
+    expect(documentos[0]).toMatchObject({ principal: true, idTipoDocumento: 901, nomeTipoDocumento: "Renúncia de Mandato", idOrigemTipoDocumento: "2" });
+    expect(documentos[1]).toMatchObject({ principal: false, idTipoDocumento: 902, nomeTipoDocumento: "Substabelecimento" });
+    expect(passos[1].detalhe?.tipos).toMatchObject({ origem: 2, peca: "Renúncia de Mandato (901)" });
+    expect(passos[1].detalhe?.listaDoTribunal).toBeUndefined();
+  });
+
+  it("lista própria do tribunal sem nada que sirva: erro antes de subir, com a lista no detalhe", async () => {
+    const tribunal = {
+      ...TRIBUNAL,
+      origemTipoDocumento: { id: 2 },
+      tribunalTipoDocumentos: [
+        { id: 50, codigo: "50", nomeDocumento: "Ata de Audiência", tipo: 1 },
+        { id: 2, codigo: "2", nomeDocumento: "Contestação", tipo: 1 },
+        { id: 3, codigo: "3", nomeDocumento: "Documento Diverso", tipo: 2 },
+      ],
+    };
+    const portal = montarPortal({ tribunal });
+    const { etapas, passos } = await rodar(portal, pedido());
+    expect(etapas).toEqual(["erro"]);
+    expect(passos[0].mensagem).toMatch(/^Nenhum tipo de documento do TRT3 serve para a peça .*2 tipos; origem 2\)\. A lista do tribunal ficou no detalhe/);
+    expect(passos[0].detalhe?.listaDoTribunal).toEqual({ tribunal: "TRT3", origem: 2, peca: ["Ata de Audiência", "Contestação"], anexos: ["Documento Diverso"] });
+    expect(conta(portal.chamadas, "POST", `/v1/documentos/${DIGITOS}/upload/url`)).toBe(0);
+    expect(conta(portal.chamadas, "POST", "/v1/peticoes")).toBe(0);
+  });
+
   it("tribunal que pede formulário na petição: para no rascunho com o aviso", async () => {
     const tribunal = {
       ...TRIBUNAL,
