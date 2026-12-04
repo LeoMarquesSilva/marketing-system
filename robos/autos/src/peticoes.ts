@@ -18,6 +18,44 @@ export interface ProcessoParaSondar {
   cnj: string;
 }
 
+export interface ArquivoDoProtocolo {
+  nome: string;
+  /** Link assinado do Orquestra (vale 10 min): baixar logo. */
+  url: string;
+}
+
+/** Um processo que a controladoria mandou ao robô (rota /protocolo/proximo), já reservado para ele. */
+export interface ProtocoloPedido {
+  id: string;
+  loteId: string;
+  numeroLote: number;
+  cnj: string;
+  /** rascunho: monta a petição no Jus.br e para · protocolar: protocola e traz o recibo. */
+  modo: "rascunho" | "protocolar";
+  /** Rascunho criado numa volta anterior: conferir a situação dele antes de qualquer coisa. */
+  peticaoIdJusbr: string | null;
+  tipo: string;
+  modeloNome: string;
+  clientePeca: string | null;
+  peca: ArquivoDoProtocolo;
+  anexos: ArquivoDoProtocolo[];
+  tentativas: number;
+}
+
+export type EtapaDoProtocolo = "rascunho_criado" | "rascunho" | "protocolada" | "adiar" | "erro";
+
+export interface PassoDoProtocolo {
+  id: string;
+  etapa: EtapaDoProtocolo;
+  peticaoId?: string;
+  numero?: string;
+  protocoladoEm?: string;
+  /** O recibo em PDF, em base64. */
+  recibo?: string;
+  mensagem?: string;
+  detalhe?: Record<string, unknown>;
+}
+
 /** O Orquestra ainda não tem as rotas da Mala Direta (versão antiga no ar): o robô deixa a sondagem de lado. */
 export class SemMalaDireta extends Error {}
 
@@ -43,6 +81,16 @@ export class FilaDePeticoes {
 
   async gravar(resultados: ({ id: string } & ResultadoDaSondagem)[], catalogo?: unknown[]): Promise<void> {
     await this.chamar("/sondagem", { robo: this.config.nome, resultados, ...(catalogo?.length ? { catalogo } : {}) });
+  }
+
+  /** O próximo processo que a controladoria mandou ao robô (null: nada na fila). */
+  async proximoProtocolo(): Promise<ProtocoloPedido | null> {
+    return (await this.chamar<{ item: ProtocoloPedido | null }>("/protocolo/proximo", { robo: this.config.nome })).item ?? null;
+  }
+
+  /** Conta um passo do protocolo ao Orquestra; devolve a situação em que o processo ficou. */
+  async contarProtocolo(passo: PassoDoProtocolo): Promise<string> {
+    return (await this.chamar<{ status: string }>("/protocolo", { robo: this.config.nome, ...passo })).status;
   }
 }
 

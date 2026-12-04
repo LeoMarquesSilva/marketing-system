@@ -1,5 +1,5 @@
 import { dataPorExtenso } from "./datas";
-import type { Item, Lote, Rota } from "./tipos";
+import type { Decisao, Item, Lote, Rota, SituacaoJusbr, StatusProtocolo } from "./tipos";
 
 /** Para comparar nomes: sem acento, minúsculo, espaços simples. */
 export function chaveDeNome(nome: string | null | undefined): string {
@@ -223,4 +223,42 @@ export function nomeDaSubpasta(item: Pick<Item, "cnj" | "ci">): string {
 /** "COMPROVANTE - 2026120212345.pdf". */
 export function nomeDoComprovante(numero: string | null): string {
   return nomeSeguro(`COMPROVANTE - ${numero?.trim() || "PROTOCOLO"}.pdf`);
+}
+
+/** O que decide se um processo pode ir ao robô do Jus.br (do banco ou da tela). */
+export interface ProcessoParaORobo {
+  decisao: Decisao;
+  cnj: string | null;
+  rota: Rota | null;
+  temPeca: boolean;
+  protocoloStatus: StatusProtocolo;
+  jusbrSituacao: SituacaoJusbr | null;
+}
+
+/** Situações do protocolo em que a controladoria pode mandar o processo ao robô. */
+export const PODE_IR_AO_ROBO: StatusProtocolo[] = ["aguardando", "erro", "rascunho"];
+
+/** Por que o processo não pode ir ao robô do Jus.br (null: pode). */
+export function motivoDeNaoIrAoRobo(p: ProcessoParaORobo): string | null {
+  if (p.decisao !== "recebe") return "não recebe a mala direta";
+  if (!p.cnj) return "não tem CNJ";
+  if (p.rota === "manual") return "a rota é manual";
+  if (!p.temPeca) return "a peça ainda não foi gerada";
+  if (!PODE_IR_AO_ROBO.includes(p.protocoloStatus)) return `o protocolo está como "${p.protocoloStatus}"`;
+  if (p.jusbrSituacao === "eproc") return "no Jus.br a petição termina no eproc: protocole à mão";
+  if (p.jusbrSituacao === "stj") return "no Jus.br a petição termina no STJ: protocole à mão";
+  if (p.jusbrSituacao && p.jusbrSituacao !== "pode" && p.jusbrSituacao !== "erro") return "o Jus.br não deixa peticionar neste processo";
+  return null;
+}
+
+/** O processo da tela no formato da regra. */
+export function itemParaORobo(item: Item): ProcessoParaORobo {
+  return {
+    decisao: item.decisao,
+    cnj: item.cnj,
+    rota: item.rota,
+    temPeca: Boolean(item.pecaGeradaEm),
+    protocoloStatus: item.protocoloStatus,
+    jusbrSituacao: item.jusbr?.situacao ?? null,
+  };
 }

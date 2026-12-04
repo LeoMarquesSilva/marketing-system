@@ -114,6 +114,7 @@ const TOM_PROTOCOLO: Record<StatusProtocolo, TomSelo> = {
   aguardando: "neutro",
   fila: "marca",
   protocolando: "marca",
+  rascunho: "alerta",
   protocolada: "sucesso",
   juntada: "sucesso",
   recusada: "perigo",

@@ -203,6 +203,68 @@ export class ConectorJusbr implements Conector {
     return { status: resposta.status(), corpo };
   }
 
+  /**
+   * Mala Direta, fase 2: pedido na API do portal com o token da sessão, para montar o rascunho, subir os arquivos e
+   * protocolar. `caminho` a partir de /api; `digitos`: o processo, para renovar o token pela busca na tela.
+   * 401 renova o token e tenta de novo (o portal recusou sem fazer nada). Queda de rede e 5xx só se repetem com
+   * `repetir`: o protocolo nunca repete sozinho (o portal pode ter protocolado antes de a resposta se perder).
+   */
+  async pedirNaApi(
+    ambiente: Ambiente,
+    digitos: string,
+    metodo: "GET" | "POST" | "PUT" | "DELETE",
+    caminho: string,
+    opcoes: { corpo?: unknown; repetir: boolean }
+  ): Promise<APIResponse> {
+    if (!caminho.startsWith("/v1/") && !caminho.startsWith("/v2/")) throw new FalhaDoConector(`Caminho fora da API do ${SISTEMA}: ${caminho}.`);
+    const url = `${CONSULTA_JUSBR.replace(/\/consulta$/, "")}/api${caminho}`;
+    let renovou = false;
+    for (let tentativa = 1; tentativa <= TENTATIVAS; tentativa += 1) {
+      if (!this.autorizacao) await this.buscarPelaTela(ambiente, digitos);
+      let resposta: APIResponse;
+      try {
+        resposta = await ambiente.contexto.request.fetch(url, {
+          method: metodo,
+          headers: { authorization: this.autorizacao ?? "", ...(opcoes.corpo !== undefined ? { "content-type": "application/json" } : {}) },
+          ...(opcoes.corpo !== undefined ? { data: JSON.stringify(opcoes.corpo) } : {}),
+          timeout: 120_000,
+        });
+      } catch (erro) {
+        const motivo = erro instanceof Error ? erro.message.split("\n")[0].slice(0, 80) : "erro de rede";
+        if (opcoes.repetir && tentativa < TENTATIVAS) {
+          await new Promise((r) => setTimeout(r, 10_000 * tentativa));
+          continue;
+        }
+        throw new FalhaDoConector(`A conexão com o ${SISTEMA} caiu em ${metodo} ${caminho.split("?")[0]} (${motivo}).`);
+      }
+      if (resposta.status() === 401 && !renovou) {
+        renovou = true;
+        this.autorizacao = null;
+        continue;
+      }
+      if (resposta.status() >= 500 && opcoes.repetir && tentativa < TENTATIVAS) {
+        await new Promise((r) => setTimeout(r, 3_000 * tentativa));
+        continue;
+      }
+      return resposta;
+    }
+    throw new FalhaDoConector(`O ${SISTEMA} não respondeu depois de ${TENTATIVAS} tentativas (${metodo} ${caminho.split("?")[0]}).`);
+  }
+
+  /** Sobe um arquivo na URL pré-assinada que o portal deu (sem o token do portal: a URL já autoriza). */
+  async enviarParaUrl(ambiente: Ambiente, url: string, bytes: Buffer, tipo: string, cabecalhos: Record<string, string> = {}): Promise<number> {
+    for (let tentativa = 1; tentativa <= TENTATIVAS; tentativa += 1) {
+      try {
+        const resposta = await ambiente.contexto.request.put(url, { data: bytes, headers: { "content-type": tipo, ...cabecalhos }, timeout: 180_000 });
+        if (resposta.status() < 500 || tentativa === TENTATIVAS) return resposta.status();
+      } catch (erro) {
+        if (tentativa === TENTATIVAS) throw new FalhaDoConector(`O envio do arquivo ao ${SISTEMA} falhou (${erro instanceof Error ? erro.message.split("\n")[0].slice(0, 80) : "erro de rede"}).`);
+      }
+      await new Promise((r) => setTimeout(r, 5_000 * tentativa));
+    }
+    return 0;
+  }
+
   /** O arquivo original, se for PDF. Qualquer falha (resposta malformada, link vencido) devolve null: vale o texto. */
   private async arquivoEmPdf(ambiente: Ambiente, digitos: string, documento: DocumentoJusbr): Promise<Buffer | null> {
     if (!documento.hrefBinario) return null;

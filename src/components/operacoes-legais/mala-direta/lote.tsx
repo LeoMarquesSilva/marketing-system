@@ -7,6 +7,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Ban,
+  Bot,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -32,11 +33,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { EventoDoHistorico } from "@/lib/mala-direta/lotes-server";
-import { alertasDoItem, chaveDeNome, cnjsRepetidos, progressoPorResponsavel } from "@/lib/mala-direta/regras";
+import { alertasDoItem, chaveDeNome, cnjsRepetidos, itemParaORobo, motivoDeNaoIrAoRobo, progressoPorResponsavel } from "@/lib/mala-direta/regras";
 import {
   MOTIVOS_NAO_RECEBE,
   ROTULO_DECISAO,
   ROTULO_JUSBR,
+  ROTULO_MODO,
   ROTULO_ROTA,
   protocoloFeito,
   rotuloDasSituacoes,
@@ -45,6 +47,7 @@ import {
   type Decisao,
   type Item,
   type LoteComItens,
+  type ModoDoProtocolo,
   type SituacaoJusbr,
   type StatusLote,
 } from "@/lib/mala-direta/tipos";
@@ -104,6 +107,7 @@ function Lote({ id }: { id: string }) {
   const [dialogoCancelar, setDialogoCancelar] = useState(false);
   const [dialogoDevolver, setDialogoDevolver] = useState<Item | null>(null);
   const [dialogoProtocolo, setDialogoProtocolo] = useState<Item | null>(null);
+  const [dialogoRobo, setDialogoRobo] = useState<Item[] | null>(null);
   const [historico, setHistorico] = useState<EventoDoHistorico[] | null>(null);
 
   const carregar = useCallback(async () => {
@@ -162,7 +166,7 @@ function Lote({ id }: { id: string }) {
       filtros={{ soMeus, setSoMeus, responsavel, setResponsavel, decisao, setDecisao, busca, setBusca, limite, setLimite }}
       selecionado={selecionado}
       setSelecionado={setSelecionado}
-      dialogos={{ dialogoNao, setDialogoNao, dialogoCancelar, setDialogoCancelar, dialogoDevolver, setDialogoDevolver, dialogoProtocolo, setDialogoProtocolo }}
+      dialogos={{ dialogoNao, setDialogoNao, dialogoCancelar, setDialogoCancelar, dialogoDevolver, setDialogoDevolver, dialogoProtocolo, setDialogoProtocolo, dialogoRobo, setDialogoRobo }}
       historico={historico}
       setHistorico={setHistorico}
     />
@@ -205,6 +209,9 @@ interface PropsTela {
     setDialogoDevolver: (v: Item | null) => void;
     dialogoProtocolo: Item | null;
     setDialogoProtocolo: (v: Item | null) => void;
+    /** Os processos que vão ao robô do Jus.br (o modo se escolhe no diálogo). */
+    dialogoRobo: Item[] | null;
+    setDialogoRobo: (v: Item[] | null) => void;
   };
   historico: EventoDoHistorico[] | null;
   setHistorico: (h: EventoDoHistorico[] | null) => void;
@@ -366,6 +373,8 @@ function Tela(props: PropsTela) {
                   onNaoRecebe={() => dialogos.setDialogoNao([item.id])}
                   onDevolver={() => dialogos.setDialogoDevolver(item)}
                   onProtocolo={() => dialogos.setDialogoProtocolo(item)}
+                  onRobo={() => dialogos.setDialogoRobo([item])}
+                  onTirarDaFila={() => void agir({ acao: "tirarDaFila", itemIds: [item.id] }, "Tirado da fila do robô.")}
                   onReenviarComprovante={() => void agir({ acao: "comprovante", itemId: item.id }, "Comprovante enviado ao SharePoint.")}
                   loteId={lote.id}
                   setErro={props.setErro}
@@ -682,6 +691,9 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
   }
 
   if (lote.status === "validado" || lote.status === "concluido") {
+    const paraORobo = recebem.filter((i) => !motivoDeNaoIrAoRobo(itemParaORobo(i)));
+    const naFila = recebem.filter((i) => i.protocoloStatus === "fila");
+    const comORobo = recebem.filter((i) => i.protocoloStatus === "fila" || i.protocoloStatus === "protocolando");
     const pendenteSharePoint = !lote.sharepoint?.pastaId || !lote.sharepoint.baseId || !lote.sharepoint.anexosId || foraDoSharePoint.length > 0;
     return (
       <Painel>
@@ -694,7 +706,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             <p className="text-sm text-muted-foreground">
               {pendenteSharePoint
                 ? `Falta completar o SharePoint${foraDoSharePoint.length ? ` (${foraDoSharePoint.length} processo(s) sem a peça lá)` : ""}.`
-                : "Protocole em cada processo. Nesta fase o protocolo é à mão: registre o número e o comprovante em “Protocolei”; o comprovante vai para a subpasta do processo."}
+                : "Protocole em cada processo: à mão (registre o número e o comprovante em “Protocolei”) ou pelo robô do Jus.br, que monta o rascunho ou protocola e traz o recibo. O comprovante vai para a subpasta do processo."}
             </p>
             {lote.sharepointErro ? <p className="mt-1 text-sm text-red-700">SharePoint: {lote.sharepointErro}</p> : null}
           </div>
@@ -703,8 +715,31 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
               <Upload />
               Continuar o envio ao SharePoint
             </Button>
+          ) : lote.status === "validado" ? (
+            <>
+              {naFila.length ? (
+                <Button variant="ghost" disabled={salvando} onClick={() => void props.agir({ acao: "tirarDaFila" }, "Tirado da fila do robô.")} title="Os que o robô ainda não pegou">
+                  <X />
+                  Tirar da fila ({naFila.length})
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                disabled={salvando || paraORobo.length === 0}
+                onClick={() => props.dialogos.setDialogoRobo(paraORobo)}
+                title={paraORobo.length ? undefined : "Nenhum processo pode ir ao robô agora (já protocolado, na fila, sem peça, eproc/STJ ou rota manual)"}
+              >
+                <Bot />
+                Robô do Jus.br{paraORobo.length ? ` (${paraORobo.length})` : ""}
+              </Button>
+            </>
           ) : null}
         </div>
+        {lote.status === "validado" && comORobo.length ? (
+          <p className="px-5 pb-3 text-sm text-muted-foreground">
+            Com o robô: {comORobo.length} processo(s). Ele pega um por vez quando está livre; a tela mostra o resultado em cada processo (Atualizar).
+          </p>
+        ) : null}
         {lote.status === "validado" ? (
           <ResumoJusbr recebem={recebem} salvando={salvando} onConsultar={() => void props.agir({ acao: "jusbr" }, "O robô vai consultar o Jus.br de novo.")} />
         ) : null}
@@ -729,6 +764,8 @@ function LinhaProcesso({
   onNaoRecebe,
   onDevolver,
   onProtocolo,
+  onRobo,
+  onTirarDaFila,
   onReenviarComprovante,
   loteId,
   setErro,
@@ -745,6 +782,8 @@ function LinhaProcesso({
   onNaoRecebe: () => void;
   onDevolver: () => void;
   onProtocolo: () => void;
+  onRobo: () => void;
+  onTirarDaFila: () => void;
   onReenviarComprovante: () => void;
   loteId: string;
   setErro: (e: string | null) => void;
@@ -752,6 +791,8 @@ function LinhaProcesso({
   // O pai troca a key quando o nome muda no servidor: o campo recomeça com o valor novo.
   const [nome, setNome] = useState(item.clientePeca ?? item.cliente ?? "");
   const posValidacao = status === "validado" || status === "concluido";
+  const podeIrAoRobo = trata && status === "validado" && !motivoDeNaoIrAoRobo(itemParaORobo(item));
+  const comORobo = item.protocoloStatus === "fila" || item.protocoloStatus === "protocolando";
 
   async function abrirComprovante() {
     try {
@@ -886,6 +927,26 @@ function LinhaProcesso({
                 </Selo>
               ) : null}
               <SeloProtocolo status={item.protocoloStatus} />
+              {item.protocoloStatus === "rascunho" && item.peticaoIdJusbr ? (
+                <Selo tom="alerta" titulo="O robô montou a petição no Jus.br e parou: confira em “Minhas petições” no portal e protocole lá (depois registre em Protocolei), ou mande o robô protocolar.">
+                  Petição {item.peticaoIdJusbr}
+                </Selo>
+              ) : null}
+              {item.protocoloErro && !comORobo ? (
+                <span className={cn("basis-full text-xs", item.protocoloStatus === "erro" ? "text-red-700" : "text-amber-700")}>{item.protocoloErro}</span>
+              ) : null}
+              {trata && status === "validado" && item.protocoloStatus === "fila" ? (
+                <Button variant="ghost" size="xs" onClick={onTirarDaFila} disabled={salvando} title="O robô ainda não pegou este processo">
+                  <X />
+                  Tirar da fila
+                </Button>
+              ) : null}
+              {podeIrAoRobo ? (
+                <Button variant="outline" size="xs" onClick={onRobo} disabled={salvando} title="Mandar ao robô do Jus.br: montar o rascunho ou protocolar">
+                  <Bot />
+                  Robô
+                </Button>
+              ) : null}
               {protocoloFeito(item.protocoloStatus) ? (
                 <>
                   <Button variant="ghost" size="xs" onClick={() => void abrirComprovante()} title={`Protocolo ${item.protocoloNumero ?? ""}`}>
@@ -899,7 +960,7 @@ function LinhaProcesso({
                     </Button>
                   ) : null}
                 </>
-              ) : trata && status === "validado" ? (
+              ) : trata && status === "validado" && !comORobo ? (
                 <Button variant="outline" size="xs" onClick={onProtocolo} disabled={salvando}>
                   <Send />
                   Protocolei
@@ -1133,6 +1194,20 @@ function Dialogos(props: PropsTela) {
           if (await agir({ acao: "reabrir", motivo, itemIds: [dialogos.dialogoDevolver!.id] }, "Devolvido à conferência.")) dialogos.setDialogoDevolver(null);
         }}
       />
+      <DialogoRobo
+        key={`robo-${dialogos.dialogoRobo?.map((i) => i.id).join(",") ?? ""}`}
+        itens={dialogos.dialogoRobo}
+        salvando={salvando}
+        onFechar={() => dialogos.setDialogoRobo(null)}
+        onConfirmar={async (modo) => {
+          const itens = dialogos.dialogoRobo ?? [];
+          const ok = await agir(
+            { acao: "robo", modo, itemIds: itens.map((i) => i.id) },
+            modo === "protocolar" ? "Na fila do robô para protocolar." : "Na fila do robô para montar o rascunho."
+          );
+          if (ok) dialogos.setDialogoRobo(null);
+        }}
+      />
       <DialogoProtocolo
         key={`protocolo-${dialogos.dialogoProtocolo?.id ?? ""}`}
         item={dialogos.dialogoProtocolo}
@@ -1276,6 +1351,64 @@ function DialogoProtocolo({ item, salvando, onFechar, onConfirmar }: { item: Ite
           <Button onClick={() => void confirmar()} disabled={!numero.trim() || !arquivo || salvando || enviando}>
             {salvando || enviando ? <Loader2 className="animate-spin" /> : <Send />}
             Registrar o protocolo
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------------------ robô do Jus.br (fase 2) */
+
+function DialogoRobo({
+  itens,
+  salvando,
+  onFechar,
+  onConfirmar,
+}: {
+  itens: Item[] | null;
+  salvando: boolean;
+  onFechar: () => void;
+  onConfirmar: (modo: ModoDoProtocolo) => void;
+}) {
+  // Começa no rascunho: protocolar de verdade é uma escolha a mais.
+  const [modo, setModo] = useState<ModoDoProtocolo>("rascunho");
+  const lista = itens ?? [];
+  const quais = lista.length === 1 ? (lista[0]!.cnj ?? lista[0]!.ci ?? "1 processo") : `${lista.length} processos`;
+  const explicacao: Record<ModoDoProtocolo, string> = {
+    rascunho:
+      "Monta a petição no Jus.br com a peça e os anexos e para, sem protocolar. Você confere em “Minhas petições” no portal e protocola lá (depois registre em Protocolei), ou manda o robô protocolar.",
+    protocolar: "Protocola de verdade no Jus.br e traz o recibo para o Orquestra e para a subpasta do SharePoint. Não dá para desfazer.",
+  };
+  return (
+    <Dialog open={Boolean(itens)} onOpenChange={(v) => (!v && !salvando ? onFechar() : null)}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Robô do Jus.br</DialogTitle>
+          <DialogDescription>
+            {quais}: o robô entra no Jus.br com o login do escritório e usa a peça e os anexos desta mala direta, um processo por vez, quando estiver livre.
+          </DialogDescription>
+        </DialogHeader>
+        <fieldset className="space-y-2">
+          <legend className="sr-only">O que o robô faz</legend>
+          {(["rascunho", "protocolar"] as const).map((m) => (
+            <label key={m} className={cn("flex cursor-pointer gap-3 rounded-md border p-3", modo === m ? "border-[#347796] bg-[#f2f8fa]" : "border-[#e6eef0]")}>
+              <input type="radio" name="modo-robo" checked={modo === m} onChange={() => setModo(m)} className="mt-1 accent-[#347796]" />
+              <span>
+                <span className="block text-sm font-medium">{ROTULO_MODO[m]}</span>
+                <span className="block text-xs text-muted-foreground">{explicacao[m]}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {modo === "protocolar" ? <Aviso tom="alerta">O robô vai protocolar em {quais}. Confira as peças antes.</Aviso> : null}
+        <DialogFooter>
+          <Button variant="ghost" onClick={onFechar} disabled={salvando}>
+            Voltar
+          </Button>
+          <Button variant={modo === "protocolar" ? "destructive" : "default"} onClick={() => onConfirmar(modo)} disabled={salvando || lista.length === 0}>
+            {salvando ? <Loader2 className="animate-spin" /> : <Bot />}
+            {modo === "protocolar" ? "Protocolar" : "Montar o rascunho"}
           </Button>
         </DialogFooter>
       </DialogContent>

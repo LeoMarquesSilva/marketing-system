@@ -18,6 +18,7 @@ import {
   type Item,
   type Lote,
   type LoteComItens,
+  type ModoDoProtocolo,
   type Rota,
   type SharePointDoItem,
   type SharePointDoLote,
@@ -88,6 +89,10 @@ export interface ItemRow {
   peticao_id_jusbr: string | null;
   recibo_path: string | null;
   tentativas: number;
+  protocolo_modo: ModoDoProtocolo | null;
+  protocolo_reservado_em: string | null;
+  protocolo_robo: string | null;
+  protocolo_detalhe: Record<string, unknown> | null;
   jusbr_situacao: SituacaoJusbr | null;
   jusbr_sondagem: Record<string, unknown> | null;
   jusbr_sondado_em: string | null;
@@ -172,6 +177,8 @@ export function paraItem(row: ItemRow): Item {
     protocoloEm: row.protocolo_em,
     protocoloPor: row.protocolo_por,
     protocoloErro: row.protocolo_erro,
+    protocoloModo: row.protocolo_modo ?? null,
+    peticaoIdJusbr: row.peticao_id_jusbr,
     temRecibo: Boolean(row.recibo_path),
     jusbr: sondagemDoItem(row),
   };

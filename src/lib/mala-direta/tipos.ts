@@ -26,7 +26,12 @@ export interface SondagemJusbr {
   mensagem: string | null;
   sondadoEm: string | null;
 }
-export type StatusProtocolo = "aguardando" | "fila" | "protocolando" | "protocolada" | "juntada" | "recusada" | "erro" | "manual";
+export type StatusProtocolo = "aguardando" | "fila" | "protocolando" | "rascunho" | "protocolada" | "juntada" | "recusada" | "erro" | "manual";
+
+/** O que a controladoria pede ao robô do Jus.br: montar o rascunho e parar, ou protocolar. */
+export type ModoDoProtocolo = "rascunho" | "protocolar";
+
+export const ROTULO_MODO: Record<ModoDoProtocolo, string> = { rascunho: "Montar o rascunho no Jus.br", protocolar: "Protocolar pelo robô" };
 
 export interface Anexo {
   path: string;
@@ -130,6 +135,10 @@ export interface Item {
   protocoloEm: string | null;
   protocoloPor: string | null;
   protocoloErro: string | null;
+  /** O que a controladoria pediu ao robô (null: nada pedido). */
+  protocoloModo: ModoDoProtocolo | null;
+  /** O id da petição no Jus.br (rascunho ou protocolada pelo robô). */
+  peticaoIdJusbr: string | null;
   temRecibo: boolean;
   /** A sondagem do robô no Jus.br (null enquanto ninguém consultou). */
   jusbr: SondagemJusbr | null;
@@ -181,7 +190,8 @@ export const ROTULO_ROTA: Record<Rota, string> = { jusbr: "Jus.br", eproc: "epro
 export const ROTULO_PROTOCOLO: Record<StatusProtocolo, string> = {
   aguardando: "Aguardando",
   fila: "Na fila do robô",
-  protocolando: "Protocolando",
+  protocolando: "Com o robô",
+  rascunho: "Rascunho no Jus.br",
   protocolada: "Protocolada",
   juntada: "Juntada",
   recusada: "Recusada pelo tribunal",

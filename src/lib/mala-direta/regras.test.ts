@@ -17,6 +17,8 @@ import {
   textoDosAnexos,
   valoresDoItem,
   chaveDeNome,
+  motivoDeNaoIrAoRobo,
+  type ProcessoParaORobo,
 } from "./regras";
 import type { Item } from "./tipos";
 
@@ -53,6 +55,8 @@ function item(campos: Partial<Item> = {}): Item {
     protocoloEm: null,
     protocoloPor: null,
     protocoloErro: null,
+    protocoloModo: null,
+    peticaoIdJusbr: null,
     temRecibo: false,
     jusbr: null,
     ...campos,
@@ -152,5 +156,27 @@ describe("hojeEmBrasilia", () => {
   it("vira o dia às 3h UTC", () => {
     expect(hojeEmBrasilia(Date.parse("2026-12-03T02:59:00Z"))).toBe("2026-12-02");
     expect(hojeEmBrasilia(Date.parse("2026-12-03T03:00:00Z"))).toBe("2026-12-03");
+  });
+});
+
+describe("motivoDeNaoIrAoRobo", () => {
+  const pronto: ProcessoParaORobo = { decisao: "recebe", cnj: "0010236-32.2021.5.03.0142", rota: "jusbr", temPeca: true, protocoloStatus: "aguardando", jusbrSituacao: "pode" };
+  it("processo pronto pode ir; erro e rascunho também voltam ao robô", () => {
+    expect(motivoDeNaoIrAoRobo(pronto)).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "erro" })).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "rascunho" })).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: null })).toBeNull();
+  });
+  it("não vai: não recebe, sem peça, rota manual, já com o robô ou protocolado", () => {
+    expect(motivoDeNaoIrAoRobo({ ...pronto, decisao: "nao_recebe" })).toMatch(/não recebe/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, temPeca: false })).toMatch(/peça/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, rota: "manual" })).toMatch(/manual/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "fila" })).toMatch(/fila/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "protocolada" })).toMatch(/protocolada/);
+  });
+  it("eproc, STJ e processo sem Peticionar ficam à mão", () => {
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "eproc" })).toMatch(/eproc/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "stj" })).toMatch(/STJ/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "nao_permite" })).toMatch(/não deixa/);
   });
 });

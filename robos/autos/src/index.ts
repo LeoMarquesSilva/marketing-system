@@ -19,7 +19,8 @@ import { abrirNavegador, guardarDiagnostico, type Navegador } from "./navegador.
 import { navegadorParadoDemais } from "./navegador-parado.ts";
 import { planoDaReserva, repasseDoMigrado } from "./reserva.ts";
 import { Descansos } from "./descanso.ts";
-import { FilaDePeticoes, SemMalaDireta, sondarPeticoes, type ProcessoParaSondar } from "./peticoes.ts";
+import { FilaDePeticoes, SemMalaDireta, sondarPeticoes, type ProcessoParaSondar, type ProtocoloPedido } from "./peticoes.ts";
+import { protocolarNoJusbr } from "./protocolo.ts";
 
 /**
  * Robô de autos do ORQESTRAI. Consome a fila proc_autos_pedidos (pelas rotas /api/robos/autos), baixa os
@@ -367,8 +368,52 @@ async function principal(): Promise<void> {
     }
   }
 
+  // Mala Direta, fase 2 (protocolo.ts): o que a controladoria mandou ao robô na tela (montar o rascunho ou protocolar)
+  // passa na frente dos autos, um processo por volta. Fila vazia: pergunta de novo a cada 2 min.
+  const protocolaMalaDireta = config.protocolarMalaDireta && CONECTORES.includes(JUSBR);
+  if (CONECTORES.includes(JUSBR)) {
+    registrar(
+      protocolaMalaDireta
+        ? "Mala Direta: monta o rascunho e protocola no Jus.br o que a controladoria mandar ao robô (MALA_DIRETA_PROTOCOLO=nao desliga)."
+        : "Mala Direta: protocolo pelo robô desligado (MALA_DIRETA_PROTOCOLO=nao)."
+    );
+  }
+  let proximoProtocolo = 0;
+  async function protocolarMalaDireta(): Promise<number> {
+    if (!descansos.ativos([JUSBR.chave], Date.now()).length) return Date.now() + 5 * 60_000;
+    let pedido: ProtocoloPedido | null;
+    try {
+      pedido = await filaDePeticoes.proximoProtocolo();
+    } catch (erro) {
+      // Orquestra sem a fase 2 (versão antiga no ar): pergunta de novo daqui a 6 h.
+      if (erro instanceof SemMalaDireta) return Date.now() + 6 * 60 * 60_000;
+      registrar(`Mala Direta: não consegui pedir a fila de protocolo (${mensagemLimpa(erro)}).`);
+      return Date.now() + 10 * 60_000;
+    }
+    if (!pedido) return Date.now() + 2 * 60_000;
+    try {
+      await reabrirSeFechado();
+      const linha = await protocolarNoJusbr(ambientePara(null), JUSBR, filaDePeticoes, pedido);
+      registrar(`Mala Direta #${pedido.numeroLote} · ${pedido.cnj} (${pedido.modo === "protocolar" ? "protocolar" : "só o rascunho"}): ${linha}`);
+      // Pode haver mais: pede de novo na próxima volta.
+      return Date.now();
+    } catch (erro) {
+      if (erro instanceof EsperaEsgotada) {
+        descansos.descansar(JUSBR.chave, Date.now(), config.pausaAposPessoaMs);
+        registrar(`Mala Direta: ${erro.message} O protocolo fica para depois.`);
+        return Date.now() + Math.max(config.pausaAposPessoaMs, 10 * 60_000);
+      }
+      registrar(`Mala Direta: o protocolo falhou (${mensagemLimpa(erro)}).`);
+      return Date.now() + 10 * 60_000;
+    } finally {
+      // O navegador acabou de trabalhar: a contagem para fechá-lo parado recomeça.
+      if (paradoDesde !== null) paradoDesde = Date.now();
+    }
+  }
+
   while (!encerrando) {
     await conferirTrocaDoCertificado();
+    if (protocolaMalaDireta && Date.now() >= proximoProtocolo) proximoProtocolo = await protocolarMalaDireta();
     let pedido: Pedido | null = null;
     const pedir = descansos.ativos(CONECTORES.map((conector) => conector.chave), Date.now());
     try {

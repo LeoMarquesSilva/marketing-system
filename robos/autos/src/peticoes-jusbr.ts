@@ -208,12 +208,18 @@ export function resultadoDaSondagem(fichas: FichaJusbr[], peticao: Record<string
   };
 }
 
-/** A lista de tipos de documento do portal (GET /v1/tipo/documento), seja qual for o envelope da resposta. */
+/**
+ * A lista de tipos de documento do portal (GET /v1/tipo/documento), seja qual for o envelope da resposta. O portal
+ * responde { dadosResposta: { content: [...] } } (página dentro do envelope).
+ */
 export function listaDoCatalogo(corpo: unknown): unknown[] | null {
   if (Array.isArray(corpo)) return corpo;
   const objeto = corpo as Record<string, unknown> | null;
   for (const chave of ["content", "dadosResposta", "itens", "data"]) {
-    if (Array.isArray(objeto?.[chave])) return objeto[chave] as unknown[];
+    const valor = objeto?.[chave];
+    if (Array.isArray(valor)) return valor as unknown[];
+    const dentro = valor && typeof valor === "object" ? (valor as Record<string, unknown>).content : null;
+    if (Array.isArray(dentro)) return dentro as unknown[];
   }
   return null;
 }
