@@ -137,6 +137,9 @@ function Nova() {
 
   const pastaAtual = pastas?.[indice] ?? null;
   const anexosProntos = anexos.filter((a) => a.path);
+  // O modelo diz se a mala precisa de anexo (a Reiteração de Renúncia vai sem). Sem anexo, a prévia não inventa DOC1.
+  const exigeAnexo = modelos?.find((m) => m.id === modeloId)?.anexoObrigatorio !== false;
+  const anexosDaPrevia = exigeAnexo ? Math.max(1, anexosProntos.length) : anexosProntos.length;
 
   // Prévia da peça da pasta escolhida (o modelo preenchido e convertido em PDF pelo SharePoint).
   useEffect(() => {
@@ -148,7 +151,7 @@ function Nova() {
     setGerandoPrevia(true);
     const timer = setTimeout(async () => {
       try {
-        const { bytes } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: Math.max(1, anexosProntos.length), pasta: pastaAtual ?? {} });
+        const { bytes } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: anexosDaPrevia, pasta: pastaAtual ?? {} });
         if (token !== tokenPrevia.current) return;
         setPrevia(bytes);
         setErroPrevia(null);
@@ -161,11 +164,11 @@ function Nova() {
       }
     }, 350);
     return () => clearTimeout(timer);
-  }, [modeloId, grupo, pastaAtual, anexosProntos.length]);
+  }, [modeloId, grupo, pastaAtual, anexosDaPrevia]);
 
   async function baixarDocx() {
     try {
-      const { bytes, tipo } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: Math.max(1, anexosProntos.length), pasta: pastaAtual ?? {}, formato: "docx" });
+      const { bytes, tipo } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: anexosDaPrevia, pasta: pastaAtual ?? {}, formato: "docx" });
       baixar(bytes, tipo, `${pastaAtual?.cnj ?? "previa"}.docx`);
     } catch (e) {
       setErroPrevia({ mensagem: mensagemDeErro(e), semConversor: false });
@@ -215,7 +218,7 @@ function Nova() {
     !grupo && "Escolha o grupo cliente.",
     processosTexto.trim() && cnjs.length === 0 && "Nenhum número de processo (CNJ) em Só estes processos.",
     grupo && pastas && pastas.length === 0 && (cnjs.length ? "Nenhum dos processos informados entra: veja o motivo em Processos que entram." : "O grupo não tem pastas nas situações escolhidas."),
-    anexosProntos.length === 0 && "Anexe o documento que acompanha a petição.",
+    exigeAnexo && anexosProntos.length === 0 && "Anexe o documento que acompanha a petição.",
     anexos.some((a) => !a.path && !a.erro) && "Espere os anexos terminarem de subir.",
     anexos.some((a) => a.erro) && "Tire da lista os anexos com erro.",
   ].filter((p): p is string => Boolean(p));
@@ -332,8 +335,8 @@ function Nova() {
         </Bloco>
 
         <Bloco
-          titulo="Anexos da petição"
-          descricao={`O documento que acompanha a petição (substabelecimento, notificação da renúncia…), em PDF, até ${LIMITE_ARQUIVO_MB} MB cada. No texto da peça, viram DOC1, DOC2…`}
+          titulo={exigeAnexo ? "Anexos da petição" : "Anexos da petição (opcional)"}
+          descricao={`${exigeAnexo ? "O documento que acompanha a petição" : "Este modelo não exige anexo; se houver documento para juntar"} (substabelecimento, notificação da renúncia…), em PDF, até ${LIMITE_ARQUIVO_MB} MB cada. No texto da peça, viram DOC1, DOC2…`}
           acao={
             <Button variant="outline" size="sm" onClick={() => entradaArquivo.current?.click()}>
               <FileUp />

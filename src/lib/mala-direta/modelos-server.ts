@@ -14,6 +14,7 @@ interface ModeloRow {
   arquivo_path: string;
   arquivo_nome: string;
   campos: string[] | null;
+  anexo_obrigatorio?: boolean | null;
   ativo: boolean;
   criado_por: string | null;
   criado_em: string;
@@ -27,6 +28,7 @@ function paraModelo(row: ModeloRow): Modelo {
     tipo: row.tipo,
     arquivoNome: row.arquivo_nome,
     campos: row.campos ?? [],
+    anexoObrigatorio: row.anexo_obrigatorio !== false,
     ativo: row.ativo,
     criadoPor: row.criado_por,
     criadoEm: row.criado_em,
@@ -65,7 +67,7 @@ async function camposConferidos(path: string): Promise<string[]> {
   return campos;
 }
 
-/** Modelo novo: { nome, tipo, path, arquivoNome } (o .docx já subiu ao armazenamento). */
+/** Modelo novo: { nome, tipo, path, arquivoNome, anexoObrigatorio? } (o .docx já subiu ao armazenamento). */
 export async function criarModelo(corpo: Record<string, unknown>, ator: Ator): Promise<Modelo> {
   exigirQueTrata(ator);
   const nome = texto(corpo.nome, 120);
@@ -75,14 +77,22 @@ export async function criarModelo(corpo: Record<string, unknown>, ator: Ator): P
   const campos = await camposConferidos(path);
   const { data, error } = await db()
     .from("mala_direta_modelos")
-    .insert({ nome, tipo, arquivo_path: path, arquivo_nome: texto(corpo.arquivoNome, 200) || path.split("/").pop(), campos, criado_por: ator.nome })
+    .insert({
+      nome,
+      tipo,
+      arquivo_path: path,
+      arquivo_nome: texto(corpo.arquivoNome, 200) || path.split("/").pop(),
+      campos,
+      anexo_obrigatorio: corpo.anexoObrigatorio !== false,
+      criado_por: ator.nome,
+    })
     .select("*")
     .single();
   if (error) falhou("criar o modelo", error);
   return paraModelo(data as ModeloRow);
 }
 
-/** Muda nome, tipo, ativo ou o arquivo: { nome?, tipo?, ativo?, path?, arquivoNome? }. */
+/** Muda nome, tipo, ativo, se exige anexo ou o arquivo: { nome?, tipo?, ativo?, anexoObrigatorio?, path?, arquivoNome? }. */
 export async function alterarModelo(id: string, corpo: Record<string, unknown>, ator: Ator): Promise<Modelo> {
   exigirQueTrata(ator);
   const campos: Record<string, unknown> = { atualizado_em: new Date().toISOString() };
@@ -93,6 +103,7 @@ export async function alterarModelo(id: string, corpo: Record<string, unknown>, 
   }
   if (corpo.tipo !== undefined) campos.tipo = tipoValido(corpo.tipo);
   if (typeof corpo.ativo === "boolean") campos.ativo = corpo.ativo;
+  if (typeof corpo.anexoObrigatorio === "boolean") campos.anexo_obrigatorio = corpo.anexoObrigatorio;
   if (corpo.path !== undefined) {
     const path = texto(corpo.path, 400);
     campos.campos = await camposConferidos(path);

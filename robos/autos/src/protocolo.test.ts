@@ -155,6 +155,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("protocolo da Mala Direta, com o Jus.br falso", () => {
+  it("Reiteração de Renúncia, sem anexo: sobe só a peça, com o tipo da renúncia e o nome do modelo", async () => {
+    const portal = montarPortal();
+    const { linha, passos } = await rodar(portal, pedido({ modeloNome: "Reiteração de Renúncia", anexos: [] }));
+    expect(linha).toBe("protocolada: protocolada (TRT3-2026-0001) com o recibo.");
+    expect(conta(portal.chamadas, "POST", `/v1/documentos/${DIGITOS}/upload/url`)).toBe(1);
+    const documentos = (passos.at(-1)?.detalhe as { documentos?: { nome: string; principal: boolean }[] } | undefined)?.documentos ?? [];
+    expect(documentos.map((d) => [d.nome, d.principal])).toEqual([["0010236-32.2021.5.03.0142 - Renúncia.pdf", true]]);
+    const criada = portal.chamadas.find((c) => c.metodo === "POST" && c.caminho === "/v1/peticoes")?.corpo as { peticaoDocumentos: { documento: { descricao: string } }[] };
+    expect(criada.peticaoDocumentos.map((d) => d.documento.descricao)).toEqual(["Reiteração de Renúncia"]);
+  });
+
   it("caminho normal: sobe peça e anexo, cria o rascunho, protocola uma vez e traz o recibo", async () => {
     const portal = montarPortal();
     const { linha, passos, etapas } = await rodar(portal, pedido());

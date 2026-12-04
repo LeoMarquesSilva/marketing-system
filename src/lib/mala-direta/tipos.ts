@@ -46,6 +46,8 @@ export interface Modelo {
   tipo: string;
   arquivoNome: string;
   campos: string[];
+  /** A mala com este modelo precisa de anexo (falso: opcional, ex.: Reiteração de Renúncia). */
+  anexoObrigatorio: boolean;
   ativo: boolean;
   criadoPor: string | null;
   criadoEm: string;
