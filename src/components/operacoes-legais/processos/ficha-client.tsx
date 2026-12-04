@@ -39,6 +39,7 @@ import { CabecalhoDoProcesso } from "./cabecalho-processo";
 import { PainelAcordos } from "./acordos-painel";
 import { PainelAutos } from "./autos-painel";
 import { EditarCampos } from "./editar-campos";
+import { FenixNaFicha } from "./fenix-painel";
 import { EditarParte } from "./editar-parte";
 import { BarraPreenchimento } from "./preenchimento-ui";
 import { formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
@@ -396,6 +397,8 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
   return (
     <div className="space-y-4">
       <VisualizadorAutos />
+      {/* Fenix IA: aba na lateral direita que abre o chat sobre o processo e os autos. */}
+      <FenixNaFicha processoId={processo.id} />
       <Painel aria-labelledby={tituloId}>
         <FaixaDoProcesso
           numero={texto("cnj") ?? "Sem número CNJ"}
