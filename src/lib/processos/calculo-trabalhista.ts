@@ -332,8 +332,9 @@ export function memoriaTrabalhista(tabela: TabelaTrabalhista | null, entrada: En
   const ate = limitarAosIndicesTrabalhistas(entrada.hoje, entrada.indicesAte);
   const avisos = [...(entrada.avisos ?? [])];
   const base = Number(entrada.valorDaCausa);
-  const valorDaCausa =
-    base > 0 && ajuizamento <= ate ? atualizarConta(tabela, [{ descricao: "Valor da causa", competencia: null, epocaPropria: ajuizamento, valor: base }], ajuizamento, ate, null, avisos) : null;
+  // Ajuizada depois do último índice publicado: o valor da causa ainda não tem o que atualizar e fica nominal.
+  const valorDaCausa = base > 0 ? atualizarConta(tabela, [{ descricao: "Valor da causa", competencia: null, epocaPropria: ajuizamento, valor: base }], ajuizamento, ate, null, avisos) : null;
+  if (valorDaCausa && ajuizamento > ate) avisos.push(`Ação ajuizada depois do último índice publicado (${brData(ate)}): o valor da causa ainda não tem atualização.`);
   const todas = entrada.risco ? parcelasDoAdicional(entrada.risco.meses) : [];
   const parcelas = todas.filter((parcela) => parcela.epocaPropria <= ate);
   const risco = parcelas.length ? atualizarConta(tabela, parcelas, ajuizamento, ate, entrada.risco?.reflexosPercentual ?? null, avisos) : null;
