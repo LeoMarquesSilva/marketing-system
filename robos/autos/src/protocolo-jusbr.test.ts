@@ -279,3 +279,56 @@ describe("respostas do portal", () => {
     expect(cnjComMascara("0010236-32.2021.5.03.0142")).toBe("0010236-32.2021.5.03.0142");
   });
 });
+
+describe("mapa dos tribunais (04/12): o que as listas reais mostraram", () => {
+  const catalogo = [
+    { id: 50, codigo: "50", descricao: "Petição (outras)" },
+    { id: 69, codigo: "111", descricao: "Renúncia de mandato" },
+    { id: 70, codigo: "268", descricao: "Renúncia de Prazo" },
+  ];
+  const lista = (nomes: string[]) => ({
+    origemTipoDocumento: { id: 2 },
+    tribunalTipoDocumentos: nomes.map((nomeDocumento, i) => ({ id: 100 + i, nomeDocumento, tipo: 1, funcionalidade: { codigo: "PETICAO_INTERCORRENTE" } })),
+  });
+  const renuncia = escolherTipo(tiposDoCatalogo(catalogo), preferenciasDaPeticao("renuncia Renúncia de mandato"))!;
+
+  it("TJES: a renúncia nunca é a 'Renúncia de prazo'; os anexos usam a lista da peça (não há lista de anexos)", () => {
+    const tipos = tiposDoTribunal(
+      lista(["Renúncia de prazo", "Petição (outras)", "Desistência/Renúncia de Mandato", "Procuração/Substabelecimento com reserva de poderes", "Procuração/Substabelecimento sem reserva de poderes", "Documento de comprovação"]),
+      catalogo,
+      null
+    );
+    expect(renuncia.descricao).toBe("Renúncia de mandato");
+    expect(escolherTipo(tipos.principal, preferenciasDaPeca(2, renuncia, "renuncia Renúncia de mandato"))?.descricao).toBe("Desistência/Renúncia de Mandato");
+    expect(tipos.anexos).toHaveLength(6);
+    expect(tipoDoAnexo("DOC01_SUBS.pdf", tipos)?.descricao).toBe("Documento de comprovação");
+    expect(tipoDoAnexo("SUBS SEM RESERVA.pdf", tipos)?.descricao).toBe("Procuração/Substabelecimento sem reserva de poderes");
+    expect(tipoDoAnexo("RENÚNCIA.pdf", tipos)?.descricao).toBe("Desistência/Renúncia de Mandato");
+  });
+
+  it("TJPA: procuração como 'Instrumento de Procuração'; sem renúncia na lista, a peça vai como 'Petição'", () => {
+    const tipos = tiposDoTribunal(lista(["Petição", "Documento de Comprovação", "Instrumento de Procuração", "Outros Documentos"]), catalogo, null);
+    expect(escolherTipo(tipos.principal, preferenciasDaPeca(2, renuncia, "renuncia Renúncia de mandato"))?.descricao).toBe("Petição");
+    expect(tipoDoAnexo("PROCURAÇÃO.pdf", tipos)?.descricao).toBe("Instrumento de Procuração");
+    expect(tipoDoAnexo("DOC01_SUBS.pdf", tipos)?.descricao).toBe("Documento de Comprovação");
+  });
+
+  it("TPU: 'Substabelecimento do Réu/Recorrido sem Reserva' não é escolhido só pelo nome (falta saber o lado)", () => {
+    const tpu = [
+      { cod_item: 383, nome: "Substabelecimento do Autor/Recorrente sem Reserva" },
+      { cod_item: 385, nome: "Substabelecimento do Réu/Recorrido sem Reserva" },
+      { cod_item: 14519, nome: "Documento de Comprovação" },
+    ];
+    const tipos = tiposDoTribunal({ origemTipoDocumento: { id: 1 } }, catalogo, tpu);
+    expect(tipoDoAnexo("SUBS SEM RESERVA.pdf", tipos)?.descricao).toBe("Documento de Comprovação");
+  });
+
+  it("contrato social não vira 'Estatuto'; procuração de um lado só (RÉU/AUTOR) não é escolhida pelo nome do arquivo", () => {
+    const tipos = tiposDoTribunal(lista(["PETIÇÃO", "ESTATUTO", "CONTRATO SOCIAL", "PROCURAÇÃO AUTOR", "PROCURAÇÃO RÉU", "OUTROS DOCUMENTOS"]), catalogo, null);
+    expect(tipoDoAnexo("CONTRATO SOCIAL.pdf", tipos)?.descricao).toBe("CONTRATO SOCIAL");
+    expect(tipoDoAnexo("ESTATUTO.pdf", tipos)?.descricao).toBe("ESTATUTO");
+    expect(tipoDoAnexo("PROCURAÇÃO.pdf", tipos)?.descricao).toBe("OUTROS DOCUMENTOS");
+    const comAmbos = tiposDoTribunal(lista(["Procuração Autor", "Procuração", "Outros documentos"]), catalogo, null);
+    expect(tipoDoAnexo("PROCURAÇÃO.pdf", comAmbos)?.descricao).toBe("Procuração");
+  });
+});

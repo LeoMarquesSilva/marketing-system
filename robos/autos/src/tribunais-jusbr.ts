@@ -34,6 +34,8 @@ export interface TribunalNoMapa {
   tipos?: TipoNoMapa[];
   /** Formulários do tribunal na petição intercorrente (o robô manda em branco). */
   formularios?: Bruto[];
+  /** Os tipos de arquivo que o tribunal aceita (extensão, tamanho…), como vieram, com um nível de objeto aberto. */
+  tiposDeArquivo?: Bruto[];
   /** O resto da configuração (campos simples) e o tamanho do que é lista: para descobrir o que mais o tribunal pede. */
   outros?: Bruto;
   /** Um tipo da lista própria como veio (sem os objetos de dentro): para ver os campos de cada tipo. */
@@ -49,6 +51,16 @@ function camposSimples(bruto: Bruto, limiteDoTexto = 300): Bruto {
     else if (valor && typeof valor === "object") saida[chave] = `objeto(${Object.keys(valor).slice(0, 12).join(",")})`;
     else if (typeof valor === "string" && valor.length > limiteDoTexto) saida[chave] = `${valor.slice(0, limiteDoTexto)}…`;
     else saida[chave] = valor;
+  }
+  return saida;
+}
+
+/** Os campos simples e, de cada objeto de dentro, os campos simples dele ("tipoArquivo.extensao"). */
+function abrirUmNivel(bruto: Bruto): Bruto {
+  const saida: Bruto = camposSimples(bruto);
+  for (const [chave, valor] of Object.entries(bruto)) {
+    const dentro = objeto(valor);
+    if (dentro) for (const [k, v] of Object.entries(camposSimples(dentro))) saida[`${chave}.${k}`] = v;
   }
   return saida;
 }
@@ -76,12 +88,13 @@ export function resumoDoTribunal(jtr: string, tribunal: Bruto): TribunalNoMapa {
   return {
     jtr,
     status: 200,
-    sigla: String(tribunal.sigla ?? ""),
-    nome: String(tribunal.nome ?? tribunal.descricao ?? ""),
+    sigla: String(tribunal.siglaTribunal ?? tribunal.sigla ?? ""),
+    nome: String(tribunal.nomeTribunal ?? tribunal.nome ?? ""),
     origem: objeto(tribunal.origemTipoDocumento)?.id === undefined ? null : Number(objeto(tribunal.origemTipoDocumento)!.id),
     funcionalidades: funcionalidadesBrutas.map((f) => String(objeto(f.funcionalidades)?.codigo ?? "?")),
     tipos,
     formularios,
+    tiposDeArquivo: lista(tribunal.tribunalTipoArquivo).map(objeto).filter((a): a is Bruto => Boolean(a)).map(abrirUmNivel),
     outros: camposSimples(tribunal),
     exemploDeTipo: tiposBrutos[0] ? camposSimples(tiposBrutos[0]) : null,
   };

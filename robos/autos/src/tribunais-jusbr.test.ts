@@ -5,9 +5,10 @@ import { TRIBUNAIS_DO_MAPA, mapaQueCabe, mapearTribunais, resumoDoTribunal, type
 vi.mock("node:timers/promises", () => ({ setTimeout: async () => undefined }));
 
 const TRT3 = {
-  sigla: "TRT3",
-  nome: "Tribunal Regional do Trabalho da 3ª Região",
-  jtr: "503",
+  siglaTribunal: "TRT3",
+  nomeTribunal: "Tribunal Regional do Trabalho da 3ª Região",
+  jtrTribunal: "503",
+  tribunalTipoArquivo: [{ id: 1, tamanhoMaximo: 3, tipoArquivo: { extensao: "pdf", mimeType: "application/pdf" } }],
   ativo: true,
   origemTipoDocumento: { id: 2, descricao: "Tribunal" },
   tribunalFuncionalidade: [
@@ -40,7 +41,9 @@ describe("mapa dos tribunais do Jus.br", () => {
     expect(resumo.formularios).toEqual([
       { id: 7, obrigatorio: true, formularioDinamico: { id: 3, descricao: "Dados do pagamento", estrutura: '{"campos":[{"nome":"valor","obrigatorio":true}]}' } },
     ]);
-    expect(resumo.outros).toMatchObject({ ativo: true, origemTipoDocumento: "objeto(id,descricao)", tribunalTipoDocumentos: "lista(2)" });
+    expect(resumo.outros).toMatchObject({ ativo: true, origemTipoDocumento: "objeto(id,descricao)", tribunalTipoDocumentos: "lista(2)", tribunalTipoArquivo: "lista(1)" });
+    expect(resumo.nome).toBe("Tribunal Regional do Trabalho da 3ª Região");
+    expect(resumo.tiposDeArquivo).toEqual([{ id: 1, tamanhoMaximo: 3, tipoArquivo: "objeto(extensao,mimeType)", "tipoArquivo.extensao": "pdf", "tipoArquivo.mimeType": "application/pdf" }]);
     expect(resumo.exemploDeTipo).toEqual({ id: 13971, nomeDocumento: "Manifestação", tipo: 1, funcionalidade: "objeto(codigo)", ordem: 3 });
   });
 
@@ -51,7 +54,7 @@ describe("mapa dos tribunais do Jus.br", () => {
         expect(digitos).toBe("00102363220215030142");
         caminhos.push(caminho);
         if (caminho.endsWith("=503")) return { status: 200, corpo: { dadosResposta: [TRT3] } };
-        if (caminho.endsWith("=826")) return { status: 200, corpo: { dadosResposta: [{ sigla: "TJSP", origemTipoDocumento: { id: 1 } }] } };
+        if (caminho.endsWith("=826")) return { status: 200, corpo: { dadosResposta: [{ siglaTribunal: "TJSP", origemTipoDocumento: { id: 1 } }] } };
         if (caminho.endsWith("=300")) return { status: 200, corpo: { dadosResposta: [] } };
         if (caminho.endsWith("=500")) throw new Error("A conexão caiu");
         if (caminho.startsWith("/v1/tipo/documento")) return { status: 200, corpo: { dadosResposta: { content: [{ id: 50, codigo: "50", descricao: "Petição" }] } } };

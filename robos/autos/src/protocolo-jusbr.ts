@@ -184,11 +184,14 @@ export function tiposDoTribunal(tribunal: Bruto, catalogo: unknown[], tpu: unkno
     const de = (tipos: number[]) => doTribunal.filter((t) => tipos.includes(Number(t.tipo))).map((t) => comoTipo(t, t.nomeDocumento)).filter(Boolean) as TipoDeDocumento[];
     // Justiça do Trabalho (TRT3, visto em 04/12): os 165 tipos vêm todos como de peça, e os de anexo se chamam
     // "ANEXO …" (ANEXO Documento Diverso, ANEXO Substabelecimento sem Reserva de Poderes…). Nunca vão na peça; sem
-    // lista própria de anexos, são eles os tipos dos anexos.
+    // lista própria de anexos, são eles os tipos dos anexos (o protocolo 2026-4-000000019798 passou assim).
+    // TJES, TJPA e TRF4 (mapa de 04/12) também só têm a lista da peça, sem "ANEXO …": os anexos usam a mesma lista.
     const principal = de([1, 3]);
     const anexos = de([2, 3]);
     const deAnexo = (t: TipoDeDocumento) => PREFIXO_ANEXO.test(semAcento(t.descricao));
-    return { origem, principal: principal.filter((t) => !deAnexo(t)), anexos: anexos.length ? anexos : principal.filter(deAnexo), anexoPadrao: null, formularios };
+    const comPrefixo = principal.filter(deAnexo);
+    const semPrefixo = principal.filter((t) => !deAnexo(t));
+    return { origem, principal: semPrefixo, anexos: anexos.length ? anexos : comPrefixo.length ? comPrefixo : semPrefixo, anexoPadrao: null, formularios };
   }
   return { origem, principal: doCatalogo, anexos: doCatalogo, anexoPadrao: doCatalogo.find((t) => String(t.codigo) === "401") ?? null, formularios };
 }
@@ -214,6 +217,12 @@ export function escolherTipo(tipos: TipoDeDocumento[], preferencias: (number | R
 }
 
 /** Tipos genéricos de anexo, se o nome do arquivo não sugerir um tipo próprio e a tela não tiver um padrão. */
+/**
+ * Renúncia ao mandato. Nunca só "renúncia": há "Renúncia de prazo" (TJES), "Renúncia ao prazo" e "Renúncia ao direito
+ * sobre o qual se funda a ação" nas listas (mapa de 04/12).
+ */
+const RENUNCIA_DE_MANDATO = /^renuncia de (mandato|poderes|procuracao)/;
+
 const ANEXO_GENERICO: RegExp[] = [/^documento de comprovacao/, /^outros documentos/, /^documento diverso/, /^documentos? diversos?/, /^outros/, /^documento$/];
 
 /**
@@ -225,13 +234,17 @@ export function preferenciasDoAnexo(nome: string): RegExp[] {
   const n = semAcento(nome);
   const especificas: RegExp[] = [];
   if (/subs/.test(n)) {
-    if (/sem[\W_]*reserva/.test(n)) especificas.push(/^substabelecimento sem reserva/);
-    else if (/com[\W_]*reserva/.test(n)) especificas.push(/^substabelecimento com reserva/);
+    // Também no meio do nome: "Procuração/Substabelecimento sem reserva de poderes" (TJES).
+    if (/sem[\W_]*reserva/.test(n)) especificas.push(/^substabelecimento sem reserva/, /substabelecimento sem reserva/);
+    else if (/com[\W_]*reserva/.test(n)) especificas.push(/^substabelecimento com reserva/, /substabelecimento com reserva/);
     especificas.push(/^substabelecimento$/);
   }
-  if (/procura/.test(n)) especificas.push(/^procuracao/);
-  if (/renuncia/.test(n)) especificas.push(/renuncia/);
-  if (/contrato|estatuto|social/.test(n)) especificas.push(/^(contrato social|estatuto|ato constitutivo)/);
+  // "PROCURAÇÃO RÉU" (TJRS) e "PROCURAÇÃO AUTOR" (TJTO) dependem do lado do cliente: pelo nome do arquivo, nunca.
+  if (/procura/.test(n)) especificas.push(/^procuracao(?!.*\b(autor|reu|requerente|requerido|recorrente|recorrido)\b)/, /instrumento de procuracao/);
+  if (/renuncia/.test(n)) especificas.push(/renuncia de (mandato|poderes|procuracao)/);
+  // Uma preferência por vez: numa lista com os dois, "contrato social" não pode virar "Estatuto" (TRT1, TJ da TPU).
+  if (/estatuto/.test(n)) especificas.push(/^estatuto/, /^contrato social/, /^ato constitutivo/);
+  else if (/contrato|social/.test(n)) especificas.push(/^contrato social/, /^ato constitutivo/, /^estatuto/);
   return especificas;
 }
 
@@ -254,7 +267,7 @@ export function tiposDoCatalogo(catalogo: unknown[]): TipoDeDocumento[] {
 /** O tipo da petição ("Juntada de Petição de") pelo tipo da mala: renúncia e substabelecimento, se o catálogo tiver. */
 export function preferenciasDaPeticao(tipoDaMala: string): (number | RegExp)[] {
   const t = semAcento(tipoDaMala);
-  if (t.includes("renuncia")) return [/^renuncia de (mandato|poderes|procuracao)/, /^renuncia/, TIPO_PETICAO_OUTRAS];
+  if (t.includes("renuncia")) return [RENUNCIA_DE_MANDATO, TIPO_PETICAO_OUTRAS];
   if (t.includes("subs")) return [/^substabelecimento/, TIPO_PETICAO_OUTRAS];
   return [TIPO_PETICAO_OUTRAS];
 }
@@ -266,7 +279,7 @@ export function preferenciasDaPeticao(tipoDaMala: string): (number | RegExp)[] {
  */
 function pecaDaMala(tipoDaMala: string): RegExp[] {
   const t = semAcento(tipoDaMala);
-  if (t.includes("renuncia")) return [/^renuncia de (mandato|poderes|procuracao)/, /^renuncia/, /^apresentacao de renuncia/];
+  if (t.includes("renuncia")) return [RENUNCIA_DE_MANDATO, /renuncia de (mandato|poderes|procuracao)/, /^apresentacao de renuncia de (mandato|poderes|procuracao)/];
   if (t.includes("subs")) {
     const variante = /sem reserva/.test(t) ? "sem" : /com reserva/.test(t) ? "com" : null;
     return [
