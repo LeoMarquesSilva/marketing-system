@@ -1,5 +1,5 @@
 import { dataPorExtenso } from "./datas";
-import type { Decisao, Item, Lote, Rota, SituacaoJusbr, StatusProtocolo } from "./tipos";
+import type { Decisao, Item, Lote, Modelo, Rota, SituacaoJusbr, StatusProtocolo } from "./tipos";
 
 /** Para comparar nomes: sem acento, minúsculo, espaços simples. */
 export function chaveDeNome(nome: string | null | undefined): string {
@@ -93,6 +93,53 @@ export function valoresDoItem(lote: Pick<Lote, "grupoCliente" | "anexos">, item:
     ANEXOS: textoDosAnexos(lote.anexos.length),
     DATA: dataPorExtenso(dia),
   };
+}
+
+/** A mala com o modelo precisa de anexo: marcado assim, ou o texto cita os anexos ({{ANEXOS}}, senão sai "()"). */
+export function modeloExigeAnexo(modelo: Pick<Modelo, "anexoObrigatorio" | "campos">): boolean {
+  return modelo.anexoObrigatorio !== false || modelo.campos.some((c) => c.toUpperCase() === "ANEXOS");
+}
+
+const EMPRESA_NO_TEXTO = /\b(?:LTDA|Ltda|EIRELI|Eireli)\b|\bS\.\s?A\.|\bS\/A\b/;
+const DOC_NO_TEXTO = /\bDOC\.?\s*\d{1,2}\b/gi;
+const CNJ_NO_TEXTO = /\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/;
+
+/** Até ~50 letras antes do achado (começando numa palavra), para o aviso mostrar onde está. */
+function trechoAte(texto: string, inicio: number, fim: number): string {
+  const linha = texto.lastIndexOf("\n", inicio - 1) + 1;
+  let de = Math.max(linha, inicio - 50);
+  if (de > linha) {
+    const espaco = texto.indexOf(" ", de);
+    de = espaco !== -1 && espaco < inicio ? espaco + 1 : de;
+  }
+  return `${de > linha ? "…" : ""}${texto.slice(de, fim)}`;
+}
+
+/**
+ * O que sairia errado em toda peça de um modelo: nome de parte, anexos ou processo escritos à mão no texto (como na
+ * Reiteração de Renúncia de 04/12, que foi com o cliente e os DOC1–3 de outra petição). `textoFixo` é o texto sem os
+ * campos (`textoFixoDoModelo`). Só avisa: quem decide é a controladoria.
+ */
+export function avisosDoModelo(modelo: Pick<Modelo, "anexoObrigatorio" | "campos">, textoFixo: string): string[] {
+  const avisos: string[] = [];
+  const campos = new Set(modelo.campos.map((c) => c.toUpperCase()));
+  if (!campos.has("CLIENTE")) {
+    avisos.push("Não usa o campo CLIENTE: o nome da parte fica escrito no texto e sai igual em todas as peças. Troque o nome por {{CLIENTE}}.");
+  }
+  const empresa = EMPRESA_NO_TEXTO.exec(textoFixo);
+  if (empresa) {
+    avisos.push(`O texto tem um nome de empresa escrito à mão ("${trechoAte(textoFixo, empresa.index, empresa.index + empresa[0].length)}"). O nome da parte deve vir do campo {{CLIENTE}}.`);
+  }
+  const docs = [...new Set([...textoFixo.matchAll(DOC_NO_TEXTO)].map((m) => m[0]))];
+  if (docs.length) {
+    avisos.push(`O texto cita ${docs.join(", ")} escrito à mão. Use o campo {{ANEXOS}}, que numera os anexos de cada mala; se a peça vai sem anexo, tire a citação.`);
+  }
+  const cnj = CNJ_NO_TEXTO.exec(textoFixo);
+  if (cnj) avisos.push(`O texto tem o processo ${cnj[0]} escrito à mão. Use o campo N_CNJ.`);
+  if (campos.has("ANEXOS") && modelo.anexoObrigatorio === false) {
+    avisos.push("Usa o campo ANEXOS: a mala com este modelo vai pedir anexo, mesmo marcado como anexo opcional.");
+  }
+  return avisos;
 }
 
 /** O que a controladoria precisa olhar antes de validar um processo que recebe. */

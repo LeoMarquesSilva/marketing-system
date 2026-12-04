@@ -1,6 +1,17 @@
 import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
-import { camposDoModelo, camposDoXml, dataPorExtenso, formatarDataWord, preencherModelo, preencherXml, trocarNoModelo, trocarTextoNoParagrafo } from "./docx";
+import {
+  camposDoModelo,
+  camposDoXml,
+  dataPorExtenso,
+  formatarDataWord,
+  preencherModelo,
+  preencherXml,
+  textoFixoDoModelo,
+  textoFixoDoXml,
+  trocarNoModelo,
+  trocarTextoNoParagrafo,
+} from "./docx";
 
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
 
@@ -89,5 +100,21 @@ describe("preencherModelo", () => {
 
   it("recusa o que não é .docx", async () => {
     await expect(camposDoModelo(new TextEncoder().encode("não é zip"))).rejects.toThrow(/docx/);
+  });
+});
+
+describe("texto fixo do modelo (conferência do cadastro)", () => {
+  it("tira os campos do Word e marca o {{CAMPO}}, um parágrafo por linha", () => {
+    const xml =
+      `<w:p><w:r><w:t>Processo nº. </w:t></w:r>${campo("MERGEFIELD N_CNJ", "«N_CNJ»")}</w:p>` +
+      `<w:p><w:r><w:t xml:space="preserve">ex procurador de </w:t></w:r><w:r><w:t>{{</w:t></w:r><w:r><w:t>cliente}}</w:t></w:r><w:r><w:t>, nos autos</w:t></w:r></w:p>` +
+      `<w:p><w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>` +
+      `<w:p><w:r><w:t>Campinas/SP, </w:t></w:r>${campo(`TIME \\@ "d 'de' MMMM 'de' yyyy"`, "4 de dezembro de 2026")}<w:r><w:t>.</w:t></w:r></w:p>`;
+    expect(textoFixoDoXml(xml)).toBe("Processo nº.\nex procurador de «CLIENTE», nos autos\nCampinas/SP, .");
+  });
+
+  it("lê o corpo do .docx", async () => {
+    const modelo = await docx(`<w:p><w:r><w:t>de Everel Do Brasil Ltda (DOC1)</w:t></w:r></w:p>`);
+    expect(await textoFixoDoModelo(modelo)).toBe("de Everel Do Brasil Ltda (DOC1)");
   });
 });

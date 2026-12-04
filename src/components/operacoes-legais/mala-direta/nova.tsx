@@ -8,12 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MALA_DIRETA_MODELOS_PATH } from "@/lib/access-control";
 import type { GrupoDoSioe, PastaDoGrupo, ProcessoForaDaMala } from "@/lib/mala-direta/lotes-server";
-import { cnjsDoTexto, separarNomes } from "@/lib/mala-direta/regras";
+import { cnjsDoTexto, modeloExigeAnexo, separarNomes } from "@/lib/mala-direta/regras";
 import { LIMITE_ARQUIVO_MB, ROTULO_ROTA, rotuloDoTipo, type Modelo } from "@/lib/mala-direta/tipos";
 import { cn } from "@/lib/utils";
 import { Seletor, SeletorBusca } from "../vistagem/seletor";
 import { Aviso, Selo } from "../vistagem/ui";
-import { AcessoMalaDireta, PdfPaginas, ROTA_MALA, abrirPdf, baixar, enviarArquivo, malaApi, mensagemDeErro } from "./comum";
+import { AcessoMalaDireta, AvisosDoModelo, PdfPaginas, ROTA_MALA, abrirPdf, baixar, enviarArquivo, malaApi, mensagemDeErro } from "./comum";
 
 /**
  * Nova mala direta (o pedido do jurídico), no formato da tela de Certificados: à esquerda o modelo, o grupo cliente,
@@ -138,7 +138,8 @@ function Nova() {
   const pastaAtual = pastas?.[indice] ?? null;
   const anexosProntos = anexos.filter((a) => a.path);
   // O modelo diz se a mala precisa de anexo (a Reiteração de Renúncia vai sem). Sem anexo, a prévia não inventa DOC1.
-  const exigeAnexo = modelos?.find((m) => m.id === modeloId)?.anexoObrigatorio !== false;
+  const modeloEscolhido = modelos?.find((m) => m.id === modeloId);
+  const exigeAnexo = modeloEscolhido ? modeloExigeAnexo(modeloEscolhido) : true;
   const anexosDaPrevia = exigeAnexo ? Math.max(1, anexosProntos.length) : anexosProntos.length;
 
   // Prévia da peça da pasta escolhida (o modelo preenchido e convertido em PDF pelo SharePoint).
@@ -274,6 +275,14 @@ function Nova() {
               opcoes={(modelos ?? []).map((m) => ({ valor: m.id, rotulo: m.nome, descricao: rotuloDoTipo(m.tipo) }))}
             />
           )}
+          {modeloEscolhido?.avisos.length ? (
+            <div className="mt-3 space-y-1">
+              <AvisosDoModelo avisos={modeloEscolhido.avisos} />
+              <p className="text-xs text-muted-foreground">
+                {trata ? "Corrija o .docx em Modelos (Trocar arquivo) antes de pedir." : "Avise a controladoria antes de pedir: o modelo precisa ser corrigido."}
+              </p>
+            </div>
+          ) : null}
         </Bloco>
 
         <Bloco titulo="Grupo cliente" descricao="O Orquestra traz todas as pastas do grupo no VIOS (pela base do SIOE, atualizada todo dia).">

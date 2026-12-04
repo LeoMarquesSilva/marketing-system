@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { CAMPOS_DO_MODELO, TIPOS_DE_MODELO, rotuloDoTipo, type Modelo } from "@/lib/mala-direta/tipos";
 import { Seletor } from "../vistagem/seletor";
 import { Aviso, Campo, Carregando, Painel, PainelTopo, Secao, Selo, Vazio } from "../vistagem/ui";
-import { AcessoMalaDireta, enviarArquivo, malaApi, mensagemDeErro, quando } from "./comum";
+import { AcessoMalaDireta, AvisosDoModelo, enviarArquivo, malaApi, mensagemDeErro, quando } from "./comum";
 
 /** Os modelos .docx da Mala Direta: a controladoria cadastra, troca o arquivo e desativa. */
 export function ModelosMalaDireta() {
@@ -53,7 +53,11 @@ function Modelos() {
     try {
       const path = await enviarArquivo("modelo", arquivo);
       const criado = await malaApi.post<Modelo>("/modelos", { nome: nome.trim(), tipo, path, arquivoNome: arquivo.name, anexoObrigatorio: exigeAnexo });
-      setAviso(`Modelo "${criado.nome}" cadastrado com os campos ${criado.campos.join(", ")}${criado.anexoObrigatorio ? "" : " (anexo opcional)"}.`);
+      setAviso(
+        `Modelo "${criado.nome}" cadastrado com os campos ${criado.campos.join(", ")}${criado.anexoObrigatorio ? "" : " (anexo opcional)"}.${
+          criado.avisos.length ? " Confira os avisos no modelo antes de usar." : ""
+        }`
+      );
       setNome("");
       setTipo("");
       setArquivo(null);
@@ -72,8 +76,8 @@ function Modelos() {
     setErro(null);
     setAviso(null);
     try {
-      await malaApi.patch(`/modelos/${modelo.id}`, corpo);
-      setAviso(sucesso);
+      const alterado = await malaApi.patch<Modelo>(`/modelos/${modelo.id}`, corpo);
+      setAviso(`${sucesso}${alterado.avisos.length ? " Confira os avisos no modelo antes de usar." : ""}`);
       await carregar();
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -146,6 +150,7 @@ function Modelos() {
                         </Selo>
                       ))}
                     </div>
+                    <AvisosDoModelo avisos={m.avisos} className="mt-2" />
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
                     {ocupado === m.id || trocando === m.id ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
@@ -230,3 +235,4 @@ function Modelos() {
     </div>
   );
 }
+

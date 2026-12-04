@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSioeClient } from "@/lib/sioe-sync-server";
 import { padraoSemAcento } from "@/lib/vistagem/sioe";
-import { chaveDeNome, digitosDoCnj, ehDoResponsavel, juntarPorProcesso, mascaraCnj, nomeSeguro, rotaDoSistema, separarNomes } from "./regras";
+import { chaveDeNome, digitosDoCnj, ehDoResponsavel, juntarPorProcesso, mascaraCnj, modeloExigeAnexo, nomeSeguro, rotaDoSistema, separarNomes } from "./regras";
 import { sondarDeNovo } from "./robo-server";
 import { BUCKET, MalaDiretaError, conversorConfigurado, db, exigirQueTrata, falhou, registrar, texto, urlDeEnvio } from "./server";
 import {
@@ -595,11 +595,11 @@ export async function criarLote(corpo: Record<string, unknown>, ator: Ator): Pro
   const anexos = anexosValidos(corpo.anexos);
   if (!modeloId) throw new MalaDiretaError("Escolha o modelo da petição.", 400);
   if (!grupo) throw new MalaDiretaError("Escolha o grupo cliente.", 400);
-  const { data: modelo, error: erroModelo } = await db().from("mala_direta_modelos").select("id, nome, tipo, ativo, anexo_obrigatorio").eq("id", modeloId).maybeSingle();
+  const { data: modelo, error: erroModelo } = await db().from("mala_direta_modelos").select("id, nome, tipo, ativo, anexo_obrigatorio, campos").eq("id", modeloId).maybeSingle();
   if (erroModelo) falhou("ler o modelo", erroModelo);
   if (!modelo || modelo.ativo === false) throw new MalaDiretaError("Modelo não encontrado ou desativado.", 400);
-  // O modelo diz se a mala precisa de anexo (a Reiteração de Renúncia vai sem).
-  if (modelo.anexo_obrigatorio !== false && anexos.length === 0) throw new MalaDiretaError("Anexe o documento que acompanha a petição (substabelecimento, notificação…).", 400);
+  // O modelo diz se a mala precisa de anexo (a Reiteração de Renúncia vai sem); o texto que cita {{ANEXOS}} sempre precisa.
+  if (modeloExigeAnexo({ anexoObrigatorio: modelo.anexo_obrigatorio !== false, campos: (modelo.campos as string[] | null) ?? [] }) && anexos.length === 0) throw new MalaDiretaError("Anexe o documento que acompanha a petição (substabelecimento, notificação…).", 400);
 
   const grupos = await listarGrupos();
   const doSioe = grupos.find((g) => g.grupo === grupo) ?? grupos.find((g) => chaveDeNome(g.grupo) === chaveDeNome(grupo));

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   alertasDoItem,
+  avisosDoModelo,
+  modeloExigeAnexo,
   cnjConfere,
   cnjsDoTexto,
   cnjsRepetidos,
@@ -241,5 +243,41 @@ describe("motivoDeNaoIrAoRobo", () => {
     expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "eproc" })).toMatch(/eproc/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "stj" })).toMatch(/STJ/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "nao_permite" })).toMatch(/não deixa/);
+  });
+});
+
+describe("conferência do texto do modelo", () => {
+  // O texto da Reiteração de Renúncia cadastrada em 04/12 (o cliente e os anexos de outra petição, escritos à mão).
+  const REITERACAO_04_12 =
+    "Processo nº.\nGustavo Bismarchi Motta e Ricardo Viscardi Pires, na qualidade de ex procurador de Anselmo Rogerio Sacramento e Everel Do Brasil Ltda, nos autos do processo em epígrafe, vêm, respeitosamente, à presença de Vossa Excelência, requerer a Renúncia de Poderes, devidamente comunicada conforme descrito em documentos anexos (DOC1, DOC2, DOC3).";
+
+  it("a Reiteração de 04/12: sem CLIENTE, empresa e DOC1–3 escritos à mão", () => {
+    const avisos = avisosDoModelo({ campos: ["N_CNJ"], anexoObrigatorio: false }, REITERACAO_04_12);
+    expect(avisos).toHaveLength(3);
+    expect(avisos[0]).toMatch(/não usa o campo CLIENTE/i);
+    expect(avisos[1]).toContain('"…de Anselmo Rogerio Sacramento e Everel Do Brasil Ltda"');
+    expect(avisos[2]).toContain("DOC1, DOC2, DOC3");
+  });
+
+  it("os modelos certos (Substabelecimento e Renúncia) não têm aviso", () => {
+    const subs = "Gustavo Bismarchi Motta e Ricardo Viscardi Pires, patronos constituídos por «CLIENTE», nos autos do processo em epígrafe…\nOAB/SP 275.477";
+    expect(avisosDoModelo({ campos: ["N_CNJ", "CLIENTE"], anexoObrigatorio: true }, subs)).toEqual([]);
+    const renuncia = "na qualidade de ex procurador de «CLIENTE», … conforme descrito em documentos anexos («ANEXOS»).";
+    expect(avisosDoModelo({ campos: ["N_CNJ", "CLIENTE", "ANEXOS"], anexoObrigatorio: true }, renuncia)).toEqual([]);
+  });
+
+  it("processo escrito à mão e ANEXOS num modelo de anexo opcional", () => {
+    const avisos = avisosDoModelo({ campos: ["N_CNJ", "CLIENTE", "ANEXOS"], anexoObrigatorio: false }, "nos autos 0010236-32.2021.5.03.0142 («ANEXOS»)");
+    expect(avisos).toEqual([expect.stringContaining("0010236-32.2021.5.03.0142"), expect.stringMatching(/vai pedir anexo/)]);
+  });
+
+  it("não confunde palavras comuns com empresa ou anexo", () => {
+    expect(avisosDoModelo({ campos: ["N_CNJ", "CLIENTE"], anexoObrigatorio: true }, "requer-me a juntada do documento; Sociedade de Advogados; OAB/SP")).toEqual([]);
+  });
+
+  it("o texto que cita {{ANEXOS}} sempre precisa de anexo", () => {
+    expect(modeloExigeAnexo({ campos: ["N_CNJ"], anexoObrigatorio: false })).toBe(false);
+    expect(modeloExigeAnexo({ campos: ["N_CNJ", "ANEXOS"], anexoObrigatorio: false })).toBe(true);
+    expect(modeloExigeAnexo({ campos: ["N_CNJ"], anexoObrigatorio: true })).toBe(true);
   });
 });

@@ -46,13 +46,14 @@ import {
   type Decisao,
   type Item,
   type LoteComItens,
+  type Modelo,
   type SituacaoJusbr,
   type StatusLote,
 } from "@/lib/mala-direta/tipos";
 import { cn } from "@/lib/utils";
 import { Seletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Secao, Selo, Vazio, type TomSelo } from "../vistagem/ui";
-import { AcessoMalaDireta, Andamento, PdfPaginas, ROTA_MALA, SeloProtocolo, SeloStatusLote, abrirPdf, baixar, dataCurta, enviarArquivo, malaApi, mensagemDeErro, quando } from "./comum";
+import { AcessoMalaDireta, Andamento, AvisosDoModelo, PdfPaginas, ROTA_MALA, SeloProtocolo, SeloStatusLote, abrirPdf, baixar, dataCurta, enviarArquivo, malaApi, mensagemDeErro, quando } from "./comum";
 
 /**
  * Uma mala direta: a conferência do jurídico (cada advogado diz quais dos seus processos recebem), a validação da
@@ -565,11 +566,31 @@ function ResumoJusbr({ recebem, salvando, onConsultar }: { recebem: Item[]; salv
 
 /* ------------------------------------------------------------------ ações da etapa (controladoria) */
 
+/** Os avisos do texto do modelo da mala (nome de parte, DOC1 escritos à mão), lidos uma vez para a validação. */
+function useAvisosDoModelo(modeloId: string | null): string[] {
+  const [avisos, setAvisos] = useState<{ modeloId: string; avisos: string[] } | null>(null);
+  useEffect(() => {
+    if (!modeloId) return;
+    let vivo = true;
+    malaApi
+      .get<{ modelos: Modelo[] }>("/modelos")
+      .then((r) => {
+        if (vivo) setAvisos({ modeloId, avisos: r.modelos.find((m) => m.id === modeloId)?.avisos ?? [] });
+      })
+      .catch(() => undefined);
+    return () => {
+      vivo = false;
+    };
+  }, [modeloId]);
+  return modeloId && avisos?.modeloId === modeloId ? avisos.avisos : [];
+}
+
 function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
   const { dados, salvando, trabalho, setTrabalho, parar, setErro, setAviso, carregar, recebem } = props;
   const { lote, trata } = dados;
   // A validação manda os processos ao robô do Jus.br protocolar: pede confirmação antes.
   const [confirmarValidacao, setConfirmarValidacao] = useState(false);
+  const avisosDoModelo = useAvisosDoModelo(trata && lote.status === "validacao" ? lote.modeloId : null);
   if (!trata) {
     if (lote.status === "validacao") return <Aviso tom="info">A conferência terminou. A controladoria está gerando e validando as peças.</Aviso>;
     if (lote.status === "validado") return <Aviso tom="info">Validada pela controladoria em {quando(lote.validadoEm)}. Os protocolos aparecem em cada processo.</Aviso>;
@@ -696,6 +717,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             {vaoAoRobo ? "Validar e protocolar" : "Validar e criar a pasta no SharePoint"}
           </Button>
         </div>
+        {avisosDoModelo.length ? <AvisosDoModelo avisos={avisosDoModelo} className="mx-5 mb-4" /> : null}
         <Dialog open={confirmarValidacao} onOpenChange={(v) => (!v && !salvando ? setConfirmarValidacao(false) : null)}>
           <DialogContent className="sm:max-w-lg">
             <DialogHeader>
@@ -710,6 +732,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
                 {recebem.length - vaoAoRobo} processo(s) não saem direto no Jus.br (eproc, STJ, rota manual ou sem peça): o protocolo desses é à mão.
               </Aviso>
             ) : null}
+            {avisosDoModelo.length ? <AvisosDoModelo avisos={avisosDoModelo} /> : null}
             <Aviso tom="alerta">Protocolo não se desfaz. Confira as peças na prévia antes.</Aviso>
             <DialogFooter>
               <Button variant="ghost" onClick={() => setConfirmarValidacao(false)} disabled={salvando}>

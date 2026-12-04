@@ -52,6 +52,8 @@ export interface Modelo {
   criadoPor: string | null;
   criadoEm: string;
   atualizadoEm: string;
+  /** O que sairia errado em toda peça (nome de parte, DOC1 ou processo escritos à mão no texto). */
+  avisos: string[];
 }
 
 export interface SharePointDoLote {

@@ -1,7 +1,8 @@
 import "server-only";
 
-import { camposDoModelo } from "./docx";
+import { camposDoModelo, textoFixoDoModelo } from "./docx";
 import { esquecerModelo } from "./pecas-server";
+import { avisosDoModelo } from "./regras";
 import { MalaDiretaError, baixarDoBucket, db, exigirQueTrata, falhou, texto, urlAssinada } from "./server";
 import { NOMES_DOS_CAMPOS, TIPOS_DE_MODELO, type Ator, type Modelo } from "./tipos";
 
@@ -21,8 +22,24 @@ interface ModeloRow {
   atualizado_em: string;
 }
 
-function paraModelo(row: ModeloRow): Modelo {
-  return {
+/** O texto fixo de cada arquivo (o arquivo de um caminho não muda: trocar o modelo sobe um caminho novo). */
+const textosFixos = new Map<string, string>();
+
+async function textoFixoDoArquivo(path: string): Promise<string | null> {
+  const guardado = textosFixos.get(path);
+  if (guardado !== undefined) return guardado;
+  try {
+    const texto = await textoFixoDoModelo(await baixarDoBucket(path));
+    textosFixos.set(path, texto);
+    return texto;
+  } catch {
+    return null;
+  }
+}
+
+/** O modelo com os avisos do texto (nome de parte, DOC1 ou processo escritos à mão). */
+async function paraModelo(row: ModeloRow): Promise<Modelo> {
+  const base = {
     id: row.id,
     nome: row.nome,
     tipo: row.tipo,
@@ -34,6 +51,8 @@ function paraModelo(row: ModeloRow): Modelo {
     criadoEm: row.criado_em,
     atualizadoEm: row.atualizado_em,
   };
+  const texto = await textoFixoDoArquivo(row.arquivo_path);
+  return { ...base, avisos: texto === null ? ["Não foi possível ler o .docx do modelo para conferir o texto."] : avisosDoModelo(base, texto) };
 }
 
 export async function listarModelos(ator: Ator): Promise<{ modelos: Modelo[]; trata: boolean }> {
@@ -41,7 +60,7 @@ export async function listarModelos(ator: Ator): Promise<{ modelos: Modelo[]; tr
   if (!ator.trata) consulta = consulta.eq("ativo", true);
   const { data, error } = await consulta;
   if (error) falhou("listar os modelos", error);
-  return { modelos: ((data ?? []) as ModeloRow[]).map(paraModelo), trata: ator.trata };
+  return { modelos: await Promise.all(((data ?? []) as ModeloRow[]).map(paraModelo)), trata: ator.trata };
 }
 
 function tipoValido(valor: unknown): string {
@@ -55,7 +74,9 @@ async function camposConferidos(path: string): Promise<string[]> {
   if (!/^modelos\/[0-9a-f-]{36}\/[^/]+\.docx$/i.test(path)) throw new MalaDiretaError("Arquivo do modelo inválido. Envie de novo.", 400);
   let campos: string[];
   try {
-    campos = await camposDoModelo(await baixarDoBucket(path));
+    const bytes = await baixarDoBucket(path);
+    campos = await camposDoModelo(bytes);
+    textosFixos.set(path, await textoFixoDoModelo(bytes));
   } catch (erro) {
     throw new MalaDiretaError(erro instanceof Error ? erro.message : "Não foi possível ler o modelo.", 400);
   }
@@ -89,7 +110,7 @@ export async function criarModelo(corpo: Record<string, unknown>, ator: Ator): P
     .select("*")
     .single();
   if (error) falhou("criar o modelo", error);
-  return paraModelo(data as ModeloRow);
+  return await paraModelo(data as ModeloRow);
 }
 
 /** Muda nome, tipo, ativo, se exige anexo ou o arquivo: { nome?, tipo?, ativo?, anexoObrigatorio?, path?, arquivoNome? }. */
@@ -114,7 +135,7 @@ export async function alterarModelo(id: string, corpo: Record<string, unknown>, 
   if (error) falhou("alterar o modelo", error);
   if (!data) throw new MalaDiretaError("Modelo não encontrado.", 404);
   esquecerModelo(id);
-  return paraModelo(data as ModeloRow);
+  return await paraModelo(data as ModeloRow);
 }
 
 /** Link (10 min) para baixar o .docx do modelo. */

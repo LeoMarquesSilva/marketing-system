@@ -200,6 +200,30 @@ function preencherCamposSimples(xml: string, valores: ValoresDoModelo, dia: stri
   });
 }
 
+/**
+ * O texto escrito à mão no corpo, um parágrafo por linha: o que sai igual em toda peça. Os campos do Word (MERGEFIELD,
+ * data, página) ficam de fora e o `{{CAMPO}}` vira «CAMPO», para a conferência do modelo não confundir campo com texto.
+ */
+export function textoFixoDoXml(xml: string): string {
+  const linhas: string[] = [];
+  for (const paragrafo of xml.match(PARAGRAFO) ?? []) {
+    let profundidade = 0;
+    let texto = "";
+    for (const m of paragrafo.replace(/<w:fldSimple\s[\s\S]*?<\/w:fldSimple>/g, "").matchAll(RUN)) {
+      const tipo = m[0].match(/<w:fldChar[^>]*w:fldCharType="(\w+)"/)?.[1];
+      if (tipo === "begin") profundidade++;
+      else if (tipo === "end") profundidade = Math.max(0, profundidade - 1);
+      else if (profundidade === 0) texto += textoDoRun(m[0]);
+    }
+    const limpo = texto
+      .replace(MARCADOR, (_, nome: string) => `«${nome.toUpperCase()}»`)
+      .replace(/\s+/g, " ")
+      .trim();
+    if (limpo) linhas.push(limpo);
+  }
+  return linhas.join("\n");
+}
+
 async function abrir(modelo: Uint8Array | ArrayBuffer): Promise<JSZip> {
   try {
     return await JSZip.loadAsync(modelo);
@@ -217,6 +241,14 @@ export async function camposDoModelo(modelo: Uint8Array | ArrayBuffer): Promise<
     for (const campo of camposDoXml(await zip.file(nome)!.async("string"))) nomes.add(campo);
   }
   return [...nomes];
+}
+
+/** O texto escrito à mão no corpo de um modelo .docx (veja `textoFixoDoXml`). */
+export async function textoFixoDoModelo(modelo: Uint8Array | ArrayBuffer): Promise<string> {
+  const zip = await abrir(modelo);
+  const corpo = zip.file("word/document.xml");
+  if (!corpo) throw new Error("O arquivo não é um .docx válido (falta word/document.xml).");
+  return textoFixoDoXml(await corpo.async("string"));
 }
 
 /**
