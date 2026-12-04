@@ -171,6 +171,7 @@ describe("motivoDeNaoIrAoRobo", () => {
     expect(motivoDeNaoIrAoRobo({ ...pronto, decisao: "nao_recebe" })).toMatch(/não recebe/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, temPeca: false })).toMatch(/peça/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, rota: "manual" })).toMatch(/manual/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, rota: "eproc" })).toMatch(/eproc/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "fila" })).toMatch(/fila/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "protocolada" })).toMatch(/protocolada/);
   });

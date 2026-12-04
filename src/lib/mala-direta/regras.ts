@@ -243,6 +243,7 @@ export function motivoDeNaoIrAoRobo(p: ProcessoParaORobo): string | null {
   if (p.decisao !== "recebe") return "não recebe a mala direta";
   if (!p.cnj) return "não tem CNJ";
   if (p.rota === "manual") return "a rota é manual";
+  if (p.rota === "eproc") return "a rota é o eproc: protocole à mão";
   if (!p.temPeca) return "a peça ainda não foi gerada";
   if (!PODE_IR_AO_ROBO.includes(p.protocoloStatus)) return `o protocolo está como "${p.protocoloStatus}"`;
   if (p.jusbrSituacao === "eproc") return "no Jus.br a petição termina no eproc: protocole à mão";

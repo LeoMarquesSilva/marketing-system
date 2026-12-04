@@ -28,10 +28,11 @@ export interface SondagemJusbr {
 }
 export type StatusProtocolo = "aguardando" | "fila" | "protocolando" | "rascunho" | "protocolada" | "juntada" | "recusada" | "erro" | "manual";
 
-/** O que a controladoria pede ao robô do Jus.br: montar o rascunho e parar, ou protocolar. */
+/**
+ * O que o robô do Jus.br faz com o processo. Desde 04/12/2026 a tela só manda "protocolar" (a validação é a ordem de
+ * protocolar); "rascunho" (montar e parar) fica no robô para quem precisar.
+ */
 export type ModoDoProtocolo = "rascunho" | "protocolar";
-
-export const ROTULO_MODO: Record<ModoDoProtocolo, string> = { rascunho: "Montar o rascunho no Jus.br", protocolar: "Protocolar pelo robô" };
 
 export interface Anexo {
   path: string;

@@ -1,15 +1,16 @@
 import "server-only";
 
-import { detalheDoLote, lerItensRow, lerLoteRow, type ItemRow } from "./lotes-server";
+import { detalheDoLote, lerItensRow, lerLoteRow, validar, type ItemRow } from "./lotes-server";
 import { concluirSePronto, enviarComprovante } from "./sharepoint-server";
 import { MalaDiretaError, baixarDoBucket, db, exigirQueTrata, falhou, registrar, texto, urlAssinada } from "./server";
 import { PODE_IR_AO_ROBO, motivoDeNaoIrAoRobo, nomeDoComprovante } from "./regras";
-import { ROTULO_MODO, type Ator, type LoteComItens, type ModoDoProtocolo } from "./tipos";
+import type { Ator, LoteComItens } from "./tipos";
 
 /**
  * O protocolo de cada processo. A controladoria protocola à mão (no Jus.br ou no sistema do tribunal) e registra aqui o
- * número e o comprovante, ou manda o processo ao robô do Jus.br (fase 2), que monta o rascunho ou protocola e devolve
- * o recibo (robo-protocolo-server). Nos dois casos o comprovante vai para a subpasta do processo no SharePoint.
+ * número e o comprovante, ou o robô do Jus.br (fase 2) protocola e devolve o recibo (robo-protocolo-server). Decisão do
+ * escritório (04/12/2026): a validação da controladoria é a ordem de protocolar; os processos que saem direto no portal
+ * vão para a fila do robô na validação. Nos dois casos o comprovante vai para a subpasta do processo no SharePoint.
  */
 
 async function lerItem(loteId: string, itemId: string): Promise<ItemRow> {
@@ -86,31 +87,49 @@ function motivoDoItem(item: ItemRow): string | null {
   });
 }
 
+/** Põe na fila do robô (para protocolar) os processos que podem ir; devolve quantos foram. */
+async function colocarNaFila(loteId: string, itens: ItemRow[], quem: string, acao: string): Promise<number> {
+  const podem = itens.filter((i) => !motivoDoItem(i));
+  if (!podem.length) return 0;
+  const { data, error } = await db()
+    .from("mala_direta_itens")
+    .update({ protocolo_status: "fila", protocolo_modo: "protocolar", protocolo_erro: null, protocolo_reservado_em: null, tentativas: 0, atualizado_em: new Date().toISOString() })
+    .in("id", podem.map((i) => i.id))
+    .in("protocolo_status", PODE_IR_AO_ROBO)
+    .select("id");
+  if (error) falhou("mandar os processos ao robô", error);
+  const n = data?.length ?? 0;
+  if (n) await registrar(loteId, quem, acao, n === 1 ? (podem[0]!.cnj ?? podem[0]!.ci ?? "1 processo") : `${n} processos para protocolar`, n === 1 ? podem[0]!.id : null);
+  return n;
+}
+
 /**
- * A controladoria manda processos ao robô do Jus.br: { modo: "rascunho" | "protocolar", itemIds? } (sem itemIds, todos
- * os que podem). É a autorização de cada protocolo: o robô só mexe no que está na fila.
+ * Validação da controladoria = ordem de protocolar (decisão de 04/12/2026): valida (lotes-server) e manda ao robô do
+ * Jus.br os processos que saem direto no portal. O robô só pega depois que a pasta da mala existir no SharePoint.
+ */
+export async function validarEMandarAoRobo(loteId: string, ator: Ator): Promise<LoteComItens> {
+  const estava = (await lerLoteRow(loteId)).status;
+  const lote = await validar(loteId, ator);
+  if (estava !== "validacao" || lote.lote.status !== "validado") return lote;
+  const enviados = await colocarNaFila(loteId, await lerItensRow(loteId), ator.nome, "Enviado ao robô na validação");
+  return enviados ? detalheDoLote(loteId, ator) : lote;
+}
+
+/**
+ * A controladoria manda de novo ao robô (os que deram erro, ou validados antes do robô): { itemIds? } (sem itemIds,
+ * todos os que podem). O robô protocola; se já tinha montado a petição numa volta anterior, protocola essa mesma.
  */
 export async function enviarAoRobo(loteId: string, corpo: Record<string, unknown>, ator: Ator): Promise<LoteComItens> {
   exigirQueTrata(ator);
-  const modo = texto(corpo.modo, 20) as ModoDoProtocolo;
-  if (modo !== "rascunho" && modo !== "protocolar") throw new MalaDiretaError("Escolha: montar o rascunho ou protocolar.", 400);
   const lote = await lerLoteRow(loteId);
   if (lote.status !== "validado") throw new MalaDiretaError("O robô protocola depois da validação.", 409);
   const pedidos = Array.isArray(corpo.itemIds) ? new Set(corpo.itemIds.filter((i): i is string => typeof i === "string")) : null;
   const itens = (await lerItensRow(loteId)).filter((i) => !pedidos || pedidos.has(i.id));
-  const podem = itens.filter((i) => !motivoDoItem(i));
-  if (!podem.length) {
+  const enviados = await colocarNaFila(loteId, itens, ator.nome, "Enviado ao robô");
+  if (!enviados) {
     const motivo = itens.length === 1 ? motivoDoItem(itens[0]!) : null;
     throw new MalaDiretaError(motivo ? `Este processo não pode ir ao robô: ${motivo}.` : "Nenhum processo pode ir ao robô agora.", 409);
   }
-  const { error } = await db()
-    .from("mala_direta_itens")
-    .update({ protocolo_status: "fila", protocolo_modo: modo, protocolo_erro: null, protocolo_reservado_em: null, tentativas: 0, atualizado_em: new Date().toISOString() })
-    .in("id", podem.map((i) => i.id))
-    .in("protocolo_status", PODE_IR_AO_ROBO);
-  if (error) falhou("mandar os processos ao robô", error);
-  const quais = podem.length === 1 ? (podem[0]!.cnj ?? podem[0]!.ci ?? "") : `${podem.length} processos`;
-  await registrar(loteId, ator.nome, "Enviado ao robô", `${ROTULO_MODO[modo]}: ${quais}`, podem.length === 1 ? podem[0]!.id : null);
   return detalheDoLote(loteId, ator);
 }
 

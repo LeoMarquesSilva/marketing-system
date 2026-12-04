@@ -38,7 +38,6 @@ import {
   MOTIVOS_NAO_RECEBE,
   ROTULO_DECISAO,
   ROTULO_JUSBR,
-  ROTULO_MODO,
   ROTULO_ROTA,
   protocoloFeito,
   rotuloDasSituacoes,
@@ -47,7 +46,6 @@ import {
   type Decisao,
   type Item,
   type LoteComItens,
-  type ModoDoProtocolo,
   type SituacaoJusbr,
   type StatusLote,
 } from "@/lib/mala-direta/tipos";
@@ -209,7 +207,7 @@ interface PropsTela {
     setDialogoDevolver: (v: Item | null) => void;
     dialogoProtocolo: Item | null;
     setDialogoProtocolo: (v: Item | null) => void;
-    /** Os processos que vão ao robô do Jus.br (o modo se escolhe no diálogo). */
+    /** Os processos que voltam ao robô do Jus.br para protocolar (erro, ou validados antes do robô). */
     dialogoRobo: Item[] | null;
     setDialogoRobo: (v: Item[] | null) => void;
   };
@@ -567,6 +565,8 @@ function ResumoJusbr({ recebem, salvando, onConsultar }: { recebem: Item[]; salv
 function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
   const { dados, salvando, trabalho, setTrabalho, parar, setErro, setAviso, carregar, recebem } = props;
   const { lote, trata } = dados;
+  // A validação manda os processos ao robô do Jus.br protocolar: pede confirmação antes.
+  const [confirmarValidacao, setConfirmarValidacao] = useState(false);
   if (!trata) {
     if (lote.status === "validacao") return <Aviso tom="info">A conferência terminou. A controladoria está gerando e validando as peças.</Aviso>;
     if (lote.status === "validado") return <Aviso tom="info">Validada pela controladoria em {quando(lote.validadoEm)}. Os protocolos aparecem em cada processo.</Aviso>;
@@ -642,6 +642,8 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
 
   if (lote.status === "validacao") {
     const prontas = lote.contagem.pecas === lote.contagem.recebe && !lote.contagem.pecasComErro && lote.contagem.recebe > 0;
+    // Os que o robô do Jus.br protocola assim que a mala for validada (os outros ficam para o protocolo à mão).
+    const vaoAoRobo = recebem.filter((i) => !motivoDeNaoIrAoRobo(itemParaORobo(i))).length;
     return (
       <Painel>
         <div className="flex flex-wrap items-center gap-3 px-5 py-4">
@@ -652,7 +654,9 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
                 ? "A conversão em PDF pelo SharePoint não está configurada: as peças não saem. Confira pelo .docx na prévia."
                 : semPeca.length
                   ? `Gere as peças (${semPeca.length} faltando), confira na prévia e valide. A validação cria a pasta no SharePoint.`
-                  : "Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças."}
+                  : vaoAoRobo
+                    ? `Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças, e o robô do Jus.br protocola ${vaoAoRobo} processo(s) e traz os recibos.`
+                    : "Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças. Nenhum processo sai direto no Jus.br: o protocolo é à mão."}
             </p>
           </div>
           {semPeca.length ? (
@@ -680,11 +684,48 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
               Refazer com a data de hoje
             </Button>
           )}
-          <Button disabled={salvando || !prontas} onClick={() => void validarEEnviar()} title={prontas ? undefined : "Gere todas as peças antes de validar"}>
+          <Button
+            disabled={salvando || !prontas}
+            onClick={() => (vaoAoRobo ? setConfirmarValidacao(true) : void validarEEnviar())}
+            title={prontas ? undefined : "Gere todas as peças antes de validar"}
+          >
             <ShieldCheck />
-            Validar e criar a pasta no SharePoint
+            {vaoAoRobo ? "Validar e protocolar" : "Validar e criar a pasta no SharePoint"}
           </Button>
         </div>
+        <Dialog open={confirmarValidacao} onOpenChange={(v) => (!v && !salvando ? setConfirmarValidacao(false) : null)}>
+          <DialogContent className="sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Validar e protocolar</DialogTitle>
+              <DialogDescription>
+                O Orquestra cria a pasta no SharePoint e o robô do Jus.br protocola {vaoAoRobo === 1 ? "1 processo" : `${vaoAoRobo} processos`} com o login do escritório, um por vez,
+                usando a peça e os anexos desta mala direta. O recibo de cada um vai para a subpasta do processo.
+              </DialogDescription>
+            </DialogHeader>
+            {recebem.length > vaoAoRobo ? (
+              <Aviso tom="info">
+                {recebem.length - vaoAoRobo} processo(s) não saem direto no Jus.br (eproc, STJ, rota manual ou sem peça): o protocolo desses é à mão.
+              </Aviso>
+            ) : null}
+            <Aviso tom="alerta">Protocolo não se desfaz. Confira as peças na prévia antes.</Aviso>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setConfirmarValidacao(false)} disabled={salvando}>
+                Voltar
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={salvando}
+                onClick={() => {
+                  setConfirmarValidacao(false);
+                  void validarEEnviar();
+                }}
+              >
+                <ShieldCheck />
+                Validar e protocolar
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <ResumoJusbr recebem={recebem} salvando={salvando} onConsultar={() => void props.agir({ acao: "jusbr" }, "O robô vai consultar o Jus.br de novo.")} />
       </Painel>
     );
@@ -706,7 +747,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             <p className="text-sm text-muted-foreground">
               {pendenteSharePoint
                 ? `Falta completar o SharePoint${foraDoSharePoint.length ? ` (${foraDoSharePoint.length} processo(s) sem a peça lá)` : ""}.`
-                : "Protocole em cada processo: à mão (registre o número e o comprovante em “Protocolei”) ou pelo robô do Jus.br, que monta o rascunho ou protocola e traz o recibo. O comprovante vai para a subpasta do processo."}
+                : "O robô do Jus.br protocola os processos que saem direto no portal e traz o recibo. Os outros (eproc, STJ, rota manual) e os que derem erro: protocole à mão e registre em “Protocolei”, ou mande de novo ao robô. O comprovante vai para a subpasta do processo."}
             </p>
             {lote.sharepointErro ? <p className="mt-1 text-sm text-red-700">SharePoint: {lote.sharepointErro}</p> : null}
           </div>
@@ -727,7 +768,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
                 variant="outline"
                 disabled={salvando || paraORobo.length === 0}
                 onClick={() => props.dialogos.setDialogoRobo(paraORobo)}
-                title={paraORobo.length ? undefined : "Nenhum processo pode ir ao robô agora (já protocolado, na fila, sem peça, eproc/STJ ou rota manual)"}
+                title={paraORobo.length ? "Mandar ao robô protocolar (os que deram erro ou ainda não foram)" : "Nenhum processo pode ir ao robô agora (já protocolado, na fila, sem peça, eproc/STJ ou rota manual)"}
               >
                 <Bot />
                 Robô do Jus.br{paraORobo.length ? ` (${paraORobo.length})` : ""}
@@ -737,7 +778,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
         </div>
         {lote.status === "validado" && comORobo.length ? (
           <p className="px-5 pb-3 text-sm text-muted-foreground">
-            Com o robô: {comORobo.length} processo(s). Ele pega um por vez quando está livre; a tela mostra o resultado em cada processo (Atualizar).
+            Com o robô: {comORobo.length} processo(s). Ele protocola um por vez, em poucos minutos; a tela mostra o resultado em cada processo (Atualizar).
           </p>
         ) : null}
         {lote.status === "validado" ? (
@@ -928,7 +969,7 @@ function LinhaProcesso({
               ) : null}
               <SeloProtocolo status={item.protocoloStatus} />
               {item.protocoloStatus === "rascunho" && item.peticaoIdJusbr ? (
-                <Selo tom="alerta" titulo="O robô montou a petição no Jus.br e parou: confira em “Minhas petições” no portal e protocole lá (depois registre em Protocolei), ou mande o robô protocolar.">
+                <Selo tom="alerta" titulo="O robô montou a petição no Jus.br e parou (o motivo aparece abaixo): confira em “Minhas petições” no portal e protocole lá (depois registre em Protocolei), ou mande o robô protocolar.">
                   Petição {item.peticaoIdJusbr}
                 </Selo>
               ) : null}
@@ -942,7 +983,7 @@ function LinhaProcesso({
                 </Button>
               ) : null}
               {podeIrAoRobo ? (
-                <Button variant="outline" size="xs" onClick={onRobo} disabled={salvando} title="Mandar ao robô do Jus.br: montar o rascunho ou protocolar">
+                <Button variant="outline" size="xs" onClick={onRobo} disabled={salvando} title="Mandar ao robô do Jus.br protocolar">
                   <Bot />
                   Robô
                 </Button>
@@ -1199,12 +1240,9 @@ function Dialogos(props: PropsTela) {
         itens={dialogos.dialogoRobo}
         salvando={salvando}
         onFechar={() => dialogos.setDialogoRobo(null)}
-        onConfirmar={async (modo) => {
+        onConfirmar={async () => {
           const itens = dialogos.dialogoRobo ?? [];
-          const ok = await agir(
-            { acao: "robo", modo, itemIds: itens.map((i) => i.id) },
-            modo === "protocolar" ? "Na fila do robô para protocolar." : "Na fila do robô para montar o rascunho."
-          );
+          const ok = await agir({ acao: "robo", itemIds: itens.map((i) => i.id) }, "Na fila do robô para protocolar.");
           if (ok) dialogos.setDialogoRobo(null);
         }}
       />
@@ -1369,46 +1407,28 @@ function DialogoRobo({
   itens: Item[] | null;
   salvando: boolean;
   onFechar: () => void;
-  onConfirmar: (modo: ModoDoProtocolo) => void;
+  onConfirmar: () => void;
 }) {
-  // Começa no rascunho: protocolar de verdade é uma escolha a mais.
-  const [modo, setModo] = useState<ModoDoProtocolo>("rascunho");
   const lista = itens ?? [];
   const quais = lista.length === 1 ? (lista[0]!.cnj ?? lista[0]!.ci ?? "1 processo") : `${lista.length} processos`;
-  const explicacao: Record<ModoDoProtocolo, string> = {
-    rascunho:
-      "Monta a petição no Jus.br com a peça e os anexos e para, sem protocolar. Você confere em “Minhas petições” no portal e protocola lá (depois registre em Protocolei), ou manda o robô protocolar.",
-    protocolar: "Protocola de verdade no Jus.br e traz o recibo para o Orquestra e para a subpasta do SharePoint. Não dá para desfazer.",
-  };
   return (
     <Dialog open={Boolean(itens)} onOpenChange={(v) => (!v && !salvando ? onFechar() : null)}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Robô do Jus.br</DialogTitle>
+          <DialogTitle>Protocolar pelo robô do Jus.br</DialogTitle>
           <DialogDescription>
-            {quais}: o robô entra no Jus.br com o login do escritório e usa a peça e os anexos desta mala direta, um processo por vez, quando estiver livre.
+            {quais}: o robô protocola no Jus.br com o login do escritório, usando a peça e os anexos desta mala direta, e traz o recibo para o Orquestra e para a
+            subpasta do SharePoint. Se ele já tiver montado a petição numa volta anterior, protocola essa mesma (não cria outra).
           </DialogDescription>
         </DialogHeader>
-        <fieldset className="space-y-2">
-          <legend className="sr-only">O que o robô faz</legend>
-          {(["rascunho", "protocolar"] as const).map((m) => (
-            <label key={m} className={cn("flex cursor-pointer gap-3 rounded-md border p-3", modo === m ? "border-[#347796] bg-[#f2f8fa]" : "border-[#e6eef0]")}>
-              <input type="radio" name="modo-robo" checked={modo === m} onChange={() => setModo(m)} className="mt-1 accent-[#347796]" />
-              <span>
-                <span className="block text-sm font-medium">{ROTULO_MODO[m]}</span>
-                <span className="block text-xs text-muted-foreground">{explicacao[m]}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        {modo === "protocolar" ? <Aviso tom="alerta">O robô vai protocolar em {quais}. Confira as peças antes.</Aviso> : null}
+        <Aviso tom="alerta">Protocolo não se desfaz. Confira as peças antes.</Aviso>
         <DialogFooter>
           <Button variant="ghost" onClick={onFechar} disabled={salvando}>
             Voltar
           </Button>
-          <Button variant={modo === "protocolar" ? "destructive" : "default"} onClick={() => onConfirmar(modo)} disabled={salvando || lista.length === 0}>
+          <Button variant="destructive" onClick={onConfirmar} disabled={salvando || lista.length === 0}>
             {salvando ? <Loader2 className="animate-spin" /> : <Bot />}
-            {modo === "protocolar" ? "Protocolar" : "Montar o rascunho"}
+            Protocolar
           </Button>
         </DialogFooter>
       </DialogContent>

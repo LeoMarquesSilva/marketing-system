@@ -57,9 +57,11 @@ function filtroDaFila(): string {
 /** O próximo processo para o robô, já reservado para ele. { robo } → { item } (null: fila vazia). */
 export async function proximoProtocolo(corpo: Record<string, unknown>): Promise<{ item: ProtocoloParaORobo | null }> {
   const robo = texto(corpo.robo, 80) || "robô";
-  const { data: lotes, error: erroLotes } = await db().from("mala_direta_lotes").select("id").eq("status", "validado").limit(200);
+  // Só malas com a pasta no SharePoint: o comprovante do robô vai para a subpasta do processo.
+  const { data: validados, error: erroLotes } = await db().from("mala_direta_lotes").select("id, sharepoint").eq("status", "validado").limit(200);
   if (erroLotes) falhou("ler as malas diretas", erroLotes);
-  if (!lotes?.length) return { item: null };
+  const lotes = (validados ?? []).filter((l) => Boolean((l.sharepoint as { pastaId?: string } | null)?.pastaId));
+  if (!lotes.length) return { item: null };
   const { data: candidatos, error } = await db()
     .from("mala_direta_itens")
     .select("id")
@@ -83,7 +85,7 @@ export async function proximoProtocolo(corpo: Record<string, unknown>): Promise<
   try {
     return { item: await paraORobo(item) };
   } catch (erro) {
-    // Sem a peça ou o modo, o robô não teria o que fazer: o processo vira "erro" com o motivo.
+    // Sem a peça ou o CNJ, o robô não teria o que fazer: o processo vira "erro" com o motivo.
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     await db().from("mala_direta_itens").update({ protocolo_status: "erro", protocolo_erro: mensagem, protocolo_reservado_em: null }).eq("id", item.id);
     await registrar(item.lote_id, "Robô do Jus.br", "Protocolo não começou", mensagem, item.id);
@@ -95,14 +97,13 @@ async function paraORobo(item: ItemRow): Promise<ProtocoloParaORobo> {
   const lote = await lerLoteRow(item.lote_id);
   if (!item.cnj) throw new MalaDiretaError("O processo não tem CNJ.", 409);
   if (!item.peca_path) throw new MalaDiretaError("A peça ainda não foi gerada.", 409);
-  if (item.protocolo_modo !== "rascunho" && item.protocolo_modo !== "protocolar") throw new MalaDiretaError("O processo foi ao robô sem o modo (rascunho ou protocolar).", 409);
   const anexos = Array.isArray(lote.anexos) ? lote.anexos : [];
   return {
     id: item.id,
     loteId: lote.id,
     numeroLote: Number(lote.numero),
     cnj: item.cnj,
-    modo: item.protocolo_modo,
+    modo: item.protocolo_modo === "rascunho" ? "rascunho" : "protocolar",
     peticaoIdJusbr: item.peticao_id_jusbr,
     tipo: lote.tipo,
     modeloNome: lote.modelo_nome,
@@ -122,7 +123,7 @@ function detalheValido(valor: unknown): Record<string, unknown> {
 
 /**
  * O robô conta um passo: { robo, id, etapa, peticaoId?, numero?, protocoladoEm?, recibo? (PDF em base64), mensagem?,
- * detalhe? }. Etapas: rascunho_criado (só o id, logo que existe) · rascunho (montado; modo rascunho) · protocolada
+ * detalhe? }. Etapas: rascunho_criado (só o id, logo que existe) · rascunho (montado e parado: modo rascunho, ou o tribunal pede um formulário que o robô não preenche) · protocolada
  * (número e recibo) · adiar (falha passageira: volta à fila depois da reserva; na 3ª vira erro) · erro.
  */
 export async function gravarProtocolo(corpo: Record<string, unknown>): Promise<{ status: string }> {

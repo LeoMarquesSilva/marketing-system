@@ -1,5 +1,5 @@
-import { cancelar, consultarJusbrDeNovo, detalheDoLote, incluirProcesso, mudarRota, reabrirConferencia, responder, validar } from "@/lib/mala-direta/lotes-server";
-import { enviarAoRobo, registrarProtocoloManual, reenviarComprovante, tirarDaFila } from "@/lib/mala-direta/protocolo-server";
+import { cancelar, consultarJusbrDeNovo, detalheDoLote, incluirProcesso, mudarRota, reabrirConferencia, responder } from "@/lib/mala-direta/lotes-server";
+import { enviarAoRobo, registrarProtocoloManual, reenviarComprovante, tirarDaFila, validarEMandarAoRobo } from "@/lib/mala-direta/protocolo-server";
 import { MalaDiretaError, comAtor, lerJson } from "@/lib/mala-direta/server";
 import { criarPastaDoLote } from "@/lib/mala-direta/sharepoint-server";
 
@@ -16,10 +16,10 @@ export async function GET(_request: Request, { params }: Contexto) {
 
 /**
  * Uma ação: { acao: "responder", itens } · { acao: "incluir", busca } · { acao: "reabrir", motivo, itemIds } ·
- * { acao: "validar" } · { acao: "pasta" } (cria ou completa a pasta no SharePoint) · { acao: "cancelar", motivo } ·
+ * { acao: "validar" } (valida e manda ao robô do Jus.br protocolar) · { acao: "pasta" } (cria ou completa a pasta no SharePoint) · { acao: "cancelar", motivo } ·
  * { acao: "rota", itemId, rota } · { acao: "protocolo", itemId, numero, path } · { acao: "comprovante", itemId } ·
- * { acao: "jusbr", itemIds? } (o robô consulta o Jus.br de novo) · { acao: "robo", modo, itemIds? } (manda ao robô do
- * Jus.br montar o rascunho ou protocolar) · { acao: "tirarDaFila", itemIds? }.
+ * { acao: "jusbr", itemIds? } (o robô consulta o Jus.br de novo) · { acao: "robo", itemIds? } (manda de novo ao robô
+ * do Jus.br protocolar) · { acao: "tirarDaFila", itemIds? }.
  */
 export async function PATCH(request: Request, { params }: Contexto) {
   const { id } = await params;
@@ -33,7 +33,7 @@ export async function PATCH(request: Request, { params }: Contexto) {
       case "reabrir":
         return reabrirConferencia(id, corpo, ator);
       case "validar":
-        return validar(id, ator);
+        return validarEMandarAoRobo(id, ator);
       case "pasta":
         return criarPastaDoLote(id, ator);
       case "cancelar":

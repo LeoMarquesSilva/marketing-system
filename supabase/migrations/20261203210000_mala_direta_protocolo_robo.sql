@@ -1,8 +1,8 @@
--- Mala Direta, fase 2: o robô do Jus.br monta o rascunho e protocola.
--- Nada sai sozinho: a controladoria manda cada processo ao robô na tela, escolhendo o modo
--- ("rascunho": o robô monta a petição com os arquivos no Jus.br e para, para a pessoa conferir e protocolar;
---  "protocolar": o robô protocola e traz o recibo). O id do rascunho é gravado assim que ele existe, para um
--- processo nunca ser protocolado duas vezes (na volta, o robô confere a situação desse rascunho antes de tudo).
+-- Mala Direta, fase 2: o robô do Jus.br protocola e traz o recibo.
+-- Decisão do escritório (04/12/2026): a validação da controladoria é a ordem de protocolar; os processos que saem
+-- direto no portal vão para a fila do robô na validação (os outros, à mão). O id da petição no portal é gravado assim
+-- que o rascunho existe, para um processo nunca ser protocolado duas vezes (na volta, o robô confere a situação dela
+-- antes de tudo). "rascunho": o robô montou e parou (ex.: o tribunal pede um formulário que ele não preenche).
 
 alter table public.mala_direta_itens drop constraint if exists mala_direta_itens_protocolo_status_check;
 alter table public.mala_direta_itens
@@ -16,7 +16,7 @@ alter table public.mala_direta_itens
   add column if not exists protocolo_detalhe jsonb;
 
 comment on column public.mala_direta_itens.protocolo_modo is
-  'O que a controladoria pediu ao robô: rascunho (monta no Jus.br e para) ou protocolar.';
+  'O que o robô faz: protocolar (o que a tela manda) ou rascunho (monta no Jus.br e para).';
 comment on column public.mala_direta_itens.protocolo_reservado_em is
   'Quando um robô pegou o processo; passada a reserva, ele volta para a fila (o robô caiu no meio).';
 comment on column public.mala_direta_itens.protocolo_detalhe is

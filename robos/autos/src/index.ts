@@ -368,34 +368,37 @@ async function principal(): Promise<void> {
     }
   }
 
-  // Mala Direta, fase 2 (protocolo.ts): o que a controladoria mandou ao robô na tela (montar o rascunho ou protocolar)
-  // passa na frente dos autos, um processo por volta. Fila vazia: pergunta de novo a cada 2 min.
+  // Mala Direta, fase 2 (protocolo.ts): o que a controladoria validou (a validação é a ordem de protocolar) passa na
+  // frente dos autos, até PROTOCOLOS_POR_VOLTA processos seguidos. Fila vazia: pergunta de novo a cada 2 min.
+  const PROTOCOLOS_POR_VOLTA = 10;
   const protocolaMalaDireta = config.protocolarMalaDireta && CONECTORES.includes(JUSBR);
   if (CONECTORES.includes(JUSBR)) {
     registrar(
       protocolaMalaDireta
-        ? "Mala Direta: monta o rascunho e protocola no Jus.br o que a controladoria mandar ao robô (MALA_DIRETA_PROTOCOLO=nao desliga)."
+        ? "Mala Direta: protocola no Jus.br o que a controladoria validar (MALA_DIRETA_PROTOCOLO=nao desliga)."
         : "Mala Direta: protocolo pelo robô desligado (MALA_DIRETA_PROTOCOLO=nao)."
     );
   }
   let proximoProtocolo = 0;
   async function protocolarMalaDireta(): Promise<number> {
     if (!descansos.ativos([JUSBR.chave], Date.now()).length) return Date.now() + 5 * 60_000;
-    let pedido: ProtocoloPedido | null;
     try {
-      pedido = await filaDePeticoes.proximoProtocolo();
-    } catch (erro) {
-      // Orquestra sem a fase 2 (versão antiga no ar): pergunta de novo daqui a 6 h.
-      if (erro instanceof SemMalaDireta) return Date.now() + 6 * 60 * 60_000;
-      registrar(`Mala Direta: não consegui pedir a fila de protocolo (${mensagemLimpa(erro)}).`);
-      return Date.now() + 10 * 60_000;
-    }
-    if (!pedido) return Date.now() + 2 * 60_000;
-    try {
-      await reabrirSeFechado();
-      const linha = await protocolarNoJusbr(ambientePara(null), JUSBR, filaDePeticoes, pedido);
-      registrar(`Mala Direta #${pedido.numeroLote} · ${pedido.cnj} (${pedido.modo === "protocolar" ? "protocolar" : "só o rascunho"}): ${linha}`);
-      // Pode haver mais: pede de novo na próxima volta.
+      for (let feitos = 0; feitos < PROTOCOLOS_POR_VOLTA && !encerrando; feitos += 1) {
+        let pedido: ProtocoloPedido | null;
+        try {
+          pedido = await filaDePeticoes.proximoProtocolo();
+        } catch (erro) {
+          // Orquestra sem a fase 2 (versão antiga no ar): pergunta de novo daqui a 6 h.
+          if (erro instanceof SemMalaDireta) return Date.now() + 6 * 60 * 60_000;
+          registrar(`Mala Direta: não consegui pedir a fila de protocolo (${mensagemLimpa(erro)}).`);
+          return Date.now() + 10 * 60_000;
+        }
+        if (!pedido) return Date.now() + 2 * 60_000;
+        await reabrirSeFechado();
+        const linha = await protocolarNoJusbr(ambientePara(null), JUSBR, filaDePeticoes, pedido);
+        registrar(`Mala Direta #${pedido.numeroLote} · ${pedido.cnj}${pedido.modo === "rascunho" ? " (só o rascunho)" : ""}: ${linha}`);
+      }
+      // Pode haver mais: os autos têm a vez e a fila de protocolo volta na próxima volta.
       return Date.now();
     } catch (erro) {
       if (erro instanceof EsperaEsgotada) {
