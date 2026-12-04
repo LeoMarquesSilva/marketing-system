@@ -3,6 +3,7 @@ import type { Config } from "./config.ts";
 import type { ConectorJusbr } from "./conectores/jusbr.ts";
 import { EsperaEsgotada, FalhaDoConector, type Ambiente } from "./conectores/tipos.ts";
 import { listaDoCatalogo, resultadoDaSondagem, resumoDaFicha, resumoDaPeticao, type ResultadoDaSondagem } from "./peticoes-jusbr.ts";
+import { mapaQueCabe, type MapaDosTribunais } from "./tribunais-jusbr.ts";
 
 /**
  * Mala Direta (Operações Legais do Orquestra), pelo lado do robô do Jus.br: com a fila de autos vazia, ele pede os
@@ -83,6 +84,11 @@ export class FilaDePeticoes {
     await this.chamar("/sondagem", { robo: this.config.nome, resultados, ...(catalogo?.length ? { catalogo } : {}) });
   }
 
+  /** O mapa dos tribunais (tribunais-jusbr.ts): vai junto de uma sondagem vazia, para o bucket do Orquestra. */
+  async gravarMapa(mapa: MapaDosTribunais): Promise<void> {
+    await this.chamar("/sondagem", { robo: this.config.nome, resultados: [], tribunais: mapaQueCabe(mapa) });
+  }
+
   /** O próximo processo que a controladoria mandou ao robô (null: nada na fila). */
   async proximoProtocolo(): Promise<ProtocoloPedido | null> {
     return (await this.chamar<{ item: ProtocoloPedido | null }>("/protocolo/proximo", { robo: this.config.nome })).item ?? null;
@@ -132,7 +138,7 @@ export async function sondarPeticoes(
   fila: FilaDePeticoes,
   itens: ProcessoParaSondar[],
   catalogo: boolean
-): Promise<{ resultados: Record<string, number>; catalogoEnviado: boolean }> {
+): Promise<{ resultados: Record<string, number>; catalogoEnviado: boolean; digitosValidos: string | null }> {
   const resultados: ({ id: string } & ResultadoDaSondagem)[] = [];
   const contagem: Record<string, number> = {};
   let digitosValidos: string | null = null;
@@ -166,5 +172,5 @@ export async function sondarPeticoes(
     }
   }
   await fila.gravar(resultados, lista ?? undefined);
-  return { resultados: contagem, catalogoEnviado: Boolean(lista?.length) };
+  return { resultados: contagem, catalogoEnviado: Boolean(lista?.length), digitosValidos };
 }

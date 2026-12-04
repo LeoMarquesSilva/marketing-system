@@ -21,6 +21,8 @@ import { planoDaReserva, repasseDoMigrado } from "./reserva.ts";
 import { Descansos } from "./descanso.ts";
 import { FilaDePeticoes, SemMalaDireta, sondarPeticoes, type ProcessoParaSondar, type ProtocoloPedido } from "./peticoes.ts";
 import { protocolarNoJusbr } from "./protocolo.ts";
+import { mapearTribunais } from "./tribunais-jusbr.ts";
+import { digitosDoCnj } from "./conectores/jusbr-urls.ts";
 
 /**
  * Robô de autos do ORQESTRAI. Consome a fila proc_autos_pedidos (pelas rotas /api/robos/autos), baixa os
@@ -339,6 +341,8 @@ async function principal(): Promise<void> {
   if (sondaMalaDireta) registrar("Mala Direta: consulta no Jus.br (só leitura) os processos das malas em andamento (MALA_DIRETA_SONDAR=nao desliga).");
   let proximaSondagem = 0;
   let catalogoEnviadoEm = 0;
+  // Um processo que a busca do Jus.br aceitou (da consulta ou do protocolo): o mapa dos tribunais renova o token com ele.
+  let processoParaOToken: string | null = null;
   async function sondarMalaDireta(): Promise<number> {
     if (!descansos.ativos([JUSBR.chave], Date.now()).length) return Date.now() + 5 * 60_000;
     let itens: ProcessoParaSondar[];
@@ -354,8 +358,9 @@ async function principal(): Promise<void> {
     try {
       await reabrirSeFechado();
       const catalogo = Date.now() - catalogoEnviadoEm > 24 * 60 * 60_000;
-      const { resultados, catalogoEnviado } = await sondarPeticoes(ambientePara(null), JUSBR, filaDePeticoes, itens, catalogo);
+      const { resultados, catalogoEnviado, digitosValidos } = await sondarPeticoes(ambientePara(null), JUSBR, filaDePeticoes, itens, catalogo);
       if (catalogoEnviado) catalogoEnviadoEm = Date.now();
+      if (digitosValidos) processoParaOToken = digitosValidos;
       registrar(`Mala Direta: ${itens.length} processo(s) consultado(s) no Jus.br, só leitura (${Object.entries(resultados).map(([situacao, n]) => `${n} ${situacao}`).join(", ")}).`);
       // Pode haver mais: pede de novo na próxima volta.
       return Date.now();
@@ -401,6 +406,7 @@ async function principal(): Promise<void> {
         if (!pedido) return Date.now() + 2 * 60_000;
         await reabrirSeFechado();
         const linha = await protocolarNoJusbr(ambientePara(null), JUSBR, filaDePeticoes, pedido);
+        processoParaOToken = digitosDoCnj(pedido.cnj) ?? processoParaOToken;
         registrar(`Mala Direta #${pedido.numeroLote} · ${pedido.cnj}${pedido.modo === "rascunho" ? " (só o rascunho)" : ""}: ${linha}`);
       }
       // Pode haver mais: os autos têm a vez e a fila de protocolo volta na próxima volta.
@@ -416,6 +422,29 @@ async function principal(): Promise<void> {
     } finally {
       // O navegador acabou de trabalhar: a contagem para fechá-lo parado recomeça.
       if (paradoDesde !== null) paradoDesde = Date.now();
+    }
+  }
+
+  // Mapa dos tribunais (tribunais-jusbr.ts, só leitura): uma vez por semana e depois de cada implantação, assim que a
+  // consulta ou o protocolo passar por um processo. Vai ao Orquestra (bucket jusbr/tribunais.json).
+  const SEMANA_MS = 7 * 24 * 60 * 60_000;
+  let proximoMapa = 0;
+  async function mapearTribunaisDoJusbr(): Promise<number> {
+    if (!processoParaOToken) return Date.now() + 10 * 60_000;
+    if (!descansos.ativos([JUSBR.chave], Date.now()).length) return Date.now() + 5 * 60_000;
+    try {
+      await reabrirSeFechado();
+      const mapa = await mapearTribunais(ambientePara(null), JUSBR, processoParaOToken);
+      await filaDePeticoes.gravarMapa(mapa);
+      const lidos = mapa.tribunais.filter((t) => t.status === 200).length;
+      registrar(`Mala Direta: mapa dos tribunais no Jus.br enviado ao Orquestra (${lidos} de ${mapa.tribunais.length} tribunais lidos, só leitura).`);
+      return Date.now() + SEMANA_MS;
+    } catch (erro) {
+      if (erro instanceof EsperaEsgotada) descansos.descansar(JUSBR.chave, Date.now(), config.pausaAposPessoaMs);
+      registrar(`Mala Direta: o mapa dos tribunais falhou (${mensagemLimpa(erro)}). Tento de novo em 6 h.`);
+      return Date.now() + 6 * 60 * 60_000;
+    } finally {
+      paradoDesde = Date.now();
     }
   }
 
@@ -444,6 +473,7 @@ async function principal(): Promise<void> {
       }
       if (config.capaDataJud && !config.soMalaDireta && Date.now() >= proximaCapa) proximaCapa = await completarUmaCapa();
       if (sondaMalaDireta && Date.now() >= proximaSondagem) proximaSondagem = await sondarMalaDireta();
+      if (sondaMalaDireta && Date.now() >= proximoMapa) proximoMapa = await mapearTribunaisDoJusbr();
       await dormir(config.intervaloMs);
       continue;
     }
