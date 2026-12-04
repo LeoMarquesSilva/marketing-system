@@ -297,7 +297,7 @@ async function principal(): Promise<void> {
   if (config.soMalaDireta && !CONECTORES.includes(JUSBR)) throw new Error("MALA_DIRETA=so precisa do Jus.br: ROBO_CONECTORES=jusbr.");
   registrar(
     config.soMalaDireta
-      ? `Robô "${config.nome}" só da Mala Direta (MALA_DIRETA=so): consulta e protocolo no Jus.br, em ${config.orqestraiUrl}. Não atende a fila de autos.`
+      ? `Robô "${config.nome}" só da Mala Direta (MALA_DIRETA=so), em ${config.orqestraiUrl}. Não atende a fila de autos nem as capas do DataJud.`
       : `Robô "${config.nome}" atendendo ${CONECTORES.map((conector) => conector.chave).join(", ")} em ${config.orqestraiUrl}.`
   );
   registrar(
