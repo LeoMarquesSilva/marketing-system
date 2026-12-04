@@ -235,7 +235,7 @@ export const CAMPOS_DO_MODELO: { nome: string; descricao: string }[] = [
   { nome: "N_CNJ", descricao: "Número do processo (CNJ)" },
   { nome: "CLIENTE", descricao: "Quem habilitar: o cliente da pasta, que o jurídico pode mudar na conferência" },
   { nome: "GRUPO", descricao: "Grupo cliente" },
-  { nome: "CI", descricao: "CI da pasta no VIOS" },
+  { nome: "CI", descricao: "CI da pasta no VIOS (as do mesmo processo, separadas por vírgula)" },
   { nome: "AREA", descricao: "Área do processo" },
   { nome: "ACAO", descricao: "Tipo de ação" },
   { nome: "ADVOGADO", descricao: "Advogado responsável" },

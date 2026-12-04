@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSioeClient } from "@/lib/sioe-sync-server";
 import { padraoSemAcento } from "@/lib/vistagem/sioe";
-import { chaveDeNome, digitosDoCnj, ehDoResponsavel, mascaraCnj, nomeSeguro, rotaDoSistema } from "./regras";
+import { chaveDeNome, digitosDoCnj, ehDoResponsavel, juntarPorProcesso, mascaraCnj, nomeSeguro, rotaDoSistema, separarNomes } from "./regras";
 import { sondarDeNovo } from "./robo-server";
 import { BUCKET, MalaDiretaError, conversorConfigurado, db, exigirQueTrata, falhou, registrar, texto, urlDeEnvio } from "./server";
 import {
@@ -234,7 +234,12 @@ export async function lerItensRow(loteId: string): Promise<ItemRow[]> {
 function meusResponsaveis(itens: Pick<ItemRow, "advogado_responsavel">[], ator: Ator): string[] {
   const minha = chaveDeNome(ator.nome);
   if (!minha) return [];
-  return [...new Set(itens.map((i) => i.advogado_responsavel ?? "").filter((nome) => chaveDeNome(nome) === minha))];
+  return [...new Set(itens.flatMap((i) => separarNomes(i.advogado_responsavel)).filter((nome) => chaveDeNome(nome) === minha))];
+}
+
+/** O processo é do usuário: ele é um dos responsáveis (as pastas do mesmo CNJ podem ter mais de um). */
+function ehMeuProcesso(advogados: string | null, minha: string): boolean {
+  return Boolean(minha) && separarNomes(advogados).some((nome) => chaveDeNome(nome) === minha);
 }
 
 function podeVer(lote: LoteRow, ator: Ator, meus: string[]): boolean {
@@ -269,7 +274,7 @@ async function lotesComProcessosDe(ator: Ator): Promise<Set<string>> {
     "procurar os seus processos"
   );
   const minha = chaveDeNome(ator.nome);
-  return new Set(linhas.filter((l) => chaveDeNome(l.advogado_responsavel) === minha).map((l) => l.lote_id));
+  return new Set(linhas.filter((l) => ehMeuProcesso(l.advogado_responsavel, minha)).map((l) => l.lote_id));
 }
 
 export interface ResumoDoLote extends Lote {
@@ -305,7 +310,7 @@ export async function listarLotes(ator: Ator): Promise<{ lotes: ResumoDoLote[]; 
   const minha = chaveDeNome(ator.nome);
   const lotes = rows.map((row) => {
     const itens = porLote.get(row.id) ?? [];
-    const meus = itens.filter((i) => chaveDeNome(i.advogado_responsavel) === minha);
+    const meus = itens.filter((i) => ehMeuProcesso(i.advogado_responsavel, minha));
     return { ...paraLote(row, contar(itens)), meus: { total: meus.length, pendente: meus.filter((i) => i.decisao === "pendente").length } };
   });
   return { lotes, trata: ator.trata, userId: ator.userId };
@@ -353,10 +358,16 @@ export async function listarGrupos(): Promise<GrupoDoSioe[]> {
     .filter((g) => g.grupo && g.ativo + g.suspenso + g.arquivadoProvisoriamente + g.exCliente > 0);
 }
 
+/**
+ * Um processo do grupo: as pastas do mesmo CNJ juntas (ci "32667, 32668", clientes e responsáveis de todas). Sem CNJ
+ * completo, é uma pasta só.
+ */
 export interface PastaDoGrupo {
   ci: string;
   cnj: string | null;
   cliente: string | null;
+  /** Quem a peça nomeia: os clientes das pastas, "A e B". */
+  clientePeca: string | null;
   area: string | null;
   advogadoResponsavel: string | null;
   situacao: string | null;
@@ -364,6 +375,8 @@ export interface PastaDoGrupo {
   faseProcessual: string | null;
   sistemaTribunal: string | null;
   rota: Rota;
+  /** Quantas pastas (CIs) do VIOS o processo tem. */
+  pastas: number;
 }
 
 const COLUNAS_SIOE = "ci, nro_cnj, cliente, grupo_cliente, area, advogado_responsavel, situacao_processo, acao, fase_processual, sistema_tribunal";
@@ -445,16 +458,20 @@ export async function pastasDoGrupo(grupo: string, situacoes: string[], cnjs: st
       if (!data || data.length < 1000) break;
     }
   }
+  return processosDasPastas(linhas);
+}
+
+/** As linhas do SIOE viram processos: uma vez cada CI, e as do mesmo CNJ juntas (juntarPorProcesso). */
+function processosDasPastas(linhas: PastaSioeRow[]): PastaDoGrupo[] {
   const vistos = new Set<string>();
-  const pastas: PastaDoGrupo[] = [];
+  const pastas = [];
   for (const row of linhas) {
     const ci = String(row.ci);
     if (vistos.has(ci)) continue;
     vistos.add(ci);
-    const cnj = cnjDaPasta(row.nro_cnj);
     pastas.push({
       ci,
-      cnj,
+      cnj: cnjDaPasta(row.nro_cnj),
       cliente: row.cliente?.trim() || null,
       area: row.area?.trim() || null,
       advogadoResponsavel: row.advogado_responsavel?.trim() || null,
@@ -462,10 +479,11 @@ export async function pastasDoGrupo(grupo: string, situacoes: string[], cnjs: st
       acao: row.acao?.trim() || null,
       faseProcessual: row.fase_processual?.trim() || null,
       sistemaTribunal: row.sistema_tribunal?.trim() || null,
-      rota: rotaDoSistema(row.sistema_tribunal, cnj),
     });
   }
-  return pastas.sort((a, b) => (a.advogadoResponsavel ?? "").localeCompare(b.advogadoResponsavel ?? "", "pt-BR") || (a.cnj ?? "").localeCompare(b.cnj ?? ""));
+  return juntarPorProcesso(pastas)
+    .map((p) => ({ ...p, rota: rotaDoSistema(p.sistemaTribunal, p.cnj) }))
+    .sort((a, b) => (a.advogadoResponsavel ?? "").localeCompare(b.advogadoResponsavel ?? "", "pt-BR") || (a.cnj ?? "").localeCompare(b.cnj ?? ""));
 }
 
 /** Um processo de "Só estes processos" que não entra na mala direta, e por quê. */
@@ -566,7 +584,8 @@ function anexosValidos(valor: unknown): Anexo[] {
 
 /**
  * Nova mala direta: { modeloId, grupoCliente, situacoes, observacao, anexos }. Tira a foto das pastas do grupo no SIOE
- * e cria um processo por pasta, todos "A responder", com o cliente da pasta como "quem habilitar".
+ * e cria um item por processo (as pastas do mesmo CNJ juntas), todos "A responder", com os clientes das pastas como
+ * "quem habilitar".
  */
 export async function criarLote(corpo: Record<string, unknown>, ator: Ator): Promise<{ id: string; numero: number; total: number }> {
   const modeloId = texto(corpo.modeloId, 40);
@@ -615,7 +634,7 @@ export async function criarLote(corpo: Record<string, unknown>, ator: Ator): Pro
     ci: p.ci,
     cnj: p.cnj,
     cliente: p.cliente,
-    cliente_peca: p.cliente,
+    cliente_peca: p.clientePeca ?? p.cliente,
     area: p.area,
     advogado_responsavel: p.advogadoResponsavel,
     situacao: p.situacao,
@@ -632,7 +651,9 @@ export async function criarLote(corpo: Record<string, unknown>, ator: Ator): Pro
     }
   }
   const soEstes = cnjs.length ? ` · só os ${cnjs.length} processo(s) informado(s)` : "";
-  await registrar(criado.id, ator.nome, "Pedido", `${modelo.nome} · ${doSioe.grupo} · ${pastas.length} pastas (${situacoes.join(", ")})${soEstes}`);
+  const totalDePastas = pastas.reduce((soma, p) => soma + p.pastas, 0);
+  const contagem = totalDePastas > pastas.length ? `${pastas.length} processos (${totalDePastas} pastas)` : `${pastas.length} processos`;
+  await registrar(criado.id, ator.nome, "Pedido", `${modelo.nome} · ${doSioe.grupo} · ${contagem} (${situacoes.join(", ")})${soEstes}`);
   return { id: criado.id as string, numero: Number(criado.numero), total: pastas.length };
 }
 
@@ -752,38 +773,60 @@ async function fecharConferenciaSePronta(loteId: string): Promise<void> {
   if (data?.length) await registrar(loteId, "Orquestra", "Conferência concluída", "Todos os processos responderam: vai para a validação da controladoria.");
 }
 
-/** Inclui um processo que não veio na foto do grupo (pela CI ou pelo CNJ no SIOE). */
+/**
+ * Inclui um processo que não veio na foto do grupo (pela CI ou pelo CNJ no SIOE). Entra o processo inteiro: as pastas
+ * do mesmo CNJ juntas, as do grupo da mala primeiro (sem nenhuma do grupo, as que houver).
+ */
 export async function incluirProcesso(loteId: string, corpo: Record<string, unknown>, ator: Ator): Promise<LoteComItens> {
   const row = await lerLoteRow(loteId);
   if (!respondePorTodos(row, ator)) throw new MalaDiretaError("Só quem pediu e a controladoria incluem processos.", 403);
   if (row.status !== "conferencia" && row.status !== "validacao") throw new MalaDiretaError("Esta mala direta não aceita mais processos.", 409);
   const busca = texto(corpo.busca, 40);
-  const digitos = digitosDoCnj(busca);
-  const consulta = sioe().from("processos_completo").select(COLUNAS_SIOE).limit(5);
-  const { data, error } = digitos ? await consulta.eq("nro_cnj", mascaraCnj(digitos)) : /^\d{1,9}$/.test(busca) ? await consulta.eq("ci", busca) : { data: null, error: null };
-  if (error) throw new MalaDiretaError(`Não foi possível procurar no SIOE: ${error.message}`, 502);
-  const achados = (data ?? []) as PastaSioeRow[];
-  if (achados.length === 0) throw new MalaDiretaError(digitos || /^\d{1,9}$/.test(busca) ? "Nenhuma pasta com esse CNJ ou CI no SIOE." : "Informe a CI ou o CNJ (20 dígitos).", 400);
-  if (achados.length > 1) throw new MalaDiretaError(`Há ${achados.length} pastas com esse CNJ: informe a CI.`, 400);
-  const p = achados[0];
-  const { data: existe } = await db().from("mala_direta_itens").select("id").eq("lote_id", loteId).eq("ci", String(p.ci)).maybeSingle();
-  if (existe) throw new MalaDiretaError("Esta pasta já está na mala direta.", 409);
-  const cnj = cnjDaPasta(p.nro_cnj);
+  const ehCi = /^\d{1,9}$/.test(busca);
+  let digitos = digitosDoCnj(busca);
+  if (!digitos && !ehCi) throw new MalaDiretaError("Informe a CI ou o CNJ (20 dígitos).", 400);
+  const consulta = () => sioe().from("processos_completo").select(COLUNAS_SIOE).limit(50);
+  let achados: PastaSioeRow[] = [];
+  if (!digitos) {
+    // Pela CI: a pasta diz o CNJ, e o processo entra com as outras pastas dele.
+    const { data, error } = await consulta().eq("ci", busca);
+    if (error) throw new MalaDiretaError(`Não foi possível procurar no SIOE: ${error.message}`, 502);
+    achados = (data ?? []) as PastaSioeRow[];
+    digitos = digitosDoCnj(achados[0]?.nro_cnj);
+  }
+  if (digitos) {
+    const { data, error } = await consulta().in("nro_cnj", comESemMascara([mascaraCnj(digitos)])).order("ci");
+    if (error) throw new MalaDiretaError(`Não foi possível procurar no SIOE: ${error.message}`, 502);
+    if (data?.length) achados = data as PastaSioeRow[];
+  }
+  if (achados.length === 0) throw new MalaDiretaError("Nenhuma pasta com esse CNJ ou CI no SIOE.", 400);
+  const doGrupo = achados.filter((p) => chaveDeNome(p.grupo_cliente) === chaveDeNome(row.grupo_cliente));
+  const usadas = doGrupo.length ? doGrupo : achados;
+  const p = processosDasPastas(usadas)[0];
+
+  const jaTem = await db()
+    .from("mala_direta_itens")
+    .select("id")
+    .eq("lote_id", loteId)
+    .in(digitosDoCnj(p.cnj) ? "cnj" : "ci", digitosDoCnj(p.cnj) ? comESemMascara([p.cnj!]) : [p.ci])
+    .limit(1);
+  if (jaTem.error) falhou("procurar o processo na mala direta", jaTem.error);
+  if (jaTem.data?.length) throw new MalaDiretaError("Este processo já está na mala direta.", 409);
   const { data: novo, error: erroInsert } = await db()
     .from("mala_direta_itens")
     .insert({
       lote_id: loteId,
-      ci: String(p.ci),
-      cnj,
-      cliente: p.cliente?.trim() || null,
-      cliente_peca: p.cliente?.trim() || null,
+      ci: p.ci,
+      cnj: p.cnj,
+      cliente: p.cliente,
+      cliente_peca: p.clientePeca ?? p.cliente,
       area: p.area,
-      advogado_responsavel: p.advogado_responsavel,
-      situacao: p.situacao_processo,
+      advogado_responsavel: p.advogadoResponsavel,
+      situacao: p.situacao,
       acao: p.acao,
-      fase_processual: p.fase_processual,
-      sistema_tribunal: p.sistema_tribunal,
-      rota: rotaDoSistema(p.sistema_tribunal, cnj),
+      fase_processual: p.faseProcessual,
+      sistema_tribunal: p.sistemaTribunal,
+      rota: p.rota,
       incluido_manual: true,
       decisao: "recebe",
       decidido_por: ator.nome,
@@ -792,7 +835,14 @@ export async function incluirProcesso(loteId: string, corpo: Record<string, unkn
     .select("id")
     .single();
   if (erroInsert) falhou("incluir o processo", erroInsert);
-  await registrar(loteId, ator.nome, "Processo incluído", `${cnj ?? ""} (CI ${p.ci}${p.grupo_cliente && p.grupo_cliente !== row.grupo_cliente ? `, grupo ${p.grupo_cliente}` : ""})`, novo?.id);
+  const outrosGrupos = [...new Set(usadas.map((u) => u.grupo_cliente?.trim()).filter((g): g is string => Boolean(g) && g !== row.grupo_cliente))];
+  await registrar(
+    loteId,
+    ator.nome,
+    "Processo incluído",
+    `${p.cnj ?? ""} (CI ${p.ci}${outrosGrupos.length ? `, grupo ${outrosGrupos.join(", ")}` : ""})`,
+    novo?.id
+  );
   return detalheDoLote(loteId, ator);
 }
 

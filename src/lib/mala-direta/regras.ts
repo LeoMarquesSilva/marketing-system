@@ -139,19 +139,93 @@ export interface ProgressoDoResponsavel {
 export function progressoPorResponsavel(itens: Item[]): ProgressoDoResponsavel[] {
   const mapa = new Map<string, ProgressoDoResponsavel>();
   for (const item of itens) {
-    const nome = item.advogadoResponsavel?.trim() || "Sem responsável no VIOS";
-    const atual = mapa.get(nome) ?? { responsavel: nome, total: 0, respondidos: 0, recebe: 0 };
-    atual.total++;
-    if (item.decisao !== "pendente") atual.respondidos++;
-    if (item.decisao === "recebe") atual.recebe++;
-    mapa.set(nome, atual);
+    // Processo com pastas de dois advogados conta para os dois (qualquer um responde).
+    const nomes = separarNomes(item.advogadoResponsavel);
+    for (const nome of nomes.length ? nomes : ["Sem responsável no VIOS"]) {
+      const atual = mapa.get(nome) ?? { responsavel: nome, total: 0, respondidos: 0, recebe: 0 };
+      atual.total++;
+      if (item.decisao !== "pendente") atual.respondidos++;
+      if (item.decisao === "recebe") atual.recebe++;
+      mapa.set(nome, atual);
+    }
   }
   return [...mapa.values()].sort((a, b) => b.total - b.respondidos - (a.total - a.respondidos) || a.responsavel.localeCompare(b.responsavel, "pt-BR"));
 }
 
-/** O item é do responsável (pela grafia do nome no SIOE). */
+/** O item é de um dos responsáveis (pela grafia do nome no SIOE). */
 export function ehDoResponsavel(item: Pick<Item, "advogadoResponsavel">, chaves: ReadonlySet<string>): boolean {
-  return chaves.has(chaveDeNome(item.advogadoResponsavel));
+  return separarNomes(item.advogadoResponsavel).some((nome) => chaves.has(chaveDeNome(nome)));
+}
+
+/** Separa os nomes quando as pastas do mesmo processo têm advogados (ou clientes, situações…) diferentes. */
+export const SEPARADOR_DE_NOMES = " / ";
+
+/** Os nomes de um campo do processo (advogados, clientes): um por pasta do mesmo CNJ, sem repetir. */
+export function separarNomes(nomes: string | null | undefined): string[] {
+  return (nomes ?? "")
+    .split(SEPARADOR_DE_NOMES)
+    .map((nome) => nome.trim())
+    .filter(Boolean);
+}
+
+/** "A", "A e B", "A, B e C": os clientes do mesmo processo no texto da peça. */
+export function listaPorExtenso(nomes: string[]): string {
+  return nomes.length <= 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
+}
+
+/** O que a mala direta lê de uma pasta do SIOE. */
+export interface PastaParaJuntar {
+  ci: string;
+  cnj: string | null;
+  cliente: string | null;
+  area: string | null;
+  advogadoResponsavel: string | null;
+  situacao: string | null;
+  acao: string | null;
+  faseProcessual: string | null;
+  sistemaTribunal: string | null;
+}
+
+/** Os valores sem repetir (pela chave do nome), na ordem das pastas, juntos com " / ". */
+function juntarNomes(valores: (string | null)[]): string | null {
+  const vistos = new Map<string, string>();
+  for (const valor of valores) {
+    const limpo = valor?.trim() ?? "";
+    const chave = chaveDeNome(limpo);
+    if (chave && !vistos.has(chave)) vistos.set(chave, limpo);
+  }
+  return [...vistos.values()].join(SEPARADOR_DE_NOMES) || null;
+}
+
+/**
+ * A mala direta é por processo, não por pasta: as pastas do mesmo CNJ (2 CIs do mesmo processo, até de clientes
+ * diferentes do grupo) viram um processo só, com as CIs juntas ("32667, 32668"), os clientes na peça ("A e B") e os
+ * responsáveis de todas ("Renato / Fernanda": qualquer um responde). Sem CNJ completo, cada pasta fica sozinha.
+ */
+export function juntarPorProcesso<T extends PastaParaJuntar>(pastas: T[]): (T & { clientePeca: string | null; pastas: number })[] {
+  const porProcesso = new Map<string, T[]>();
+  for (const pasta of pastas) {
+    const digitos = digitosDoCnj(pasta.cnj);
+    const chave = digitos ? `cnj:${digitos}` : `ci:${pasta.ci}`;
+    porProcesso.set(chave, [...(porProcesso.get(chave) ?? []), pasta]);
+  }
+  return [...porProcesso.values()].map((doProcesso) => {
+    const ordem = [...doProcesso].sort((a, b) => Number(a.ci) - Number(b.ci) || a.ci.localeCompare(b.ci));
+    const clientes = separarNomes(juntarNomes(ordem.map((p) => p.cliente)));
+    return {
+      ...ordem[0],
+      ci: [...new Set(ordem.map((p) => p.ci))].join(", "),
+      cliente: clientes.join(SEPARADOR_DE_NOMES) || null,
+      clientePeca: listaPorExtenso(clientes) || null,
+      area: juntarNomes(ordem.map((p) => p.area)),
+      advogadoResponsavel: juntarNomes(ordem.map((p) => p.advogadoResponsavel)),
+      situacao: juntarNomes(ordem.map((p) => p.situacao)),
+      acao: juntarNomes(ordem.map((p) => p.acao)),
+      faseProcessual: juntarNomes(ordem.map((p) => p.faseProcessual)),
+      sistemaTribunal: ordem.find((p) => p.sistemaTribunal?.trim())?.sistemaTribunal ?? null,
+      pastas: ordem.length,
+    };
+  });
 }
 
 /** Data de hoje em Brasília (AAAA-MM-DD). */

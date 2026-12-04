@@ -5,6 +5,9 @@ import {
   cnjsDoTexto,
   cnjsRepetidos,
   ehDoResponsavel,
+  juntarPorProcesso,
+  listaPorExtenso,
+  separarNomes,
   hojeEmBrasilia,
   linhasDaBase,
   nomeDaPastaDoLote,
@@ -140,6 +143,65 @@ describe("responsáveis", () => {
     const p = progressoPorResponsavel([item({ advogadoResponsavel: "A" }), item({ advogadoResponsavel: "B", decisao: "pendente" }), item({ advogadoResponsavel: "B", decisao: "pendente" })]);
     expect(p.map((x) => x.responsavel)).toEqual(["B", "A"]);
     expect(p[1]).toMatchObject({ total: 1, respondidos: 1, recebe: 1 });
+  });
+  it("processo de dois advogados (pastas do mesmo CNJ): é dos dois e conta para os dois", () => {
+    const dosDois = item({ advogadoResponsavel: "Renato Rossetti / Fernanda Voltarelli", decisao: "pendente" });
+    expect(separarNomes(dosDois.advogadoResponsavel)).toEqual(["Renato Rossetti", "Fernanda Voltarelli"]);
+    expect(ehDoResponsavel(dosDois, new Set([chaveDeNome("FERNANDA VOLTARELLI")]))).toBe(true);
+    expect(ehDoResponsavel(dosDois, new Set([chaveDeNome("Renato Rossetti")]))).toBe(true);
+    expect(ehDoResponsavel(dosDois, new Set([chaveDeNome("Renato")]))).toBe(false);
+    const p = progressoPorResponsavel([dosDois, item({ advogadoResponsavel: "Renato Rossetti" }), item({ advogadoResponsavel: null })]);
+    expect(p.find((x) => x.responsavel === "Renato Rossetti")).toMatchObject({ total: 2, respondidos: 1 });
+    expect(p.find((x) => x.responsavel === "Fernanda Voltarelli")).toMatchObject({ total: 1, respondidos: 0 });
+    expect(p.find((x) => x.responsavel === "Sem responsável no VIOS")).toMatchObject({ total: 1 });
+  });
+});
+
+describe("um processo por CNJ (as pastas do mesmo número juntas)", () => {
+  const pasta = (ci: string, campos: Record<string, string | null> = {}) => ({
+    ci,
+    cnj: "0010236-32.2021.5.03.0142",
+    cliente: "LATASA DISTRIBUIDORA LTDA",
+    area: "Trabalhista",
+    advogadoResponsavel: "Renato Rossetti Vallim de Castro",
+    situacao: "Encerrado - Ex-Cliente",
+    acao: "Reclamação Trabalhista",
+    faseProcessual: "Arquivado Definitivamente",
+    sistemaTribunal: "pje",
+    ...campos,
+  });
+  it("o caso da Recicla: 2 CIs do mesmo CNJ viram um processo, com os 2 clientes e os 2 advogados", () => {
+    const processos = juntarPorProcesso([
+      pasta("32668", { cliente: "Latasa Garimpeiro Urbano Minas Comercio de Metais Ltda", advogadoResponsavel: "Fernanda Voltarelli Arnoni", acao: "Recurso ordinário", sistemaTribunal: null }),
+      pasta("32667"),
+    ]);
+    expect(processos).toHaveLength(1);
+    expect(processos[0]).toMatchObject({
+      ci: "32667, 32668",
+      cnj: "0010236-32.2021.5.03.0142",
+      cliente: "LATASA DISTRIBUIDORA LTDA / Latasa Garimpeiro Urbano Minas Comercio de Metais Ltda",
+      clientePeca: "LATASA DISTRIBUIDORA LTDA e Latasa Garimpeiro Urbano Minas Comercio de Metais Ltda",
+      advogadoResponsavel: "Renato Rossetti Vallim de Castro / Fernanda Voltarelli Arnoni",
+      situacao: "Encerrado - Ex-Cliente",
+      acao: "Reclamação Trabalhista / Recurso ordinário",
+      sistemaTribunal: "pje",
+      pastas: 2,
+    });
+  });
+  it("mesmo cliente e advogado nas 2 pastas: não repete; CNJ com e sem máscara é o mesmo processo", () => {
+    const [p] = juntarPorProcesso([pasta("10"), pasta("9", { cnj: "00102363220215030142", cliente: "Latasa Distribuidora Ltda" })]);
+    expect(p).toMatchObject({ ci: "9, 10", cliente: "Latasa Distribuidora Ltda", clientePeca: "Latasa Distribuidora Ltda", advogadoResponsavel: "Renato Rossetti Vallim de Castro", pastas: 2 });
+  });
+  it("sem CNJ completo, cada pasta é um processo; CNJs diferentes não se juntam", () => {
+    const processos = juntarPorProcesso([pasta("1", { cnj: null }), pasta("2", { cnj: "123" }), pasta("3"), pasta("4", { cnj: CNJ })]);
+    expect(processos.map((p) => p.ci)).toEqual(["1", "2", "3", "4"]);
+    expect(processos.every((p) => p.pastas === 1)).toBe(true);
+  });
+  it("clientes por extenso na peça", () => {
+    expect(listaPorExtenso([])).toBe("");
+    expect(listaPorExtenso(["A"])).toBe("A");
+    expect(listaPorExtenso(["A", "B"])).toBe("A e B");
+    expect(listaPorExtenso(["A", "B", "C"])).toBe("A, B e C");
   });
 });
 

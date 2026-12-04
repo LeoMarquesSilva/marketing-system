@@ -130,7 +130,7 @@ export async function pecaDoItem(loteId: string, itemId: string, formato: string
 
 /**
  * Prévia da tela "Nova mala direta": o modelo com os dados de uma pasta do grupo, antes de pedir. Corpo: { modeloId,
- * grupoCliente, anexos (quantos), formato?, pasta: { ci, cnj, cliente, area, acao, advogadoResponsavel } }.
+ * grupoCliente, anexos (quantos), formato?, pasta: { ci, cnj, cliente, clientePeca, area, acao, advogadoResponsavel } }.
  */
 export async function previaDoPedido(corpo: Record<string, unknown>): Promise<ArquivoGerado> {
   const modeloId = texto(corpo.modeloId, 40);
@@ -144,7 +144,7 @@ export async function previaDoPedido(corpo: Record<string, unknown>): Promise<Ar
   const dia = hojeEmBrasilia();
   const digitos = digitosDoCnj(texto(p.cnj, 40));
   const item = {
-    ci: texto(p.ci, 20) || null,
+    ci: texto(p.ci, 200) || null,
     cnj: digitos ? mascaraCnj(digitos) : texto(p.cnj, 40) || "0000000-00.0000.0.00.0000",
     cliente: texto(p.cliente, 400) || "NOME DO CLIENTE",
     clientePeca: texto(p.clientePeca, 400) || texto(p.cliente, 400) || "NOME DO CLIENTE",

@@ -33,7 +33,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { EventoDoHistorico } from "@/lib/mala-direta/lotes-server";
-import { alertasDoItem, chaveDeNome, cnjsRepetidos, itemParaORobo, motivoDeNaoIrAoRobo, progressoPorResponsavel } from "@/lib/mala-direta/regras";
+import { alertasDoItem, chaveDeNome, cnjsRepetidos, ehDoResponsavel, itemParaORobo, motivoDeNaoIrAoRobo, progressoPorResponsavel, separarNomes } from "@/lib/mala-direta/regras";
 import {
   MOTIVOS_NAO_RECEBE,
   ROTULO_DECISAO,
@@ -219,7 +219,7 @@ function Tela(props: PropsTela) {
   const { dados, erro, aviso, salvando, agir, filtros, selecionado, setSelecionado, dialogos } = props;
   const { lote, itens, trata, souSolicitante, meusResponsaveis } = dados;
   const meus = useMemo(() => new Set(meusResponsaveis.map(chaveDeNome)), [meusResponsaveis]);
-  const ehMeu = useCallback((item: Item) => meus.has(chaveDeNome(item.advogadoResponsavel)), [meus]);
+  const ehMeu = useCallback((item: Item) => ehDoResponsavel(item, meus), [meus]);
 
   const podeResponder = useCallback(
     (item: Item) => (lote.status === "conferencia" && (trata || souSolicitante || ehMeu(item))) || (lote.status === "validacao" && trata),
@@ -236,7 +236,10 @@ function Tela(props: PropsTela) {
       // "Só os meus" (o link da Conferência jurídico liga) só vale para quem tem processo no lote: o admin ou a
       // controladoria sem processo próprio vê todos, em vez de uma lista vazia sem o botão para desligar o filtro.
       if (filtros.soMeus && meus.size > 0 && !ehMeu(item)) return false;
-      if (filtros.responsavel && (item.advogadoResponsavel?.trim() || "Sem responsável no VIOS") !== filtros.responsavel) return false;
+      if (filtros.responsavel) {
+        const nomes = separarNomes(item.advogadoResponsavel);
+        if (!(nomes.length ? nomes : ["Sem responsável no VIOS"]).includes(filtros.responsavel)) return false;
+      }
       if (filtros.decisao && item.decisao !== filtros.decisao) return false;
       if (!termos.length) return true;
       const texto = semAcento(`${item.cnj ?? ""} ${(item.cnj ?? "").replace(/\D/g, "")} ${item.ci ?? ""} ${item.cliente ?? ""} ${item.clientePeca ?? ""} ${item.acao ?? ""}`);
@@ -852,7 +855,7 @@ function LinhaProcesso({
             {item.cnj ?? `CI ${item.ci}`}
           </button>
           <p className="truncate text-xs text-muted-foreground" title={item.acao ?? undefined}>
-            CI {item.ci ?? "—"} · {item.advogadoResponsavel ?? "sem responsável"}
+            {item.ci?.includes(",") ? "CIs" : "CI"} {item.ci ?? "—"} · {item.advogadoResponsavel ?? "sem responsável"}
           </p>
           <div className="mt-1 flex flex-wrap gap-1">
             {item.situacao && item.situacao !== "Ativo" ? <Selo tom="alerta">{item.situacao}</Selo> : null}

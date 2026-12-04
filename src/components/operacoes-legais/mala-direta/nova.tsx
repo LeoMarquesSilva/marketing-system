@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MALA_DIRETA_MODELOS_PATH } from "@/lib/access-control";
 import type { GrupoDoSioe, PastaDoGrupo, ProcessoForaDaMala } from "@/lib/mala-direta/lotes-server";
-import { cnjsDoTexto } from "@/lib/mala-direta/regras";
+import { cnjsDoTexto, separarNomes } from "@/lib/mala-direta/regras";
 import { LIMITE_ARQUIVO_MB, ROTULO_ROTA, rotuloDoTipo, type Modelo } from "@/lib/mala-direta/tipos";
 import { cn } from "@/lib/utils";
 import { Seletor, SeletorBusca } from "../vistagem/seletor";
@@ -195,9 +195,15 @@ function Nova() {
 
   const porResponsavel = useMemo(() => {
     const mapa = new Map<string, number>();
-    for (const p of pastas ?? []) mapa.set(p.advogadoResponsavel ?? "Sem responsável no VIOS", (mapa.get(p.advogadoResponsavel ?? "Sem responsável no VIOS") ?? 0) + 1);
+    // Processo com pastas de dois advogados conta para os dois (qualquer um responde na conferência).
+    for (const p of pastas ?? []) {
+      const nomes = separarNomes(p.advogadoResponsavel);
+      for (const nome of nomes.length ? nomes : ["Sem responsável no VIOS"]) mapa.set(nome, (mapa.get(nome) ?? 0) + 1);
+    }
     return [...mapa].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"));
   }, [pastas]);
+  // Cada item é um processo; as pastas (CIs) do mesmo CNJ vêm juntas nele.
+  const totalDePastas = useMemo(() => (pastas ?? []).reduce((soma, p) => soma + (p.pastas ?? 1), 0), [pastas]);
   const porRota = useMemo(() => {
     const mapa = new Map<string, number>();
     for (const p of pastas ?? []) mapa.set(p.rota, (mapa.get(p.rota) ?? 0) + 1);
@@ -380,7 +386,7 @@ function Nova() {
           <Bloco
             titulo="Processos que entram"
             descricao="Cada advogado responsável no VIOS vai dizer, na Conferência jurídico, quais recebem a mala direta."
-            acao={pastas ? <Selo tom="marca">{pastas.length} pastas</Selo> : null}
+            acao={pastas ? <Selo tom="marca" titulo={totalDePastas > pastas.length ? `${totalDePastas} pastas no VIOS: as do mesmo CNJ viram um processo só` : undefined}>{pastas.length} {pastas.length === 1 ? "processo" : "processos"}</Selo> : null}
           >
             {lendoPastas && !pastas ? (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -433,13 +439,13 @@ function Nova() {
             </div>
             {pastas && pastas.length > 0 ? (
               <div className="flex min-w-0 items-center gap-1">
-                <Button variant="ghost" size="icon-sm" aria-label="Pasta anterior" onClick={() => setIndice((i) => (i - 1 + pastas.length) % pastas.length)}>
+                <Button variant="ghost" size="icon-sm" aria-label="Processo anterior" onClick={() => setIndice((i) => (i - 1 + pastas.length) % pastas.length)}>
                   <ChevronLeft />
                 </Button>
                 <span className="max-w-72 truncate text-sm text-muted-foreground" title={`${pastaAtual?.cnj ?? ""} · ${pastaAtual?.cliente ?? ""}`}>
                   {indice + 1}/{pastas.length} · {pastaAtual?.cnj ?? `CI ${pastaAtual?.ci}`}
                 </span>
-                <Button variant="ghost" size="icon-sm" aria-label="Próxima pasta" onClick={() => setIndice((i) => (i + 1) % pastas.length)}>
+                <Button variant="ghost" size="icon-sm" aria-label="Próximo processo" onClick={() => setIndice((i) => (i + 1) % pastas.length)}>
                   <ChevronRight />
                 </Button>
               </div>
