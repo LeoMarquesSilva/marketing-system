@@ -12,6 +12,7 @@ import {
   pessoaDaCiencia,
   pessoaDaCienciaDoFluxo,
   podeReceberCiencia,
+  quemRecebeCienciaPorNome,
   repetidaDoCaminho,
   repetidasNaVistagem,
   textoDaRepetida,
@@ -351,6 +352,42 @@ describe("pessoaDaCienciaDoFluxo: a Ciência que o fluxo do VIOS cria vai para u
     expect(podeReceberCiencia({ id: null, nome: "Manoela Brisighello Angotti" }, quem("Cível"))).toBe(false);
     expect(podeReceberCiencia({ id: null, nome: "Advogado" }, { area: "Cível", ehEstagiario: () => false })).toBe(true);
     expect(podeReceberCiencia({ id: null, nome: " " }, { area: "Cível", ehEstagiario: () => false })).toBe(false);
+  });
+
+  it("Operações Legais fica de fora nas outras áreas e a Ciência vai ao advogado da pasta (0006445-86, pedido de 07/12/2026)", () => {
+    const quem = quemRecebeCienciaPorNome({
+      area: "Recuperação de Crédito",
+      advogadoDaPasta: "Lucca Martinelli dos Santos Mattos",
+      estagiarios: ["Maria Julia Pereira", "Vinícius Canto Hecksher"],
+      juniores: ["Daniela Lagoeiro dos Santos"],
+      operacoesLegais: ["Isadora Godoy Conte", "Maria Heloiza Gois Ponce", "Samuel Willian Silva", "Maria Julia Pereira"],
+    });
+    const pessoa = (nome: string) => ({ id: null, nome });
+    const cadastro: TarefaParaCiencia = {
+      tarefa: "ATUALIZAÇÃO DE CADASTRO",
+      tarefaId: "1",
+      responsaveis: [pessoa("Isadora Godoy Conte"), pessoa("Maria Heloiza Gois Ponce"), pessoa("Samuel Willian Silva")],
+      revisor: null,
+    };
+    expect(pessoaDaCiencia([cadastro], quem)).toEqual({ pessoa: pessoa("Lucca Martinelli dos Santos Mattos"), deFora: [] });
+    expect(cienciaDosAgendamentos([cadastro], { ...quem, fluxoDe: () => null })?.responsaveis).toEqual([pessoa("Lucca Martinelli dos Santos Mattos")]);
+    // Com alguém do jurídico numa das tarefas, fica ele (a regra de antes), não o advogado da pasta.
+    const manifestacao: TarefaParaCiencia = { tarefa: "MANIFESTAÇÃO", tarefaId: "2", responsaveis: [pessoa("Nicole Donadão Costa Camargo")], revisor: null };
+    expect(pessoaDaCiencia([cadastro, manifestacao], quem)?.pessoa.nome).toBe("Nicole Donadão Costa Camargo");
+    // Na própria Operações Legais, a controladoria recebe.
+    expect(pessoaDaCiencia([cadastro], { ...quem, area: "Operações Legais" })?.pessoa.nome).toBe("Isadora Godoy Conte");
+    expect(pessoaDaCiencia([cadastro], { ...quem, area: "Operações Legais (Legal Ops)" })?.pessoa.nome).toBe("Isadora Godoy Conte");
+    // Advogado da pasta estagiário (ou sem advogado): fica o primeiro responsável da tarefa, como antes.
+    expect(pessoaDaCiencia([cadastro], { ...quem, advogadoDaPasta: pessoa("Vinícius Canto Hecksher") })?.pessoa.nome).toBe("Isadora Godoy Conte");
+    expect(pessoaDaCiencia([cadastro], { ...quem, advogadoDaPasta: null })?.pessoa.nome).toBe("Isadora Godoy Conte");
+    // Sem saber o setor (RH fora do ar), fica a regra de antes.
+    expect(pessoaDaCiencia([cadastro], { area: "Recuperação de Crédito", ehEstagiario: () => false })?.pessoa.nome).toBe("Isadora Godoy Conte");
+  });
+
+  it("só com estagiários, a Ciência vai ao advogado da pasta, se ele puder receber", () => {
+    const quem = quemRecebeCienciaPorNome({ area: "Cível", advogadoDaPasta: "Giovani Pina de Freitas", estagiarios: ["Laura Estagiária"] });
+    const tarefas: TarefaParaCiencia[] = [{ tarefa: "MANIFESTAÇÃO", tarefaId: "1", responsaveis: [{ id: null, nome: "Laura Estagiária" }], revisor: null }];
+    expect(pessoaDaCiencia(tarefas, quem)).toEqual({ pessoa: { id: null, nome: "Giovani Pina de Freitas" }, deFora: ["Laura Estagiária"] });
   });
 });
 

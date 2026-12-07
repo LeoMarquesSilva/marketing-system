@@ -21,7 +21,6 @@ import {
   type OpcaoTarefa,
   type OpcaoVios,
   type OrigemPrazo,
-  chaveNome,
   separarNomes,
 } from "./agendamento";
 import { openAIKey } from "@/lib/openai-keys";
@@ -37,6 +36,7 @@ import {
   dataDaCienciaNoEnvio,
   ehCienciaDosAgendamentos,
   pessoaDaCienciaDoFluxo,
+  quemRecebeCienciaPorNome,
   vaiDiretoAoRobo,
 } from "./ciencia-agendamentos";
 import { alteracaoDaVistagem, inicioDaConferenciaSegura, reabertaParaAlterar } from "./alterar-vistagem";
@@ -75,6 +75,7 @@ import {
   catalogoDaPublicacao,
   comFluxoPrevisto,
   cargosDaCienciaNoVios,
+  semCargosDaCiencia,
   nomesDosEstagiarios,
   prazoDaPublicacao,
   type AreaDaPublicacao,
@@ -610,7 +611,7 @@ export async function obterVistagem(
           return [];
         })
       : Promise.resolve([] as SintesePedida[]),
-    catalogo ? cargosDaCienciaNoVios() : Promise.resolve({ estagiarios: new Set<string>(), juniores: new Set<string>() }),
+    catalogo ? cargosDaCienciaNoVios() : Promise.resolve(semCargosDaCiencia()),
     // As listas do VIOS para escolher: sem elas, o campo some e o resto do pedido segue.
     publicacao.pasta_ci && !previa
       ? carregarMateriasVios().catch((erro: unknown) => {
@@ -679,6 +680,7 @@ export async function obterVistagem(
     fluxosErro,
     estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => cargos.estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     juniores: catalogo ? catalogo.usuarios.filter((usuario) => cargos.juniores.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    operacoesLegais: catalogo ? catalogo.usuarios.filter((usuario) => cargos.operacoesLegais.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     esocial:
       catalogo && pedeEsocial(catalogo.area)
         ? {
@@ -704,13 +706,21 @@ export async function obterVistagem(
 /**
  * A "1. CIÊNCIA DOS AGENDAMENTOS" que o Orquestra acrescenta quando nenhuma tarefa é ela e o fluxo do VIOS de nenhuma
  * a cria: Providência no dia (vistada às 18h ou depois, no dia útil seguinte), para uma pessoa só, que não seja
- * estagiário (`pessoaDaCiencia`: quem faz o Enviar da primeira tarefa; estagiário → revisor ou outra pessoa).
+ * estagiário nem de Operações Legais (`pessoaDaCiencia`: quem faz o Enviar da primeira tarefa; estagiário → revisor ou
+ * outra pessoa; ninguém das tarefas → o advogado responsável da pasta, achado na lista de usuários da área).
  */
 async function cienciaParaGravar(
   itens: Pick<AgendamentoValidado, "tarefa" | "tarefaId" | "responsavel" | "responsavelId" | "revisor" | "revisorId">[],
-  contexto: { arvore: Map<number, TipoNaArvore>; catalogo: CatalogoVistagem; area: string | null; ehDiaUtil: (iso: string) => boolean }
+  contexto: {
+    arvore: Map<number, TipoNaArvore>;
+    catalogo: CatalogoVistagem;
+    area: string | null;
+    advogadoDaPasta: string | null;
+    ehDiaUtil: (iso: string) => boolean;
+  }
 ): Promise<AgendamentoValidado | null> {
-  const { estagiarios, juniores } = await cargosDaCienciaNoVios();
+  const { estagiarios, juniores, operacoesLegais } = await cargosDaCienciaNoVios();
+  const advogado = responsavelSugerido(contexto.advogadoDaPasta, contexto.catalogo.usuarios);
   const ciencia = cienciaDosAgendamentos(
     itens.map((item) => {
       const ids = item.responsavelId.split(",");
@@ -726,6 +736,8 @@ async function cienciaParaGravar(
       area: contexto.area,
       ehEstagiario: (pessoa) => Boolean(pessoa.id && estagiarios.has(pessoa.id)),
       ehJunior: (pessoa) => Boolean(pessoa.id && juniores.has(pessoa.id)),
+      ehOperacoesLegais: (pessoa) => Boolean(pessoa.id && operacoesLegais.has(pessoa.id)),
+      advogadoDaPasta: advogado ? { id: String(advogado.id), nome: advogado.nome } : null,
     }
   );
   if (!ciencia) return null;
@@ -955,6 +967,7 @@ export async function validarTarefasDaPublicacao(
     arvore,
     catalogo,
     area: areaDaPasta,
+    advogadoDaPasta: publicacao.advogado_responsavel,
     ehDiaUtil: criarCalendario(feriados),
   });
   const itensParaGravar = ciencia ? [...itensVistados, ciencia] : itensVistados;
@@ -1449,6 +1462,7 @@ function areaDoItem(item: ConferenciaItem): AreaDaPublicacao {
     data_publicacao: item.publicacao.dataPublicacao,
     tribunal: item.publicacao.tribunal,
     djen_orgao: item.publicacao.djenOrgao,
+    advogado_responsavel: item.publicacao.advogadoResponsavel,
   };
 }
 
@@ -1664,6 +1678,7 @@ async function comCienciaDaAreaAtual(publicacao: PublicacaoComArea, agendamentos
         arvore: arvoreDaPublicacao(arvoreInteira, areas, publicacao),
         catalogo,
         area: publicacao.escritorio_responsavel ?? catalogo.area,
+        advogadoDaPasta: publicacao.advogado_responsavel,
         ehDiaUtil: criarCalendario(feriados),
       }
     );
@@ -1883,8 +1898,6 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
     const hoje = hojeEmSaoPaulo();
     const catalogo = catalogoDaPublicacao(catalogos, publicacao);
     const embargos = prazoDosEmbargos(daPublicacao, catalogo?.area);
-    const nomesEstagiarios = nomesDosEstagiarios(catalogos, cargos.estagiarios);
-    const nomesJuniores = nomesDosEstagiarios(catalogos, cargos.juniores);
     const ordenados = [...itens].sort((a, b) => a.ordem - b.ordem);
     const cienciaPara = pessoaDaCienciaDoFluxo(
       ordenados.map((item) => ({
@@ -1893,11 +1906,13 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
         responsaveis: separarNomes(item.responsavel).map((nome) => ({ id: null, nome })),
         revisor: item.revisor?.trim() ? { id: null, nome: item.revisor.trim() } : null,
       })),
-      {
+      quemRecebeCienciaPorNome({
         area: publicacao.escritorio_responsavel ?? catalogo?.area,
-        ehEstagiario: (pessoa) => nomesEstagiarios.has(chaveNome(pessoa.nome)),
-        ehJunior: (pessoa) => nomesJuniores.has(chaveNome(pessoa.nome)),
-      }
+        advogadoDaPasta: publicacao.advogado_responsavel,
+        estagiarios: nomesDosEstagiarios(catalogos, cargos.estagiarios),
+        juniores: nomesDosEstagiarios(catalogos, cargos.juniores),
+        operacoesLegais: nomesDosEstagiarios(catalogos, cargos.operacoesLegais),
+      })
     );
     for (const item of aConferir) {
       const fluxoDaTarefa = item.tarefa_id
@@ -2824,7 +2839,7 @@ export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<Vistag
       fluxosErro = erro instanceof Error ? erro.message : String(erro);
       return null;
     }),
-    catalogo ? cargosDaCienciaNoVios() : Promise.resolve({ estagiarios: new Set<string>(), juniores: new Set<string>() }),
+    catalogo ? cargosDaCienciaNoVios() : Promise.resolve(semCargosDaCiencia()),
     feriadosViosDaPublicacao(publicacao),
     carregarNomesDosFeriados().catch(() => ({}) as Record<string, string>),
   ]);
@@ -2867,6 +2882,7 @@ export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<Vistag
     fluxosErro,
     estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => cargos.estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     juniores: catalogo ? catalogo.usuarios.filter((usuario) => cargos.juniores.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    operacoesLegais: catalogo ? catalogo.usuarios.filter((usuario) => cargos.operacoesLegais.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     esocial: null,
     sugestaoIa: null,
     sugestaoIaDisponivel: false,

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { areaDoCatalogo, chaveNome, contagemPadraoDaArea, separarNomes } from "./agendamento";
-import { dataDaCienciaNoEnvio, pessoaDaCienciaDoFluxo, repetidasNaVistagem } from "./ciencia-agendamentos";
+import { dataDaCienciaNoEnvio, pessoaDaCienciaDoFluxo, quemRecebeCienciaPorNome, repetidasNaVistagem } from "./ciencia-agendamentos";
 import { lerConfiguracoes } from "./configuracoes-server";
 import { calendarioDoPrazoNoTribunal, expedienteDoTribunal, type DiaDoTribunal } from "./dias-dos-tribunais";
 import { criarCalendario } from "./dias-uteis";
@@ -23,6 +23,8 @@ export type AreaDaPublicacao = {
   data_publicacao?: string | null;
   tribunal?: string | null;
   djen_orgao?: string | null;
+  /** Advogado responsável da pasta: fica com a Ciência quando ninguém das tarefas pode (`pessoaDaCiencia`). */
+  advogado_responsavel?: string | null;
 };
 
 export function catalogoDaPublicacao(areas: CatalogoArea[], publicacao: AreaDaPublicacao): CatalogoArea | null {
@@ -83,7 +85,7 @@ function marcarRepetidas<T extends { id: string; ordem: number; tarefa: string; 
  * Ciência dos Agendamentos (`pessoaDaCiencia`). Se o RH não responder, segue sem saber quem é estagiário.
  */
 export async function estagiariosNoVios(): Promise<Set<string>> {
-  return usuariosDoViosPorCargo("estagi%", "estagiários");
+  return usuariosDoViosNoRh("position", "estagi%", "estagiários");
 }
 
 /**
@@ -91,22 +93,41 @@ export async function estagiariosNoVios(): Promise<Set<string>> {
  * Agendamentos (`pessoaDaCiencia`, pedido de 07/12/2026). Se o RH não responder, ninguém tem preferência.
  */
 export async function advogadosJunioresNoVios(): Promise<Set<string>> {
-  return usuariosDoViosPorCargo("advogad% j_nior%", "advogados júnior");
+  return usuariosDoViosNoRh("position", "advogad% j_nior%", "advogados júnior");
 }
 
-/** Os dois cargos que decidem a pessoa da Ciência: estagiários (ficam de fora) e Advogados Júnior (preferência). */
-export async function cargosDaCienciaNoVios(): Promise<{ estagiarios: Set<string>; juniores: Set<string> }> {
-  const [estagiarios, juniores] = await Promise.all([estagiariosNoVios(), advogadosJunioresNoVios()]);
-  return { estagiarios, juniores };
+/**
+ * Usuários do VIOS (ids) do setor Operações Legais no RH (a controladoria): não recebem a Ciência das outras áreas
+ * (`podeReceberCiencia`, pedido de 07/12/2026). Se o RH não responder, ninguém fica de fora por isso.
+ */
+export async function operacoesLegaisNoVios(): Promise<Set<string>> {
+  return usuariosDoViosNoRh("department", "opera%legais%", "Operações Legais");
 }
 
-async function usuariosDoViosPorCargo(cargo: string, rotulo: string): Promise<Set<string>> {
+/** Quem é quem na Ciência: estagiários e Operações Legais (ficam de fora) e Advogados Júnior (preferência). */
+export interface CargosDaCiencia {
+  estagiarios: Set<string>;
+  juniores: Set<string>;
+  operacoesLegais: Set<string>;
+}
+
+export async function cargosDaCienciaNoVios(): Promise<CargosDaCiencia> {
+  const [estagiarios, juniores, operacoesLegais] = await Promise.all([estagiariosNoVios(), advogadosJunioresNoVios(), operacoesLegaisNoVios()]);
+  return { estagiarios, juniores, operacoesLegais };
+}
+
+/** Sem a lista de tarefas da pasta, a Ciência não é montada: ninguém é de cargo nenhum. */
+export function semCargosDaCiencia(): CargosDaCiencia {
+  return { estagiarios: new Set(), juniores: new Set(), operacoesLegais: new Set() };
+}
+
+async function usuariosDoViosNoRh(coluna: "position" | "department", padrao: string, rotulo: string): Promise<Set<string>> {
   try {
     const { data, error } = await admin()
       .from("hr_employees")
       .select("vios_ci")
       .eq("is_active", true)
-      .ilike("position", cargo)
+      .ilike(coluna, padrao)
       .not("vios_ci", "is", null);
     if (error) throw new Error(error.message);
     return new Set((data ?? []).map((row: { vios_ci: string | number }) => String(row.vios_ci)));
@@ -125,7 +146,7 @@ export function nomesDosEstagiarios(catalogos: CatalogoArea[], ids: Set<string>)
 
 /**
  * O que o fluxo precisa para prever as tarefas: a árvore do VIOS, os feriados, a lista de tarefas de cada área, os
- * dias sem expediente por tribunal (Configurações) e quem é estagiário e quem é Advogado Júnior (nomes,
+ * dias sem expediente por tribunal (Configurações) e quem é estagiário, Advogado Júnior e de Operações Legais (nomes,
  * `nomesDosEstagiarios`).
  */
 export interface BaseDoFluxo {
@@ -135,26 +156,27 @@ export interface BaseDoFluxo {
   diasDosTribunais: DiaDoTribunal[];
   estagiarios: Set<string>;
   juniores: Set<string>;
+  operacoesLegais: Set<string>;
 }
 
 /** Carrega a base do fluxo; se algo falhar, as telas mostram só as tarefas pedidas (null), sem derrubar a resposta. */
 export async function carregarBaseDoFluxo(onde: string): Promise<BaseDoFluxo | null> {
   try {
-    const [arvore, feriados, catalogos, configuracoes, estagiarios, juniores] = await Promise.all([
+    const [arvore, feriados, catalogos, configuracoes, cargos] = await Promise.all([
       carregarArvoreVios(),
       carregarFeriados(),
       carregarCatalogoProcessos(),
       lerConfiguracoes(),
-      estagiariosNoVios(),
-      advogadosJunioresNoVios(),
+      cargosDaCienciaNoVios(),
     ]);
     return {
       arvore,
       feriados,
       catalogos,
       diasDosTribunais: configuracoes.diasDosTribunais,
-      estagiarios: nomesDosEstagiarios(catalogos, estagiarios),
-      juniores: nomesDosEstagiarios(catalogos, juniores),
+      estagiarios: nomesDosEstagiarios(catalogos, cargos.estagiarios),
+      juniores: nomesDosEstagiarios(catalogos, cargos.juniores),
+      operacoesLegais: nomesDosEstagiarios(catalogos, cargos.operacoesLegais),
     };
   } catch (erro) {
     console.error(`[vistagem] fluxo previsto ${onde}`, erro instanceof Error ? erro.message : erro);
@@ -191,11 +213,13 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
       responsaveis: separarNomes(agendamento.responsavel).map((nome) => ({ id: null, nome })),
       revisor: agendamento.revisor?.trim() ? { id: null, nome: agendamento.revisor.trim() } : null,
     })),
-    {
+    quemRecebeCienciaPorNome({
       area: publicacao.escritorio_responsavel ?? catalogo?.area,
-      ehEstagiario: (pessoa) => base.estagiarios.has(chaveNome(pessoa.nome)),
-      ehJunior: (pessoa) => base.juniores.has(chaveNome(pessoa.nome)),
-    }
+      advogadoDaPasta: publicacao.advogado_responsavel,
+      estagiarios: base.estagiarios,
+      juniores: base.juniores,
+      operacoesLegais: base.operacoesLegais,
+    })
   );
   return marcarRepetidas(agendamentos, arvore).map(({ repetida, ...resto }) => {
     const agendamento = resto as unknown as T;

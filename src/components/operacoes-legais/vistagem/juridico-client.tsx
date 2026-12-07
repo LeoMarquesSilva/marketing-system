@@ -81,6 +81,7 @@ import {
   cienciaDosAgendamentos,
   criadaPeloFluxoDeOutra,
   pessoaDaCienciaDoFluxo,
+  quemRecebeCienciaPorNome,
   repetidasNaVistagem,
   textoDaRepetida,
 } from "@/lib/vistagem/ciencia-agendamentos";
@@ -212,8 +213,6 @@ function CienciaDoOrquestra({
   detalhe: VistagemDetalhe;
 }) {
   if (detalhe.fluxosErro) return null;
-  const estagiarios = new Set(detalhe.estagiarios.map(chaveNome));
-  const juniores = new Set((detalhe.juniores ?? []).map(chaveNome));
   const ciencia = cienciaDosAgendamentos(
     linhas.map((linha) => ({
       tarefa: linha.tarefa,
@@ -223,9 +222,13 @@ function CienciaDoOrquestra({
     })),
     {
       fluxoDe: (tarefaId) => detalhe.fluxos[tarefaId] ?? null,
-      area: detalhe.publicacao.escritorioResponsavel ?? catalogo.area,
-      ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)),
-      ehJunior: (pessoa) => juniores.has(chaveNome(pessoa.nome)),
+      ...quemRecebeCienciaPorNome({
+        area: detalhe.publicacao.escritorioResponsavel ?? catalogo.area,
+        advogadoDaPasta: detalhe.responsavelSugerido,
+        estagiarios: detalhe.estagiarios,
+        juniores: detalhe.juniores,
+        operacoesLegais: detalhe.operacoesLegais,
+      }),
     }
   );
   if (!ciencia) return null;
@@ -1231,23 +1234,25 @@ export function EditorVistagem({
   /** Área da publicação: nas audiências do Trabalhista o revisor fica na tarefa (`revisorFicaNaTarefa`). */
   const areaDaPublicacao = detalhe?.publicacao.escritorioResponsavel ?? detalhe?.catalogo?.area ?? null;
   /** Quem fica na Ciência que o fluxo de cada tarefa cria: uma pessoa só, sem estagiário (como o servidor no envio). */
-  const cienciaDoFluxo = useMemo(() => {
-    const estagiarios = new Set((detalhe?.estagiarios ?? []).map(chaveNome));
-    const juniores = new Set((detalhe?.juniores ?? []).map(chaveNome));
-    return pessoaDaCienciaDoFluxo(
-      linhas.map((linha) => ({
-        tarefa: linha.tarefa,
-        tarefaId: null,
-        responsaveis: separarNomes(linha.responsavel).map((nome) => ({ id: null, nome })),
-        revisor: linha.revisor.trim() ? { id: null, nome: linha.revisor.trim() } : null,
-      })),
-      {
-        area: areaDaPublicacao,
-        ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)),
-        ehJunior: (pessoa) => juniores.has(chaveNome(pessoa.nome)),
-      }
-    );
-  }, [linhas, detalhe?.estagiarios, detalhe?.juniores, areaDaPublicacao]);
+  const cienciaDoFluxo = useMemo(
+    () =>
+      pessoaDaCienciaDoFluxo(
+        linhas.map((linha) => ({
+          tarefa: linha.tarefa,
+          tarefaId: null,
+          responsaveis: separarNomes(linha.responsavel).map((nome) => ({ id: null, nome })),
+          revisor: linha.revisor.trim() ? { id: null, nome: linha.revisor.trim() } : null,
+        })),
+        quemRecebeCienciaPorNome({
+          area: areaDaPublicacao,
+          advogadoDaPasta: detalhe?.responsavelSugerido,
+          estagiarios: detalhe?.estagiarios ?? [],
+          juniores: detalhe?.juniores,
+          operacoesLegais: detalhe?.operacoesLegais,
+        })
+      ),
+    [linhas, detalhe?.responsavelSugerido, detalhe?.estagiarios, detalhe?.juniores, detalhe?.operacoesLegais, areaDaPublicacao]
+  );
   /** O Embargos que o recurso cria conta da publicação, no calendário do tribunal (`prazoDosEmbargos`). */
   const embargosDoFluxo = useMemo(
     () =>

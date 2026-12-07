@@ -239,6 +239,15 @@ export interface QuemRecebeCiencia {
   ehEstagiario: (pessoa: PessoaDaTarefa) => boolean;
   /** Cargo de Advogado Júnior no RH do Orquestra: tem a preferência na Ciência (`pessoaDaCiencia`). */
   ehJunior?: (pessoa: PessoaDaTarefa) => boolean;
+  /** Setor Operações Legais no RH (a controladoria): fica fora da Ciência das outras áreas (`podeReceberCiencia`). */
+  ehOperacoesLegais?: (pessoa: PessoaDaTarefa) => boolean;
+  /** Advogado responsável da pasta no VIOS: fica com a Ciência quando ninguém das tarefas pode receber. */
+  advogadoDaPasta?: PessoaDaTarefa | null;
+}
+
+/** A publicação é da própria Operações Legais (VERIFICAR RENÚNCIA, mala direta): aí a controladoria recebe a Ciência. */
+function ehDaOperacoesLegais(area: string | null | undefined): boolean {
+  return chaveNome(escritorioDaArea(area) ?? area) === chaveNome("Operações Legais");
 }
 
 /** A estagiária fixa da área (Manoela, na Trabalhista: `RESPONSAVEL_FIXO_DA_AREA`). */
@@ -250,11 +259,14 @@ function ehFixaDaArea(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): boolean 
 /**
  * Pode receber a Ciência dos Agendamentos: quem não é estagiário e, na área com responsável fixo, a estagiária fixa
  * dela (Manoela, na Trabalhista: `RESPONSAVEL_FIXO_DA_AREA`). Pedido de 07/12/2026: "estagiário não pode ter ciência
- * dos agendamentos, salvo a Manu do Trabalhista".
+ * dos agendamentos, salvo a Manu do Trabalhista". Quem é de Operações Legais também fica de fora nas outras áreas:
+ * a tarefa é da controladoria (ATUALIZAÇÃO DE CADASTRO), e a Ciência é do jurídico da pasta (0006445-86, 07/12/2026).
  */
 export function podeReceberCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): boolean {
   if (!pessoa.nome.trim()) return false;
-  return !quem.ehEstagiario(pessoa) || ehFixaDaArea(pessoa, quem);
+  if (ehFixaDaArea(pessoa, quem)) return true;
+  if (quem.ehEstagiario(pessoa)) return false;
+  return !(quem.ehOperacoesLegais?.(pessoa) && !ehDaOperacoesLegais(quem.area));
 }
 
 /** Tem a preferência na Ciência: o Advogado Júnior e, na área com responsável fixo, a estagiária fixa dela. */
@@ -269,9 +281,11 @@ function preferidaNaCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): bo
  * dela e depois os responsáveis e os revisores das outras tarefas. Fica o primeiro Advogado Júnior (ou a estagiária
  * fixa da área); sem nenhum, o primeiro que pode receber (`podeReceberCiencia`). Pedido de 07/12/2026, 4002131-65:
  * Vinícius Canto (estagiário), Gabriela Bossi (Pleno) e Daniela (Júnior) → Daniela; nas trocas feitas à mão na
- * Conferência com Júnior e Pleno na tarefa, ficou o Júnior em 18 de 20. Só com estagiários, fica o primeiro
- * responsável da tarefa de origem. `deFora`: os estagiários da tarefa de origem que ficaram sem a Ciência, para a tela
- * explicar.
+ * Conferência com Júnior e Pleno na tarefa, ficou o Júnior em 18 de 20. Sem ninguém das tarefas que possa receber,
+ * fica o advogado responsável da pasta (pedido de 07/12/2026, 0006445-86: ATUALIZAÇÃO DE CADASTRO só com Operações
+ * Legais → Lucca; das Ciências que saíram só com Operações Legais e foram trocadas à mão, 18 de 20 foram para ele);
+ * se nem ele pode, o primeiro responsável da tarefa de origem. `deFora`: os estagiários da tarefa de origem que
+ * ficaram sem a Ciência, para a tela explicar.
  */
 export function pessoaDaCiencia(
   tarefas: TarefaParaCiencia[],
@@ -289,12 +303,15 @@ export function pessoaDaCiencia(
     ...outras.flatMap((tarefa) => tarefa.responsaveis),
     ...outras.flatMap((tarefa) => (tarefa.revisor ? [tarefa.revisor] : [])),
   ];
+  const daPasta = quem.advogadoDaPasta && podeReceberCiencia(quem.advogadoDaPasta, quem) ? quem.advogadoDaPasta : undefined;
   const escolhida =
-    candidatas.find((pessoa) => preferidaNaCiencia(pessoa, quem)) ?? candidatas.find((pessoa) => podeReceberCiencia(pessoa, quem));
+    candidatas.find((pessoa) => preferidaNaCiencia(pessoa, quem)) ?? candidatas.find((pessoa) => podeReceberCiencia(pessoa, quem)) ?? daPasta;
   const daOrigem = primeira.responsaveis.filter((pessoa) => pessoa.nome.trim());
   const pessoa = escolhida ?? daOrigem[0];
   if (!pessoa) return null;
-  const deFora = daOrigem.filter((outra) => chaveNome(outra.nome) !== chaveNome(pessoa.nome) && !podeReceberCiencia(outra, quem)).map((outra) => outra.nome);
+  const deFora = daOrigem
+    .filter((outra) => chaveNome(outra.nome) !== chaveNome(pessoa.nome) && quem.ehEstagiario(outra) && !ehFixaDaArea(outra, quem))
+    .map((outra) => outra.nome);
   return { pessoa, deFora };
 }
 
@@ -329,4 +346,29 @@ export function cienciaDosAgendamentos(
  */
 export function pessoaDaCienciaDoFluxo(tarefas: TarefaParaCiencia[], quem: QuemRecebeCiencia): (indice: number) => string | null {
   return (indice) => (tarefas[indice] ? pessoaDaCiencia(tarefas, quem, indice)?.pessoa.nome ?? null : null);
+}
+
+/**
+ * `QuemRecebeCiencia` pelos nomes (as telas e o fluxo previsto trabalham com o nome): os nomes de cada cargo/setor do
+ * RH, comparados por `chaveNome`, e o advogado responsável da pasta.
+ */
+export function quemRecebeCienciaPorNome(opcoes: {
+  area: string | null | undefined;
+  advogadoDaPasta?: string | null;
+  estagiarios: Iterable<string>;
+  juniores?: Iterable<string>;
+  operacoesLegais?: Iterable<string>;
+}): QuemRecebeCiencia {
+  const chaves = (nomes: Iterable<string> | undefined) => new Set(Array.from(nomes ?? [], (nome) => chaveNome(nome)));
+  const estagiarios = chaves(opcoes.estagiarios);
+  const juniores = chaves(opcoes.juniores);
+  const operacoesLegais = chaves(opcoes.operacoesLegais);
+  const advogado = opcoes.advogadoDaPasta?.trim();
+  return {
+    area: opcoes.area,
+    ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)),
+    ehJunior: (pessoa) => juniores.has(chaveNome(pessoa.nome)),
+    ehOperacoesLegais: (pessoa) => operacoesLegais.has(chaveNome(pessoa.nome)),
+    advogadoDaPasta: advogado ? { id: null, nome: advogado } : null,
+  };
 }

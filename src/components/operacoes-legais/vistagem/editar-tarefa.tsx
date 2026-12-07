@@ -12,12 +12,11 @@ import {
   horaValida,
   pedeDataLimite,
   problemasDasDatasDoFluxo,
-  chaveNome,
   revisorFicaNaTarefa,
   revisorObrigatorio,
   separarNomes,
 } from "@/lib/vistagem/agendamento";
-import { pessoaDaCienciaDoFluxo } from "@/lib/vistagem/ciencia-agendamentos";
+import { pessoaDaCienciaDoFluxo, quemRecebeCienciaPorNome } from "@/lib/vistagem/ciencia-agendamentos";
 import { mudancasNaTarefa, type CamposDaTarefa } from "@/lib/vistagem/ajuste-conferencia";
 import { avisoDaFatal, calendarioDoPrazoNoTribunal, fatalComExpediente } from "@/lib/vistagem/dias-dos-tribunais";
 import { ROTULO_CONTAGEM, criarCalendario, criarNomeDoDia, datasDoPrazo, noRecessoForense } from "@/lib/vistagem/dias-uteis";
@@ -222,8 +221,6 @@ function FormularioDaTarefa({
   const repetidas = new Set((tarefa.fluxoPrevisto ?? []).filter((item) => item.repetida).map((item) => chaveDoCaminho(item.caminho)));
   // A Ciência do fluxo vai para uma pessoa só, sem estagiário (com as outras tarefas da vistagem, como o servidor).
   const tarefasDaVistagem = [...dados.agendamentos].sort((a, b) => a.ordem - b.ordem);
-  const estagiarios = new Set(dados.estagiarios.map(chaveNome));
-  const juniores = new Set((dados.juniores ?? []).map(chaveNome));
   const cienciaPara = pessoaDaCienciaDoFluxo(
     tarefasDaVistagem.map((item) => {
       const editada = item.id === tarefa.id;
@@ -235,11 +232,13 @@ function FormularioDaTarefa({
         revisor: revisor ? { id: null, nome: revisor } : null,
       };
     }),
-    {
+    quemRecebeCienciaPorNome({
       area: areaDaPublicacao,
-      ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)),
-      ehJunior: (pessoa) => juniores.has(chaveNome(pessoa.nome)),
-    }
+      advogadoDaPasta: dados.responsavelSugerido,
+      estagiarios: dados.estagiarios,
+      juniores: dados.juniores,
+      operacoesLegais: dados.operacoesLegais,
+    })
   )(tarefasDaVistagem.findIndex((item) => item.id === tarefa.id));
   // O Embargos que o recurso cria conta da publicação, no calendário do tribunal.
   const embargos = prazoDosEmbargos(

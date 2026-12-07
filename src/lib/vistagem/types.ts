@@ -485,6 +485,8 @@ export interface VistagemDetalhe {
   estagiarios: string[];
   /** Usuários do VIOS com cargo de Advogado(a) Júnior no RH: têm a preferência na Ciência dos Agendamentos. */
   juniores: string[];
+  /** Usuários do VIOS do setor Operações Legais no RH: não recebem a Ciência das outras áreas. */
+  operacoesLegais: string[];
   /** Pasta do Trabalhista: pede a classificação eSocial. Null nas outras áreas. */
   esocial: {
     /** Tipo Inserir E-social na lista de Providências da área; null se o VIOS ainda não tem. */
