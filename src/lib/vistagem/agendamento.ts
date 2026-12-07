@@ -335,17 +335,33 @@ export function mesmasPessoas(a: string[], b: string[]): boolean {
 }
 
 /**
+ * Audiência da Trabalhista pelo nome do tipo no VIOS: AUDIÊNCIA UNA/INICIAL, AUDIÊNCIA DE JULGAMENTO e também AUD.
+ * INSTRUÇÃO e AUD. CONCILIAÇÃO (pedido de 07/12/2026, 0010010-24: a AUD. INSTRUÇÃO não era reconhecida e foi sem o
+ * revisor). A PERÍCIA e a SESSÃO DE JULGAMENTO não são audiência.
+ */
+export function ehAudienciaTrabalhista(tarefa: string | null | undefined, area: string | null | undefined): boolean {
+  return chaveNome(area) === "TRABALHISTA" && /^AUD(IENCIA)?\b/.test(chaveNome(tarefa));
+}
+
+/**
  * O revisor fica na própria tarefa, junto com o responsável:
  * - SESSÃO DE JULGAMENTO: o fluxo dela não tem "2. REVISAR";
- * - audiência no Trabalhista (AUDIÊNCIA UNA/INICIAL, AUDIÊNCIA DE JULGAMENTO…): o advogado auxiliar vai à audiência
+ * - audiência no Trabalhista (`ehAudienciaTrabalhista`): o advogado auxiliar vai à audiência
  *   (pedido de 12/11/2026: na 0012645-71 o robô deixou só a Pamela, sem a Lorena).
  * O Orquestra manda a decisão ao robô em `revisor_na_tarefa` (fila-vios.ts); o robô junta o revisor
  * (sama-rpa regras-fluxo.js, responsaveisDaTarefaLancada).
  */
 export function revisorFicaNaTarefa(tarefa: string | null | undefined, area: string | null | undefined = null): boolean {
-  const tipo = chaveNome(tarefa);
-  if (tipo === "SESSAO DE JULGAMENTO") return true;
-  return chaveNome(area) === "TRABALHISTA" && /^AUDIENCIA\b/.test(tipo);
+  if (chaveNome(tarefa) === "SESSAO DE JULGAMENTO") return true;
+  return ehAudienciaTrabalhista(tarefa, area);
+}
+
+/**
+ * O revisor é obrigatório: no Prazo e na audiência da Trabalhista, que vai para o advogado auxiliar junto com o
+ * responsável (pedido de 07/12/2026: 11 de 70 audiências foram sem revisor e a Conferência pôs à mão em 7).
+ */
+export function revisorObrigatorio(etiqueta: string, tarefa: string | null | undefined, area: string | null | undefined): boolean {
+  return etiqueta === "PRAZO" || (etiqueta === "COMPROMISSO" && ehAudienciaTrabalhista(tarefa, area));
 }
 
 /** Área do catálogo do SAMA para a pasta: a área do processo no VIOS ou, sem ela, a do escritório. */
@@ -661,6 +677,11 @@ export function validarAgendamentos(
     const revisor = comRevisor && entrada.revisor?.trim() ? usuarioPorChave.get(chaveNome(entrada.revisor)) : null;
     if (comRevisor && entrada.revisor?.trim() && !revisor) erros.push(`${n}: escolha o revisor na lista de usuários do VIOS.`);
     if (prazo && !entrada.revisor?.trim()) erros.push(`${n}: no Prazo o revisor é obrigatório.`);
+    // Audiência da Trabalhista: o revisor vai à audiência com o responsável (pedido de 07/12/2026).
+    const revisorNaAudiencia = compromisso && Boolean(tarefa) && revisorObrigatorio(entrada.etiqueta, nomeVios, contexto.area);
+    if (revisorNaAudiencia && !entrada.revisor?.trim()) {
+      erros.push(`${n}: na audiência da Trabalhista o revisor é obrigatório (vai à audiência com o responsável).`);
+    }
     // Observação: vai na descrição da tarefa no VIOS, abaixo da data da publicação; na CIÊNCIA NF, é a justificativa e é obrigatória.
     const observacao = entrada.observacao?.trim() || null;
     if (observacao && observacao.length > MAX_OBSERVACAO) erros.push(`${n}: observação com mais de ${MAX_OBSERVACAO} caracteres.`);
@@ -715,6 +736,7 @@ export function validarAgendamentos(
       !responsavel ||
       !dataValida(data) ||
       (prazo && !revisor) ||
+      (revisorNaAudiencia && !revisor) ||
       (compromisso && !hora) ||
       (diasPrazo && !contagemPrazo) ||
       (pedeObservacao && !observacao)

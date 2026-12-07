@@ -298,9 +298,10 @@ export interface TarefaPrevista {
    * caber antes da fatal (prazo curto a partir de hoje); "hoje", a regra do VIOS dava antes de hoje; "antecipada",
    * regra da insolvência (o Enviar e o Revisar vão 2 dias úteis antes e o Protocolar fica 1 dia útil antes da fatal);
    * "adiada", prazo curto na insolvência (o Enviar e o Revisar vão 2 dias úteis depois e o Protocolar fica 1 dia útil
-   * antes da fatal).
+   * antes da fatal); "dia_util", a Ciência dos Agendamentos que cairia num dia sem expediente vai no dia útil seguinte;
+   * "embargos", o Embargos de Declaração que o recurso cria conta da publicação (`datasDoEmbargos`).
    */
-  ajustada?: "fatal" | "hoje" | "antecipada" | "adiada";
+  ajustada?: "fatal" | "hoje" | "antecipada" | "adiada" | "dia_util" | "embargos";
   /**
    * Repetida na vistagem: a 1. CIÊNCIA DOS AGENDAMENTOS, o EMBARGOS DE DECLARAÇÃO ou uma que ele cria (2. REVISAR,
    * 3. PROTOCOLAR). O robô cancela no VIOS; fica a da primeira tarefa (`repetidasNaVistagem`).
@@ -311,6 +312,11 @@ export interface TarefaPrevista {
   responsaveisEscolhidos?: string[];
   /** Com a escolha do jurídico: quem ficaria pela regra do robô. */
   responsaveisPadrao?: string;
+  /**
+   * Sem escolha do jurídico, a regra do Orquestra mudou quem fica (a Ciência dos Agendamentos com uma pessoa só, sem
+   * estagiário): os nomes vão para o robô como se escolhidos.
+   */
+  responsaveisDaRegra?: string[];
   /** criacao: o VIOS cria junto com a tarefa; conclusao: quando ela for concluída. */
   quando: "criacao" | "conclusao";
   /** Classe do tipo no VIOS pelas etiquetas (cor no fluxo); ausente ou null quando não foi lida. */

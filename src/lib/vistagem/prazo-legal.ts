@@ -73,5 +73,21 @@ export function fataisDoFluxo(
     .sort((a, b) => a.data.localeCompare(b.data));
 }
 
+/** Prazo legal do Embargos de Declaração, em dias (CPC art. 1.023; CLT art. 897-A). */
+export const PRAZO_DOS_EMBARGOS = 5;
+
+/**
+ * Fatal do Embargos de Declaração que o fluxo de um recurso cria (Agravo, Apelação - Com Embargos, Recurso
+ * Inominado…): a publicação mais 5 dias, na contagem da área e no calendário do tribunal (`ehDiaDePrazo` sem os dias
+ * sem expediente: 07 e 08/12/2026 no TJSP, 08/12/2026 no TJGO). Null sem a data da publicação.
+ */
+export function fatalDosEmbargos(
+  dataPublicacao: string | null | undefined,
+  contagem: ContagemPrazo,
+  ehDiaDePrazo: (iso: string) => boolean
+): string | null {
+  return dataPublicacao ? fatalPorContagem(dataPublicacao, PRAZO_DOS_EMBARGOS, contagem, ehDiaDePrazo) : null;
+}
+
 /** Nomes com prazo legal, para a página de regras. */
 export const RECURSOS_COM_PRAZO_LEGAL = PRAZOS_DE_RECURSO;

@@ -481,8 +481,9 @@ export function CartoesTarefas({
                     </dd>
                     {item.enviarHoje ? (
                       <p className="text-[11px] text-muted-foreground">
-                        Vistada para {formatarData(item.data)}, que já passou: vai com a data do envio ({formatarData(item.enviarHoje)}). Não
-                        precisa editar.
+                        {`Vistada para ${formatarData(item.data)}, ${item.data < hoje ? "que já passou" : "dia sem expediente"}: vai em ${formatarData(
+                          item.enviarHoje
+                        )}, ${item.enviarHoje > hoje ? "o próximo dia útil" : "o dia do envio"}. Não precisa editar.`}
                       </p>
                     ) : null}
                   </div>

@@ -12,12 +12,16 @@ import {
   horaValida,
   pedeDataLimite,
   problemasDasDatasDoFluxo,
+  chaveNome,
   revisorFicaNaTarefa,
+  revisorObrigatorio,
+  separarNomes,
 } from "@/lib/vistagem/agendamento";
+import { pessoaDaCienciaDoFluxo } from "@/lib/vistagem/ciencia-agendamentos";
 import { mudancasNaTarefa, type CamposDaTarefa } from "@/lib/vistagem/ajuste-conferencia";
 import { avisoDaFatal, calendarioDoPrazoNoTribunal, fatalComExpediente } from "@/lib/vistagem/dias-dos-tribunais";
 import { ROTULO_CONTAGEM, criarCalendario, criarNomeDoDia, datasDoPrazo, noRecessoForense } from "@/lib/vistagem/dias-uteis";
-import { caminhosDoFluxo, fluxoDoPrazo, fluxoPrevisto, prazoApertado } from "@/lib/vistagem/fluxo-previsto";
+import { caminhosDoFluxo, fluxoDoPrazo, fluxoPrevisto, prazoApertado, prazoDosEmbargos } from "@/lib/vistagem/fluxo-previsto";
 import { CADEIA_PADRAO, cadeiaDoFluxo, semPrazoProprio } from "@/lib/vistagem/fluxo-vios";
 import { fataisDoFluxo } from "@/lib/vistagem/prazo-legal";
 import type { AgendamentoResumo, DataDoFluxo, VistagemDetalhe } from "@/lib/vistagem/types";
@@ -158,6 +162,9 @@ function FormularioDaTarefa({
   const comFatal = prazo && !semPrazoProprio(fluxoDoTipo);
   const compromisso = tarefa.etiqueta === "COMPROMISSO";
   const comRevisor = tarefa.etiqueta !== "PROVIDENCIA";
+  // Prazo e audiência da Trabalhista: o revisor é obrigatório (`revisorObrigatorio`), como na vistagem.
+  const areaDaPublicacao = dados.publicacao.escritorioResponsavel ?? dados.catalogo?.area ?? null;
+  const exigeRevisor = revisorObrigatorio(tarefa.etiqueta, tarefa.tarefa, areaDaPublicacao);
   // SESSÃO DE JULGAMENTO: a data limite no VIOS pode ir além da data (a tarefa guarda o nome como está no VIOS).
   const comLimite = pedeDataLimite(tarefa.tarefa);
   // Corridos na Insolvência e nas pastas RC-Insolvência, como na vistagem.
@@ -213,11 +220,34 @@ function FormularioDaTarefa({
   // A Ciência e o Embargos repetidos (com o que ele cria) o servidor já marcou, olhando as outras tarefas da vistagem:
   // o robô cancela, e eles não se editam.
   const repetidas = new Set((tarefa.fluxoPrevisto ?? []).filter((item) => item.repetida).map((item) => chaveDoCaminho(item.caminho)));
+  // A Ciência do fluxo vai para uma pessoa só, sem estagiário (com as outras tarefas da vistagem, como o servidor).
+  const tarefasDaVistagem = [...dados.agendamentos].sort((a, b) => a.ordem - b.ordem);
+  const estagiarios = new Set(dados.estagiarios.map(chaveNome));
+  const cienciaPara = pessoaDaCienciaDoFluxo(
+    tarefasDaVistagem.map((item) => {
+      const editada = item.id === tarefa.id;
+      const revisor = (editada ? form.revisor : item.revisor ?? "").trim();
+      return {
+        tarefa: item.tarefa,
+        tarefaId: item.tarefaId,
+        responsaveis: separarNomes(editada ? form.responsavel : item.responsavel).map((nome) => ({ id: null, nome })),
+        revisor: revisor ? { id: null, nome: revisor } : null,
+      };
+    }),
+    { area: areaDaPublicacao, ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)) }
+  )(tarefasDaVistagem.findIndex((item) => item.id === tarefa.id));
+  // O Embargos que o recurso cria conta da publicação, no calendário do tribunal.
+  const embargos = prazoDosEmbargos(
+    { dataPublicacao: dados.publicacao.dataPublicacao, contagem: contagemDaArea, ehDiaDePrazo: contaPrazo },
+    dados.catalogo?.area
+  );
   const previstas = fluxo
     ? fluxoPrevisto({ data: dataNoVios, responsavel: form.responsavel, revisor: form.revisor || null }, fluxo, ehDiaUtil, {
         hoje,
         datas: Object.values(form.fluxoDatas),
         apertada,
+        cienciaPara,
+        embargos,
       }).map((item) => (item.quando === "criacao" && repetidas.has(chaveDoCaminho(item.caminho)) ? { ...item, repetida: true } : item))
     : [];
 
@@ -233,7 +263,7 @@ function FormularioDaTarefa({
     limiteOk &&
     Boolean(form.responsavel.trim()) &&
     (comFatal ? Boolean(form.dataFatal && form.data) : Boolean(form.data)) &&
-    (!prazo || Boolean(form.revisor)) &&
+    (!exigeRevisor || Boolean(form.revisor)) &&
     (!compromisso || (horaValida(form.hora) && horaFimOk)) &&
     !problemasDoFluxo.length &&
     !enviarNaoUtil;
@@ -426,8 +456,8 @@ function FormularioDaTarefa({
           {comRevisor ? (
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-muted-foreground">
-                {prazo ? "Revisor (obrigatório)" : "Revisor (opcional)"}
-                {revisorFicaNaTarefa(tarefa.tarefa, dados.publicacao.escritorioResponsavel ?? dados.catalogo?.area) ? <span className="font-normal"> · fica na tarefa, com o responsável</span> : null}
+                {exigeRevisor ? "Revisor (obrigatório)" : "Revisor (opcional)"}
+                {revisorFicaNaTarefa(tarefa.tarefa, areaDaPublicacao) ? <span className="font-normal"> · fica na tarefa, com o responsável</span> : null}
               </span>
               <ComboboxBusca
                 opcoes={pessoas.opcoes}
@@ -435,10 +465,10 @@ function FormularioDaTarefa({
                 pessoas
                 valor={form.revisor}
                 onChange={(revisor) => alterar({ revisor })}
-                placeholder={prazo ? "Digite para buscar o revisor…" : "Sem revisor"}
+                placeholder={exigeRevisor ? "Digite para buscar o revisor…" : "Sem revisor"}
                 rotulo="Revisor da tarefa"
                 permitirVazio
-                invalido={prazo && !form.revisor}
+                invalido={exigeRevisor && !form.revisor}
               />
             </div>
           ) : null}

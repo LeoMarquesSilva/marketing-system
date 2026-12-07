@@ -126,7 +126,13 @@ describe("CartoesTarefas: Ciência dos Agendamentos vistada noutro dia (pedido d
   it("mostra a data do envio e diz que não precisa editar", () => {
     const html = texto(cartoes(ciencia({ enviarHoje: "2026-11-13" }), { hoje: "2026-11-13" }));
     expect(html).toContain("Data no VIOS 13/11/2026");
-    expect(html).toContain("Vistada para 12/11/2026, que já passou: vai com a data do envio (13/11/2026). Não precisa editar.");
+    expect(html).toContain("Vistada para 12/11/2026, que já passou: vai em 13/11/2026, o dia do envio. Não precisa editar.");
+  });
+
+  it("conferida num domingo: vai no próximo dia útil (pedido de 07/12/2026)", () => {
+    const html = texto(cartoes(ciencia({ data: "2026-12-04", enviarHoje: "2026-12-07" }), { hoje: "2026-12-06" }));
+    expect(html).toContain("Data no VIOS 07/12/2026");
+    expect(html).toContain("Vistada para 04/12/2026, que já passou: vai em 07/12/2026, o próximo dia útil. Não precisa editar.");
   });
 
   it("com a data ainda valendo, mostra a gravada, sem aviso", () => {

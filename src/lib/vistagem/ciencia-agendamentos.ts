@@ -1,13 +1,14 @@
-import { HORA_LIMITE_DO_DIA, chaveDoCaminho, chaveNome, escritorioDaArea, renunciaComDataFixa } from "./agendamento";
+import { HORA_LIMITE_DO_DIA, RESPONSAVEL_FIXO_DA_AREA, chaveDoCaminho, chaveNome, escritorioDaArea, renunciaComDataFixa } from "./agendamento";
 import { somarDiasUteis } from "./dias-uteis";
 import type { FluxoDaTarefa, TarefaDoFluxo } from "./fluxo-vios";
 
 /**
  * "1. CIÊNCIA DOS AGENDAMENTOS" em todo agendamento: quando nenhuma tarefa agendada para a publicação é a Ciência
  * e o fluxo automático do VIOS de nenhuma delas a cria, o Orquestra acrescenta uma (o robô lança junto).
- * Vai para quem faz o Enviar da primeira tarefa; na Reestruturação, estagiário (cargo no RH do Orquestra) dá
- * lugar ao revisor. CIÊNCIA NF, VERIFICAR RENÚNCIA e SESSÃO DE JULGAMENTO ficam de fora: vistagem só com elas não
- * leva a Ciência dos Agendamentos (nem contam como primeira tarefa para escolher o responsável).
+ * Vai para uma pessoa só, nunca estagiário (cargo no RH do Orquestra), salvo a estagiária fixa da área (Manoela, na
+ * Trabalhista): `pessoaDaCiencia`, pedido de 07/12/2026. CIÊNCIA NF, VERIFICAR RENÚNCIA e SESSÃO DE JULGAMENTO ficam
+ * de fora: vistagem só com elas não leva a Ciência dos Agendamentos (nem contam como primeira tarefa para escolher o
+ * responsável).
  */
 
 export interface PessoaDaTarefa {
@@ -39,10 +40,14 @@ export function dataDaCienciaNaVistagem(hoje: string, hora: number, ehDiaUtil: (
 
 /**
  * Data com que a tarefa vai ao VIOS no envio ao robô: a Ciência dos Agendamentos é para o dia do lançamento, então,
- * se a data gravada já passou (vistada num dia, conferida noutro), vai com a do envio. As outras tarefas não mudam.
+ * se a data gravada já passou (vistada num dia, conferida noutro), vai com a do envio. Num dia sem expediente (a
+ * Conferência validou no domingo), vai no dia útil seguinte (pedido de 07/12/2026: 1001226-48 e 5001724-94 iam para
+ * domingo, 06/12). As outras tarefas não mudam.
  */
-export function dataDaCienciaNoEnvio(tarefa: string, data: string, hoje: string): string {
-  return ehCienciaDosAgendamentos(tarefa) && data < hoje ? hoje : data;
+export function dataDaCienciaNoEnvio(tarefa: string, data: string, hoje: string, ehDiaUtil: (iso: string) => boolean): string {
+  if (!ehCienciaDosAgendamentos(tarefa)) return data;
+  const dia = data < hoje ? hoje : data;
+  return ehDiaUtil(dia) ? dia : somarDiasUteis(dia, 1, ehDiaUtil);
 }
 
 /** CIÊNCIA NF não pede Ciência dos Agendamentos (nem conta como primeira tarefa para escolher o responsável). */
@@ -226,19 +231,69 @@ export function ehReestruturacao(area: string | null | undefined): boolean {
   return escritorioDaArea(area) === "Reestruturação";
 }
 
+/** Quem é estagiário e em que área está a publicação: o que decide quem pode ficar com a Ciência. */
+export interface QuemRecebeCiencia {
+  /** Escritório/área da publicação. */
+  area: string | null | undefined;
+  /** Cargo de estagiário no RH do Orquestra (pelo id do VIOS ou, na tela do jurídico, pelo nome). */
+  ehEstagiario: (pessoa: PessoaDaTarefa) => boolean;
+}
+
+/**
+ * Pode receber a Ciência dos Agendamentos: quem não é estagiário e, na área com responsável fixo, a estagiária fixa
+ * dela (Manoela, na Trabalhista: `RESPONSAVEL_FIXO_DA_AREA`). Pedido de 07/12/2026: "estagiário não pode ter ciência
+ * dos agendamentos, salvo a Manu do Trabalhista".
+ */
+export function podeReceberCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): boolean {
+  if (!pessoa.nome.trim()) return false;
+  if (!quem.ehEstagiario(pessoa)) return true;
+  const area = chaveNome(quem.area);
+  return RESPONSAVEL_FIXO_DA_AREA.some((regra) => chaveNome(regra.area) === area && chaveNome(regra.responsavel) === chaveNome(pessoa.nome));
+}
+
+/**
+ * A pessoa da Ciência dos Agendamentos, uma só (pedido de 07/12/2026: ia para todos os responsáveis da primeira
+ * tarefa, e o estagiário junto; 1001226-48 foi para a Laura, estagiária, e o Lucas). Procura, nesta ordem, os
+ * responsáveis da tarefa de onde ela sai (`origem`: a primeira que pede a Ciência, ou a que a cria no fluxo), o revisor
+ * dela e depois os responsáveis e os revisores das outras tarefas; fica o primeiro que pode receber
+ * (`podeReceberCiencia`). Só com estagiários, fica o primeiro responsável da tarefa de origem. `deFora`: os estagiários
+ * da tarefa de origem que ficaram sem a Ciência, para a tela explicar.
+ */
+export function pessoaDaCiencia(
+  tarefas: TarefaParaCiencia[],
+  quem: QuemRecebeCiencia,
+  origem: number | null = null
+): { pessoa: PessoaDaTarefa; deFora: string[] } | null {
+  const pedem = tarefas.filter((tarefa) => tarefa.tarefa.trim() && !naoPedeCiencia(tarefa.tarefa) && !ehCienciaDosAgendamentos(tarefa.tarefa));
+  const primeira = origem !== null ? tarefas[origem] : pedem[0];
+  // Sem o responsável da tarefa de origem ainda escolhido, não há o que decidir.
+  if (!primeira?.responsaveis.some((pessoa) => pessoa.nome.trim())) return null;
+  const outras = pedem.filter((tarefa) => tarefa !== primeira);
+  const candidatas = [
+    ...primeira.responsaveis,
+    ...(primeira.revisor ? [primeira.revisor] : []),
+    ...outras.flatMap((tarefa) => tarefa.responsaveis),
+    ...outras.flatMap((tarefa) => (tarefa.revisor ? [tarefa.revisor] : [])),
+  ];
+  const escolhida = candidatas.find((pessoa) => podeReceberCiencia(pessoa, quem));
+  const daOrigem = primeira.responsaveis.filter((pessoa) => pessoa.nome.trim());
+  const pessoa = escolhida ?? daOrigem[0];
+  if (!pessoa) return null;
+  const deFora = daOrigem.filter((outra) => chaveNome(outra.nome) !== chaveNome(pessoa.nome) && !podeReceberCiencia(outra, quem)).map((outra) => outra.nome);
+  return { pessoa, deFora };
+}
+
 /**
  * Quem recebe a Ciência que o Orquestra cria, ou null quando não precisa criar (alguma tarefa já é a Ciência,
- * o fluxo do VIOS de alguma a cria, ou ainda não há tarefa com responsável).
+ * o fluxo do VIOS de alguma a cria, ou ainda não há tarefa com responsável). Uma pessoa só, sem estagiário
+ * (`pessoaDaCiencia`).
  */
 export function cienciaDosAgendamentos(
   tarefas: TarefaParaCiencia[],
-  opcoes: {
+  opcoes: QuemRecebeCiencia & {
     fluxoDe: (tarefaId: string) => FluxoDaTarefa | null | undefined;
-    /** Escritório/área da publicação ("Insolvência" e "Cível | Insolvência" são Reestruturação). */
-    area: string | null | undefined;
-    ehEstagiario: (pessoa: PessoaDaTarefa) => boolean;
   }
-): { responsaveis: PessoaDaTarefa[]; revisorNoLugarDe: string[] } | null {
+): { responsaveis: PessoaDaTarefa[]; deFora: string[] } | null {
   const escolhidas = tarefas.filter((tarefa) => tarefa.tarefa.trim());
   if (!escolhidas.length) return null;
   const jaTem = escolhidas.some(
@@ -247,24 +302,16 @@ export function cienciaDosAgendamentos(
   if (jaTem) return null;
   // Vistagem só com CIÊNCIA NF ou SESSÃO DE JULGAMENTO não leva Ciência dos Agendamentos; com outras tarefas,
   // vale a primeira delas.
-  const pedem = escolhidas.filter((tarefa) => !naoPedeCiencia(tarefa.tarefa));
-  if (!pedem.length) return null;
+  if (!escolhidas.some((tarefa) => !naoPedeCiencia(tarefa.tarefa))) return null;
+  const escolhida = pessoaDaCiencia(escolhidas, opcoes);
+  return escolhida ? { responsaveis: [escolhida.pessoa], deFora: escolhida.deFora } : null;
+}
 
-  const [primeira] = pedem;
-  let responsaveis = primeira.responsaveis.filter((pessoa) => pessoa.nome.trim());
-  const revisorNoLugarDe: string[] = [];
-  if (ehReestruturacao(opcoes.area)) {
-    const revisor = primeira.revisor ?? pedem.find((tarefa) => tarefa.revisor)?.revisor ?? null;
-    if (revisor) {
-      responsaveis = responsaveis.map((pessoa) => {
-        if (!opcoes.ehEstagiario(pessoa) || chaveNome(pessoa.nome) === chaveNome(revisor.nome)) return pessoa;
-        revisorNoLugarDe.push(pessoa.nome);
-        return revisor;
-      });
-    }
-  }
-  const unicos = responsaveis.filter(
-    (pessoa, indice) => responsaveis.findIndex((outra) => chaveNome(outra.nome) === chaveNome(pessoa.nome)) === indice
-  );
-  return unicos.length ? { responsaveis: unicos, revisorNoLugarDe } : null;
+/**
+ * Quem fica na Ciência dos Agendamentos que o fluxo do VIOS de cada tarefa cria (a que não é repetida): o VIOS e o
+ * robô põem os responsáveis da tarefa que a cria, e o Orquestra manda uma pessoa só, sem estagiário
+ * (`pessoaDaCiencia`, a partir dessa tarefa). Devolve, para o índice da tarefa, o nome; null sem pessoa.
+ */
+export function pessoaDaCienciaDoFluxo(tarefas: TarefaParaCiencia[], quem: QuemRecebeCiencia): (indice: number) => string | null {
+  return (indice) => (tarefas[indice] ? pessoaDaCiencia(tarefas, quem, indice)?.pessoa.nome ?? null : null);
 }

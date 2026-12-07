@@ -1,14 +1,15 @@
 import "server-only";
 
-import { areaDoCatalogo, contagemPadraoDaArea } from "./agendamento";
-import { dataDaCienciaNoEnvio, repetidasNaVistagem } from "./ciencia-agendamentos";
+import { areaDoCatalogo, chaveNome, contagemPadraoDaArea, separarNomes } from "./agendamento";
+import { dataDaCienciaNoEnvio, pessoaDaCienciaDoFluxo, repetidasNaVistagem } from "./ciencia-agendamentos";
 import { lerConfiguracoes } from "./configuracoes-server";
 import { calendarioDoPrazoNoTribunal, expedienteDoTribunal, type DiaDoTribunal } from "./dias-dos-tribunais";
 import { criarCalendario } from "./dias-uteis";
 import { carregarFeriados } from "./feriados";
-import { arvoreComResponsavelDaArea, fluxoDoPrazo, fluxoPrevisto, prazoApertado, type PrazoDaPublicacao } from "./fluxo-previsto";
+import { arvoreComResponsavelDaArea, fluxoDoPrazo, fluxoPrevisto, prazoApertado, prazoDosEmbargos, type PrazoDaPublicacao } from "./fluxo-previsto";
 import { arvoreDaArea, montarFluxo, prazoSoComATarefa, type TipoNaArvore } from "./fluxo-vios";
 import { carregarArvoreVios, carregarCatalogoProcessos, catalogoDaArea, type CatalogoArea } from "./sama";
+import { admin } from "./server";
 import type { AgendamentoResumo, TarefaPrevista } from "./types";
 
 /**
@@ -78,26 +79,61 @@ function marcarRepetidas<T extends { id: string; ordem: number; tarefa: string; 
 }
 
 /**
- * O que o fluxo precisa para prever as tarefas: a árvore do VIOS, os feriados, a lista de tarefas de cada área e os
- * dias sem expediente por tribunal (Configurações).
+ * Usuários do VIOS (ids) com cargo de estagiário no RH do Orquestra (hr_employees ativos, vios_ci): não recebem a
+ * Ciência dos Agendamentos (`pessoaDaCiencia`). Se o RH não responder, segue sem saber quem é estagiário.
+ */
+export async function estagiariosNoVios(): Promise<Set<string>> {
+  try {
+    const { data, error } = await admin()
+      .from("hr_employees")
+      .select("vios_ci")
+      .eq("is_active", true)
+      .ilike("position", "estagi%")
+      .not("vios_ci", "is", null);
+    if (error) throw new Error(error.message);
+    return new Set((data ?? []).map((row: { vios_ci: string | number }) => String(row.vios_ci)));
+  } catch (erro) {
+    console.error("[vistagem] estagiários no RH", erro instanceof Error ? erro.message : erro);
+    return new Set();
+  }
+}
+
+/** Nomes (`chaveNome`) dos estagiários entre os usuários do VIOS das listas das áreas. */
+export function nomesDosEstagiarios(catalogos: CatalogoArea[], estagiarios: Set<string>): Set<string> {
+  return new Set(
+    catalogos.flatMap((catalogo) => catalogo.usuarios.filter((usuario) => estagiarios.has(String(usuario.id))).map((usuario) => chaveNome(usuario.nome)))
+  );
+}
+
+/**
+ * O que o fluxo precisa para prever as tarefas: a árvore do VIOS, os feriados, a lista de tarefas de cada área, os
+ * dias sem expediente por tribunal (Configurações) e quem é estagiário (nomes, `nomesDosEstagiarios`).
  */
 export interface BaseDoFluxo {
   arvore: Map<number, TipoNaArvore>;
   feriados: string[];
   catalogos: CatalogoArea[];
   diasDosTribunais: DiaDoTribunal[];
+  estagiarios: Set<string>;
 }
 
 /** Carrega a base do fluxo; se algo falhar, as telas mostram só as tarefas pedidas (null), sem derrubar a resposta. */
 export async function carregarBaseDoFluxo(onde: string): Promise<BaseDoFluxo | null> {
   try {
-    const [arvore, feriados, catalogos, configuracoes] = await Promise.all([
+    const [arvore, feriados, catalogos, configuracoes, estagiarios] = await Promise.all([
       carregarArvoreVios(),
       carregarFeriados(),
       carregarCatalogoProcessos(),
       lerConfiguracoes(),
+      estagiariosNoVios(),
     ]);
-    return { arvore, feriados, catalogos, diasDosTribunais: configuracoes.diasDosTribunais };
+    return {
+      arvore,
+      feriados,
+      catalogos,
+      diasDosTribunais: configuracoes.diasDosTribunais,
+      estagiarios: nomesDosEstagiarios(catalogos, estagiarios),
+    };
   } catch (erro) {
     console.error(`[vistagem] fluxo previsto ${onde}`, erro instanceof Error ? erro.message : erro);
     return null;
@@ -111,6 +147,8 @@ type TarefaParaPrever = Pick<AgendamentoResumo, "id" | "ordem" | "tarefa" | "tar
  * O que o fluxo do VIOS cria com cada tarefa da vistagem, com a data e quem fica em cada uma (`fluxoPrevisto`), e o
  * Enviar de hoje no prazo apertado. A Ciência dos Agendamentos e o Embargos de Declaração (com o que ele cria) que
  * se repetem entre as tarefas saem marcados como repetidos (o robô cancela; quem agenda à mão cancela no VIOS).
+ * A Ciência do fluxo vai para uma pessoa só, sem estagiário (`pessoaDaCienciaDoFluxo`), e o Embargos que o recurso
+ * cria conta da publicação (`prazoDosEmbargos`).
  */
 export function comFluxoPrevisto<T extends TarefaParaPrever>(
   agendamentos: T[],
@@ -121,6 +159,18 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
 ): (T & { enviarHoje: string | null; fluxoPrevisto: TarefaPrevista[]; soATarefaNoVios: boolean })[] {
   const arvore = arvoreDaPublicacao(base.arvore, base.catalogos, publicacao);
   const daPublicacao = prazoDaPublicacao(publicacao, base.catalogos, base.feriados, base.diasDosTribunais);
+  const catalogo = catalogoDaPublicacao(base.catalogos, publicacao);
+  const embargos = prazoDosEmbargos(daPublicacao, catalogo?.area);
+  const ordenados = [...agendamentos].sort((a, b) => a.ordem - b.ordem);
+  const cienciaPara = pessoaDaCienciaDoFluxo(
+    ordenados.map((agendamento) => ({
+      tarefa: agendamento.tarefa,
+      tarefaId: agendamento.tarefaId,
+      responsaveis: separarNomes(agendamento.responsavel).map((nome) => ({ id: null, nome })),
+      revisor: agendamento.revisor?.trim() ? { id: null, nome: agendamento.revisor.trim() } : null,
+    })),
+    { area: publicacao.escritorio_responsavel ?? catalogo?.area, ehEstagiario: (pessoa) => base.estagiarios.has(chaveNome(pessoa.nome)) }
+  );
   return marcarRepetidas(agendamentos, arvore).map(({ repetida, ...resto }) => {
     const agendamento = resto as unknown as T;
     const fluxoDaTarefa = agendamento.tarefaId ? fluxoDoPrazo(montarFluxo(agendamento.tarefaId, arvore), agendamento, daPublicacao) : null;
@@ -128,7 +178,7 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
     // Prazo curto (ou validado noutro dia): o Enviar vai hoje e o Revisar e o Protocolar ficam antes da fatal.
     const apertada = prazoApertado(agendamento, fluxoDaTarefa, ehDiaUtil, hoje);
     // Ciência dos Agendamentos ainda não enviada, com a data já passada: vai com a do envio (hoje), sem editar.
-    const cienciaVai = (agendamento.envioStatus ?? "nao_enviado") === "nao_enviado" ? dataDaCienciaNoEnvio(agendamento.tarefa, agendamento.data, hoje) : agendamento.data;
+    const cienciaVai = (agendamento.envioStatus ?? "nao_enviado") === "nao_enviado" ? dataDaCienciaNoEnvio(agendamento.tarefa, agendamento.data, hoje, ehDiaUtil) : agendamento.data;
     return {
       ...agendamento,
       enviarHoje: apertada && apertada.enviar !== agendamento.data ? apertada.enviar : cienciaVai !== agendamento.data ? cienciaVai : null,
@@ -136,6 +186,8 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
         hoje,
         datas: agendamento.fluxoDatas,
         apertada,
+        cienciaPara: cienciaPara(ordenados.findIndex((item) => item.id === agendamento.id)),
+        embargos,
       }).map((tarefa) => (tarefa.quando === "criacao" && repetida(tarefa.caminho) ? { ...tarefa, repetida: true } : tarefa)),
       // Prazo que o VIOS cria sem Revisar nem Protocolar: a Conferência avisa (pedido de 02/12/2026).
       soATarefaNoVios: prazoComFatal && prazoSoComATarefa(fluxoDaTarefa, arvore.has(Number(agendamento.tarefaId))),

@@ -39,6 +39,7 @@ import {
   paraDataVios,
   responsavelSugerido,
   revisorFicaNaTarefa,
+  revisorObrigatorio,
   tarefasPermitidas,
   validarAgendamentos,
   avisoDepoisDoHorario,
@@ -740,6 +741,47 @@ describe("revisorFicaNaTarefa", () => {
     for (const tarefa of ["ALERTA DE AUDIÊNCIA/JULGAMENTO", "LEMBRETE AUDIÊNCIA + REGULARIZAÇÃO PROCESSUAL", "ENVIAR ATA DE AUDIÊNCIA", "CONTESTAÇÃO"]) {
       expect(revisorFicaNaTarefa(tarefa, "Trabalhista")).toBe(false);
     }
+  });
+});
+
+describe("revisor obrigatório na audiência da Trabalhista (pedido de 07/12/2026, 0010010-24)", () => {
+  it("Prazo sempre; audiência só na Trabalhista, com o nome inteiro ou o AUD. do VIOS", () => {
+    expect(revisorObrigatorio("PRAZO", "CONTESTAÇÃO", "Cível")).toBe(true);
+    expect(revisorObrigatorio("COMPROMISSO", "AUDIÊNCIA DE INSTRUÇÃO", "Trabalhista")).toBe(true);
+    expect(revisorObrigatorio("COMPROMISSO", "AUD. INSTRUÇÃO", "Trabalhista")).toBe(true);
+    expect(revisorObrigatorio("COMPROMISSO", "AUDIÊNCIA DE INSTRUÇÃO", "Cível")).toBe(false);
+    expect(revisorObrigatorio("COMPROMISSO", "ALERTA DE AUDIÊNCIA/JULGAMENTO", "Trabalhista")).toBe(false);
+    expect(revisorObrigatorio("PROVIDENCIA", "INFORMAR CLIENTE", "Trabalhista")).toBe(false);
+    expect(revisorFicaNaTarefa("AUD. INSTRUÇÃO", "Trabalhista")).toBe(true);
+  });
+
+  it("a vistagem não grava a audiência da Trabalhista sem revisor; com ele, grava", () => {
+    const contexto = {
+      tarefas: {
+        PRAZO: tarefasPermitidas(ETAPAS, "PRAZO"),
+        PROVIDENCIA: tarefasPermitidas(ETAPAS, "PROVIDENCIA"),
+        COMPROMISSO: tarefasPermitidas(ETAPAS, "COMPROMISSO"),
+      },
+      usuarios: USUARIOS,
+      ehDiaUtil: criarCalendario([]),
+      cadeiaDaTarefa: () => CADEIA_PADRAO,
+    };
+    const audiencia = (revisor: string) => ({
+      etiqueta: "COMPROMISSO" as const,
+      tarefa: "AUDIÊNCIA DE INSTRUÇÃO",
+      data: "2026-12-15",
+      hora: "14:00",
+      horaFim: "15:00",
+      responsavel: "Advogada Exemplo",
+      revisor,
+      observacao: "",
+    });
+    const sem = validarAgendamentos([audiencia("")], { ...contexto, area: "Trabalhista" });
+    expect(sem.ok).toBe(false);
+    if (!sem.ok) expect(sem.erros.join(" ")).toContain("na audiência da Trabalhista o revisor é obrigatório");
+    expect(validarAgendamentos([audiencia("Revisor Exemplo")], { ...contexto, area: "Trabalhista" }).ok).toBe(true);
+    // Em outra área, a audiência segue sem revisor.
+    expect(validarAgendamentos([audiencia("")], { ...contexto, area: "Cível" }).ok).toBe(true);
   });
 });
 

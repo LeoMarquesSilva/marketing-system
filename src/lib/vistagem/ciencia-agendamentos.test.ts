@@ -9,6 +9,9 @@ import {
   ehEmbargosDeDeclaracao,
   embargosQueFica,
   fluxoCriaCiencia,
+  pessoaDaCiencia,
+  pessoaDaCienciaDoFluxo,
+  podeReceberCiencia,
   repetidaDoCaminho,
   repetidasNaVistagem,
   textoDaRepetida,
@@ -188,7 +191,7 @@ describe("cienciaDosAgendamentos", () => {
     const outra = { id: "300", nome: "Outra Advogada" };
     expect(
       cienciaDosAgendamentos([tarefa("SESSÃO DE JULGAMENTO", "406"), tarefa("INFORMAR CLIENTE", "412", { responsaveis: [outra] })], opcoes("Cível"))
-    ).toEqual({ responsaveis: [outra], revisorNoLugarDe: [] });
+    ).toEqual({ responsaveis: [outra], deFora: [] });
   });
 
   it("não cria quando o fluxo de alguma tarefa já cria a Ciência", () => {
@@ -205,34 +208,45 @@ describe("cienciaDosAgendamentos", () => {
       [tarefa("INFORMAR CLIENTE", "414"), tarefa("SESSÃO DE JULGAMENTO", "406", { responsaveis: [outra] })],
       opcoes("Trabalhista")
     );
-    expect(resultado).toEqual({ responsaveis: [ADVOGADA], revisorNoLugarDe: [] });
+    expect(resultado).toEqual({ responsaveis: [ADVOGADA], deFora: [] });
   });
 
-  it("fora da Reestruturação, o estagiário continua com a Ciência", () => {
-    const resultado = cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ESTAGIARIA] })], opcoes("Trabalhista"));
-    expect(resultado?.responsaveis).toEqual([ESTAGIARIA]);
+  it("uma pessoa só: com dois responsáveis, fica o primeiro (07/12/2026: ia para os dois)", () => {
+    const outra = { id: "300", nome: "Outra Advogada" };
+    const resultado = cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ADVOGADA, outra] })], opcoes("Cível"));
+    expect(resultado).toEqual({ responsaveis: [ADVOGADA], deFora: [] });
   });
 
-  it("na Reestruturação, o estagiário dá lugar ao revisor", () => {
-    for (const area of ["Insolvência", "Cível | Insolvência"]) {
+  it("estagiário não recebe a Ciência, em nenhuma área: fica o outro responsável (1001226-48: Laura e Lucas)", () => {
+    for (const area of ["Cível", "Trabalhista", "Insolvência", "Cível | Insolvência"]) {
       const resultado = cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ESTAGIARIA, ADVOGADA] })], opcoes(area));
-      expect(resultado).toEqual({ responsaveis: [REVISOR, ADVOGADA], revisorNoLugarDe: [ESTAGIARIA.nome] });
+      expect(resultado).toEqual({ responsaveis: [ADVOGADA], deFora: [ESTAGIARIA.nome] });
     }
   });
 
-  it("sem revisor na primeira tarefa, usa o de outra tarefa; sem nenhum, fica com o estagiário", () => {
-    const semRevisor = cienciaDosAgendamentos(
+  it("só o estagiário na tarefa: vai para o revisor dela; sem ele, o de outra tarefa", () => {
+    const comRevisor = cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ESTAGIARIA] })], opcoes("Cível"));
+    expect(comRevisor).toEqual({ responsaveis: [REVISOR], deFora: [ESTAGIARIA.nome] });
+    const deOutra = cienciaDosAgendamentos(
       [tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ESTAGIARIA], revisor: null }), tarefa("MANIFESTAÇÃO SOBRE LAUDO PERICIAL", "433")],
       opcoes("Insolvência")
     );
-    expect(semRevisor?.responsaveis).toEqual([REVISOR]);
-    const nenhum = cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ESTAGIARIA], revisor: null })], opcoes("Insolvência"));
-    expect(nenhum).toEqual({ responsaveis: [ESTAGIARIA], revisorNoLugarDe: [] });
+    expect(deOutra?.responsaveis).toEqual([ADVOGADA]);
   });
 
-  it("não repete a pessoa quando o revisor já é responsável", () => {
-    const resultado = cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ESTAGIARIA, REVISOR] })], opcoes("Insolvência"));
-    expect(resultado?.responsaveis).toEqual([REVISOR]);
+  it("só estagiários na vistagem inteira: fica o primeiro responsável (alguém tem que receber)", () => {
+    const nenhum = cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [ESTAGIARIA], revisor: null })], opcoes("Insolvência"));
+    expect(nenhum).toEqual({ responsaveis: [ESTAGIARIA], deFora: [] });
+  });
+
+  it("a estagiária fixa da Trabalhista (Manoela) recebe a Ciência; em outra área, não", () => {
+    const manoela = { id: "500", nome: "Manoela Brisighello Angotti" };
+    const quem = (area: string) => ({ fluxoDe, area, ehEstagiario: (pessoa: { id: string | null }) => pessoa.id === manoela.id });
+    expect(cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [manoela] })], quem("Trabalhista"))).toEqual({
+      responsaveis: [manoela],
+      deFora: [],
+    });
+    expect(cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [manoela] })], quem("Cível"))?.responsaveis).toEqual([REVISOR]);
   });
 
   it("vistagem só com CIÊNCIA NF não leva a Ciência dos Agendamentos", () => {
@@ -246,9 +260,9 @@ describe("cienciaDosAgendamentos", () => {
     const outra = { id: "300", nome: "Outra Advogada" };
     expect(
       cienciaDosAgendamentos([tarefa("VERIFICAR RENÚNCIA", "320"), tarefa("INFORMAR CLIENTE", "414", { responsaveis: [outra] })], opcoes("Cível"))
-    ).toEqual({ responsaveis: [outra], revisorNoLugarDe: [] });
+    ).toEqual({ responsaveis: [outra], deFora: [] });
     // As outras de renúncia continuam pedindo a Ciência.
-    expect(cienciaDosAgendamentos([tarefa("RENÚNCIA", "736")], opcoes("Cível"))).toEqual({ responsaveis: [ADVOGADA], revisorNoLugarDe: [] });
+    expect(cienciaDosAgendamentos([tarefa("RENÚNCIA", "736")], opcoes("Cível"))).toEqual({ responsaveis: [ADVOGADA], deFora: [] });
   });
 
   it("com CIÊNCIA NF e outra tarefa, a Ciência vai para quem faz o Enviar da outra", () => {
@@ -257,13 +271,43 @@ describe("cienciaDosAgendamentos", () => {
       [tarefa("CIÊNCIA NF", "9"), tarefa("MANIFESTAÇÃO SOBRE LAUDO PERICIAL", "433", { responsaveis: [outra] })],
       opcoes("Trabalhista")
     );
-    expect(resultado).toEqual({ responsaveis: [outra], revisorNoLugarDe: [] });
+    expect(resultado).toEqual({ responsaveis: [outra], deFora: [] });
   });
 
   it("sem tarefa escolhida ou sem responsável, ainda não há o que criar", () => {
     expect(cienciaDosAgendamentos([], opcoes("Trabalhista"))).toBeNull();
     expect(cienciaDosAgendamentos([tarefa("", null)], opcoes("Trabalhista"))).toBeNull();
     expect(cienciaDosAgendamentos([tarefa("INFORMAR CLIENTE", "414", { responsaveis: [] })], opcoes("Trabalhista"))).toBeNull();
+  });
+});
+
+describe("pessoaDaCienciaDoFluxo: a Ciência que o fluxo do VIOS cria vai para uma pessoa só, sem estagiário", () => {
+  it("a da tarefa que a cria: o primeiro responsável que pode receber", () => {
+    const tarefas = [
+      tarefa("AUDIÊNCIA INICIAL", "1", { responsaveis: [ESTAGIARIA, ADVOGADA] }),
+      tarefa("CONTESTAÇÃO", "2", { responsaveis: [{ id: "300", nome: "Outra Advogada" }] }),
+    ];
+    const pessoa = pessoaDaCienciaDoFluxo(tarefas, opcoes("Cível"));
+    expect(pessoa(0)).toBe(ADVOGADA.nome);
+    expect(pessoa(1)).toBe("Outra Advogada");
+    expect(pessoa(5)).toBeNull();
+  });
+
+  it("pelo nome, como a tela do jurídico e o envio ao robô (sem o id do VIOS)", () => {
+    const quem = { area: "Cível", ehEstagiario: (pessoa: { nome: string }) => pessoa.nome === "Laura Estagiária" };
+    const tarefas: TarefaParaCiencia[] = [
+      { tarefa: "MANIFESTAÇÃO", tarefaId: "136", responsaveis: [{ id: null, nome: "Laura Estagiária" }, { id: null, nome: "Lucas Advogado" }], revisor: null },
+    ];
+    expect(pessoaDaCienciaDoFluxo(tarefas, quem)(0)).toBe("Lucas Advogado");
+    expect(pessoaDaCiencia(tarefas, quem, 0)).toEqual({ pessoa: { id: null, nome: "Lucas Advogado" }, deFora: ["Laura Estagiária"] });
+  });
+
+  it("podeReceberCiencia: só quem não é estagiário, salvo a fixa da área", () => {
+    const quem = (area: string) => ({ area, ehEstagiario: () => true });
+    expect(podeReceberCiencia({ id: null, nome: "Manoela Brisighello Angotti" }, quem("Trabalhista"))).toBe(true);
+    expect(podeReceberCiencia({ id: null, nome: "Manoela Brisighello Angotti" }, quem("Cível"))).toBe(false);
+    expect(podeReceberCiencia({ id: null, nome: "Advogado" }, { area: "Cível", ehEstagiario: () => false })).toBe(true);
+    expect(podeReceberCiencia({ id: null, nome: " " }, { area: "Cível", ehEstagiario: () => false })).toBe(false);
   });
 });
 
@@ -291,10 +335,21 @@ describe("data da Ciência dos Agendamentos (pedido de 13/11/2026)", () => {
   });
 
   it("no envio ao robô, a Ciência com data passada vai com a do envio; a futura e as outras tarefas não mudam", () => {
-    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-12", "2026-11-13")).toBe("2026-11-13");
-    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-16", "2026-11-13")).toBe("2026-11-16");
-    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-13", "2026-11-13")).toBe("2026-11-13");
-    expect(dataDaCienciaNoEnvio("INFORMAR CLIENTE", "2026-11-12", "2026-11-13")).toBe("2026-11-12");
+    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-12", "2026-11-13", ehDiaUtil)).toBe("2026-11-13");
+    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-16", "2026-11-13", ehDiaUtil)).toBe("2026-11-16");
+    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-13", "2026-11-13", ehDiaUtil)).toBe("2026-11-13");
+    expect(dataDaCienciaNoEnvio("INFORMAR CLIENTE", "2026-11-12", "2026-11-13", ehDiaUtil)).toBe("2026-11-12");
+  });
+
+  it("no envio num dia sem expediente (Conferência no domingo), a Ciência vai no dia útil seguinte (07/12/2026)", () => {
+    // 1001226-48 e 5001724-94: validadas no domingo 06/12, iam para o próprio domingo.
+    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-12-04", "2026-12-06", ehDiaUtil)).toBe("2026-12-07");
+    // Gravada para um sábado: segunda.
+    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-14", "2026-11-13", ehDiaUtil)).toBe("2026-11-16");
+    // Feriado (20/11): o dia útil seguinte.
+    expect(dataDaCienciaNoEnvio("1. CIÊNCIA DOS AGENDAMENTOS", "2026-11-19", "2026-11-20", ehDiaUtil)).toBe("2026-11-23");
+    // As outras tarefas não mudam, nem num domingo.
+    expect(dataDaCienciaNoEnvio("INFORMAR CLIENTE", "2026-12-06", "2026-12-06", ehDiaUtil)).toBe("2026-12-06");
   });
 });
 

@@ -70,13 +70,20 @@ import {
   renunciaComDataFixa,
   repeteTodoMes,
   revisorFicaNaTarefa,
+  revisorObrigatorio,
   separarNomes,
   type EtiquetaAgendamento,
   type OrigemPrazo,
 } from "@/lib/vistagem/agendamento";
 import { comPrimeiraFatal, type MesDaRecorrencia } from "@/lib/vistagem/repeticao-mensal";
 import { reabertaParaAlterar } from "@/lib/vistagem/alterar-vistagem";
-import { cienciaDosAgendamentos, criadaPeloFluxoDeOutra, repetidasNaVistagem, textoDaRepetida } from "@/lib/vistagem/ciencia-agendamentos";
+import {
+  cienciaDosAgendamentos,
+  criadaPeloFluxoDeOutra,
+  pessoaDaCienciaDoFluxo,
+  repetidasNaVistagem,
+  textoDaRepetida,
+} from "@/lib/vistagem/ciencia-agendamentos";
 import {
   CONTAGENS_PRAZO,
   ROTULO_CONTAGEM,
@@ -99,7 +106,7 @@ import {
 } from "@/lib/vistagem/esocial";
 import { avisoDaFatal, calendarioDoPrazoNoTribunal, fatalComExpediente } from "@/lib/vistagem/dias-dos-tribunais";
 import { CADEIA_PADRAO, cadeiaDoFluxo, semPrazoProprio } from "@/lib/vistagem/fluxo-vios";
-import { ROTULO_AJUSTE, emOrdemDeArvore, fluxoDoPrazo, fluxoPrevisto } from "@/lib/vistagem/fluxo-previsto";
+import { ROTULO_AJUSTE, emOrdemDeArvore, fluxoDoPrazo, fluxoPrevisto, prazoDosEmbargos } from "@/lib/vistagem/fluxo-previsto";
 import { fataisDoFluxo, prazoLegalDaTarefa } from "@/lib/vistagem/prazo-legal";
 import { fatalSugerida, sugestaoNaListaAtual, type SugestaoIa } from "@/lib/vistagem/sugestao-ia";
 import { ESCRITORIOS } from "@/lib/vistagem/triagem";
@@ -193,7 +200,7 @@ export function BlocoTarefa({ titulo, icone: Icone, acao, children }: { titulo: 
 
 /**
  * Aviso de que o Orquestra acrescenta a 1. CIÊNCIA DOS AGENDAMENTOS: nenhuma tarefa é ela e o fluxo do VIOS de
- * nenhuma a cria. Mostra para quem vai (Reestruturação: o revisor no lugar do estagiário); o servidor decide ao gravar.
+ * nenhuma a cria. Mostra para quem vai (uma pessoa só, sem estagiário: `pessoaDaCiencia`); o servidor decide ao gravar.
  */
 function CienciaDoOrquestra({
   linhas,
@@ -226,7 +233,10 @@ function CienciaDoOrquestra({
       <Aviso tom="info" titulo="O ORQESTRAI cria também a 1. CIÊNCIA DOS AGENDAMENTOS">
         O fluxo do VIOS {varias ? "destas tarefas" : "desta tarefa"} não cria a Ciência dos Agendamentos: ela vai junto, com a data do
         lançamento (vistada a partir das 18h, no dia útil seguinte), para {ciencia.responsaveis.map((pessoa) => pessoa.nome).join(", ")}
-        {ciencia.revisorNoLugarDe.length ? ` (na Reestruturação, o revisor no lugar de ${ciencia.revisorNoLugarDe.join(", ")}, estagiário)` : ""}.
+        {ciencia.deFora.length
+          ? ` (estagiário não recebe a Ciência: ${ciencia.deFora.join(", ")} ${ciencia.deFora.length > 1 ? "ficam" : "fica"} de fora)`
+          : ""}
+        .
       </Aviso>
     </div>
   );
@@ -1218,6 +1228,28 @@ export function EditorVistagem({
   const contagemPadrao = contagemPadraoDaPublicacao(detalhe?.publicacao.escritorioResponsavel ?? detalhe?.catalogo?.area, detalhe?.publicacao.etiquetas);
   /** Área da publicação: nas audiências do Trabalhista o revisor fica na tarefa (`revisorFicaNaTarefa`). */
   const areaDaPublicacao = detalhe?.publicacao.escritorioResponsavel ?? detalhe?.catalogo?.area ?? null;
+  /** Quem fica na Ciência que o fluxo de cada tarefa cria: uma pessoa só, sem estagiário (como o servidor no envio). */
+  const cienciaDoFluxo = useMemo(() => {
+    const estagiarios = new Set((detalhe?.estagiarios ?? []).map(chaveNome));
+    return pessoaDaCienciaDoFluxo(
+      linhas.map((linha) => ({
+        tarefa: linha.tarefa,
+        tarefaId: null,
+        responsaveis: separarNomes(linha.responsavel).map((nome) => ({ id: null, nome })),
+        revisor: linha.revisor.trim() ? { id: null, nome: linha.revisor.trim() } : null,
+      })),
+      { area: areaDaPublicacao, ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)) }
+    );
+  }, [linhas, detalhe?.estagiarios, areaDaPublicacao]);
+  /** O Embargos que o recurso cria conta da publicação, no calendário do tribunal (`prazoDosEmbargos`). */
+  const embargosDoFluxo = useMemo(
+    () =>
+      prazoDosEmbargos(
+        { dataPublicacao: detalhe?.publicacao.dataPublicacao ?? null, contagem: contagemPadrao, ehDiaDePrazo: contaPrazo },
+        detalhe?.catalogo?.area
+      ),
+    [detalhe?.publicacao.dataPublicacao, detalhe?.catalogo?.area, contagemPadrao, contaPrazo]
+  );
   const pessoasDoCampo = useMemo(() => pessoasDoDetalhe(detalhe), [detalhe]);
   const classeDaTarefa = useMemo(() => classeNoCatalogo(detalhe?.catalogo), [detalhe?.catalogo]);
 
@@ -1271,6 +1303,8 @@ export function EditorVistagem({
     // COMPROVAR PAGAMENTO recorrente: cada mês com data, depois da primeira fatal e sem repetir (como o servidor confere).
     const meses = mesesSeguintes(linha);
     if (meses.length && (!linha.dataFatal || problemaNaRecorrencia(linha.dataFatal, meses))) return false;
+    // Audiência da Trabalhista: o revisor vai junto à audiência e é obrigatório, como no Prazo (07/12/2026).
+    if (linha.etiqueta === "COMPROMISSO" && revisorObrigatorio(linha.etiqueta, linha.tarefa, areaDaPublicacao) && !linha.revisor.trim()) return false;
     return linhaCompleta(conferida, semFatal(linha), pedeObservacao(linha), pedeLimite(linha));
   }
 
@@ -1860,6 +1894,8 @@ export function EditorVistagem({
                 <ol className="space-y-3 bg-[#f2f6f7] p-3">
                   {linhas.map((linha, indice) => {
                     const prazo = linha.etiqueta === "PRAZO";
+                    // Prazo e audiência da Trabalhista: o revisor é obrigatório (`revisorObrigatorio`).
+                    const exigeRevisor = revisorObrigatorio(linha.etiqueta, linha.tarefa, areaDaPublicacao);
                     const tarefaId = catalogo.tarefas[linha.etiqueta].find((opcao) => opcao.nome === linha.tarefa)?.id ?? null;
                     // Regra da insolvência: só antecipa o Enviar com prazo marcado de 10 dias ou mais (como o servidor ao gravar).
                     const fluxo = tarefaId
@@ -1892,6 +1928,8 @@ export function EditorVistagem({
                               : cadeia && (cadeiaFluxo?.antecipada || cadeiaFluxo?.adiada)
                                 ? { revisar: null, protocolar: cadeia.protocolar, motivo: cadeiaFluxo.antecipada ? "antecipada" : "adiada" }
                                 : null,
+                            cienciaPara: cienciaDoFluxo(indice),
+                            embargos: embargosDoFluxo,
                           }
                         ).map((tarefa) =>
                           // Uma Ciência e um Embargos só por vistagem: fica o da primeira tarefa; os outros o robô cancela.
@@ -2286,8 +2324,8 @@ export function EditorVistagem({
                               {linha.etiqueta === "PROVIDENCIA" ? null : (
                               <div className="space-y-1.5">
                                 <span className="block text-xs font-medium text-muted-foreground">
-                                  {prazo ? "Revisor (obrigatório)" : "Revisor (opcional)"}
-                                  {prazo && detalhe.revisorSugerido && linha.revisor === detalhe.revisorSugerido ? (
+                                  {exigeRevisor ? "Revisor (obrigatório)" : "Revisor (opcional)"}
+                                  {exigeRevisor && detalhe.revisorSugerido && linha.revisor === detalhe.revisorSugerido ? (
                                     <span className="font-normal"> · auxiliar da pasta</span>
                                   ) : null}
                                   {revisorFicaNaTarefa(linha.tarefa, areaDaPublicacao) ? <span className="font-normal"> · fica na tarefa, com o responsável</span> : null}
@@ -2298,10 +2336,10 @@ export function EditorVistagem({
                                   pessoas
                                   valor={linha.revisor}
                                   onChange={(nome) => alterar(linha.chave, { revisor: nome })}
-                                  placeholder={prazo ? "Digite para buscar o revisor…" : "Sem revisor"}
+                                  placeholder={exigeRevisor ? "Digite para buscar o revisor…" : "Sem revisor"}
                                   rotulo={`Revisor da tarefa ${indice + 1}`}
                                   permitirVazio
-                                  invalido={prazo && !linha.revisor}
+                                  invalido={exigeRevisor && !linha.revisor}
                                 />
                               </div>
                               )}
