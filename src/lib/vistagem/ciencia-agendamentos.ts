@@ -237,6 +237,14 @@ export interface QuemRecebeCiencia {
   area: string | null | undefined;
   /** Cargo de estagiário no RH do Orquestra (pelo id do VIOS ou, na tela do jurídico, pelo nome). */
   ehEstagiario: (pessoa: PessoaDaTarefa) => boolean;
+  /** Cargo de Advogado Júnior no RH do Orquestra: tem a preferência na Ciência (`pessoaDaCiencia`). */
+  ehJunior?: (pessoa: PessoaDaTarefa) => boolean;
+}
+
+/** A estagiária fixa da área (Manoela, na Trabalhista: `RESPONSAVEL_FIXO_DA_AREA`). */
+function ehFixaDaArea(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): boolean {
+  const area = chaveNome(quem.area);
+  return RESPONSAVEL_FIXO_DA_AREA.some((regra) => chaveNome(regra.area) === area && chaveNome(regra.responsavel) === chaveNome(pessoa.nome));
 }
 
 /**
@@ -246,18 +254,24 @@ export interface QuemRecebeCiencia {
  */
 export function podeReceberCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): boolean {
   if (!pessoa.nome.trim()) return false;
-  if (!quem.ehEstagiario(pessoa)) return true;
-  const area = chaveNome(quem.area);
-  return RESPONSAVEL_FIXO_DA_AREA.some((regra) => chaveNome(regra.area) === area && chaveNome(regra.responsavel) === chaveNome(pessoa.nome));
+  return !quem.ehEstagiario(pessoa) || ehFixaDaArea(pessoa, quem);
+}
+
+/** Tem a preferência na Ciência: o Advogado Júnior e, na área com responsável fixo, a estagiária fixa dela. */
+function preferidaNaCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): boolean {
+  return podeReceberCiencia(pessoa, quem) && (Boolean(quem.ehJunior?.(pessoa)) || ehFixaDaArea(pessoa, quem));
 }
 
 /**
  * A pessoa da Ciência dos Agendamentos, uma só (pedido de 07/12/2026: ia para todos os responsáveis da primeira
  * tarefa, e o estagiário junto; 1001226-48 foi para a Laura, estagiária, e o Lucas). Procura, nesta ordem, os
  * responsáveis da tarefa de onde ela sai (`origem`: a primeira que pede a Ciência, ou a que a cria no fluxo), o revisor
- * dela e depois os responsáveis e os revisores das outras tarefas; fica o primeiro que pode receber
- * (`podeReceberCiencia`). Só com estagiários, fica o primeiro responsável da tarefa de origem. `deFora`: os estagiários
- * da tarefa de origem que ficaram sem a Ciência, para a tela explicar.
+ * dela e depois os responsáveis e os revisores das outras tarefas. Fica o primeiro Advogado Júnior (ou a estagiária
+ * fixa da área); sem nenhum, o primeiro que pode receber (`podeReceberCiencia`). Pedido de 07/12/2026, 4002131-65:
+ * Vinícius Canto (estagiário), Gabriela Bossi (Pleno) e Daniela (Júnior) → Daniela; nas trocas feitas à mão na
+ * Conferência com Júnior e Pleno na tarefa, ficou o Júnior em 18 de 20. Só com estagiários, fica o primeiro
+ * responsável da tarefa de origem. `deFora`: os estagiários da tarefa de origem que ficaram sem a Ciência, para a tela
+ * explicar.
  */
 export function pessoaDaCiencia(
   tarefas: TarefaParaCiencia[],
@@ -275,7 +289,8 @@ export function pessoaDaCiencia(
     ...outras.flatMap((tarefa) => tarefa.responsaveis),
     ...outras.flatMap((tarefa) => (tarefa.revisor ? [tarefa.revisor] : [])),
   ];
-  const escolhida = candidatas.find((pessoa) => podeReceberCiencia(pessoa, quem));
+  const escolhida =
+    candidatas.find((pessoa) => preferidaNaCiencia(pessoa, quem)) ?? candidatas.find((pessoa) => podeReceberCiencia(pessoa, quem));
   const daOrigem = primeira.responsaveis.filter((pessoa) => pessoa.nome.trim());
   const pessoa = escolhida ?? daOrigem[0];
   if (!pessoa) return null;

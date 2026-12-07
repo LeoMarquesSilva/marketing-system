@@ -83,31 +83,50 @@ function marcarRepetidas<T extends { id: string; ordem: number; tarefa: string; 
  * Ciência dos Agendamentos (`pessoaDaCiencia`). Se o RH não responder, segue sem saber quem é estagiário.
  */
 export async function estagiariosNoVios(): Promise<Set<string>> {
+  return usuariosDoViosPorCargo("estagi%", "estagiários");
+}
+
+/**
+ * Usuários do VIOS (ids) com cargo de Advogado(a) Júnior no RH do Orquestra: têm a preferência na Ciência dos
+ * Agendamentos (`pessoaDaCiencia`, pedido de 07/12/2026). Se o RH não responder, ninguém tem preferência.
+ */
+export async function advogadosJunioresNoVios(): Promise<Set<string>> {
+  return usuariosDoViosPorCargo("advogad% j_nior%", "advogados júnior");
+}
+
+/** Os dois cargos que decidem a pessoa da Ciência: estagiários (ficam de fora) e Advogados Júnior (preferência). */
+export async function cargosDaCienciaNoVios(): Promise<{ estagiarios: Set<string>; juniores: Set<string> }> {
+  const [estagiarios, juniores] = await Promise.all([estagiariosNoVios(), advogadosJunioresNoVios()]);
+  return { estagiarios, juniores };
+}
+
+async function usuariosDoViosPorCargo(cargo: string, rotulo: string): Promise<Set<string>> {
   try {
     const { data, error } = await admin()
       .from("hr_employees")
       .select("vios_ci")
       .eq("is_active", true)
-      .ilike("position", "estagi%")
+      .ilike("position", cargo)
       .not("vios_ci", "is", null);
     if (error) throw new Error(error.message);
     return new Set((data ?? []).map((row: { vios_ci: string | number }) => String(row.vios_ci)));
   } catch (erro) {
-    console.error("[vistagem] estagiários no RH", erro instanceof Error ? erro.message : erro);
+    console.error(`[vistagem] ${rotulo} no RH`, erro instanceof Error ? erro.message : erro);
     return new Set();
   }
 }
 
-/** Nomes (`chaveNome`) dos estagiários entre os usuários do VIOS das listas das áreas. */
-export function nomesDosEstagiarios(catalogos: CatalogoArea[], estagiarios: Set<string>): Set<string> {
+/** Nomes (`chaveNome`) dos usuários do VIOS das listas das áreas com estes ids (os estagiários, os júniores). */
+export function nomesDosEstagiarios(catalogos: CatalogoArea[], ids: Set<string>): Set<string> {
   return new Set(
-    catalogos.flatMap((catalogo) => catalogo.usuarios.filter((usuario) => estagiarios.has(String(usuario.id))).map((usuario) => chaveNome(usuario.nome)))
+    catalogos.flatMap((catalogo) => catalogo.usuarios.filter((usuario) => ids.has(String(usuario.id))).map((usuario) => chaveNome(usuario.nome)))
   );
 }
 
 /**
  * O que o fluxo precisa para prever as tarefas: a árvore do VIOS, os feriados, a lista de tarefas de cada área, os
- * dias sem expediente por tribunal (Configurações) e quem é estagiário (nomes, `nomesDosEstagiarios`).
+ * dias sem expediente por tribunal (Configurações) e quem é estagiário e quem é Advogado Júnior (nomes,
+ * `nomesDosEstagiarios`).
  */
 export interface BaseDoFluxo {
   arvore: Map<number, TipoNaArvore>;
@@ -115,17 +134,19 @@ export interface BaseDoFluxo {
   catalogos: CatalogoArea[];
   diasDosTribunais: DiaDoTribunal[];
   estagiarios: Set<string>;
+  juniores: Set<string>;
 }
 
 /** Carrega a base do fluxo; se algo falhar, as telas mostram só as tarefas pedidas (null), sem derrubar a resposta. */
 export async function carregarBaseDoFluxo(onde: string): Promise<BaseDoFluxo | null> {
   try {
-    const [arvore, feriados, catalogos, configuracoes, estagiarios] = await Promise.all([
+    const [arvore, feriados, catalogos, configuracoes, estagiarios, juniores] = await Promise.all([
       carregarArvoreVios(),
       carregarFeriados(),
       carregarCatalogoProcessos(),
       lerConfiguracoes(),
       estagiariosNoVios(),
+      advogadosJunioresNoVios(),
     ]);
     return {
       arvore,
@@ -133,6 +154,7 @@ export async function carregarBaseDoFluxo(onde: string): Promise<BaseDoFluxo | n
       catalogos,
       diasDosTribunais: configuracoes.diasDosTribunais,
       estagiarios: nomesDosEstagiarios(catalogos, estagiarios),
+      juniores: nomesDosEstagiarios(catalogos, juniores),
     };
   } catch (erro) {
     console.error(`[vistagem] fluxo previsto ${onde}`, erro instanceof Error ? erro.message : erro);
@@ -169,7 +191,11 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
       responsaveis: separarNomes(agendamento.responsavel).map((nome) => ({ id: null, nome })),
       revisor: agendamento.revisor?.trim() ? { id: null, nome: agendamento.revisor.trim() } : null,
     })),
-    { area: publicacao.escritorio_responsavel ?? catalogo?.area, ehEstagiario: (pessoa) => base.estagiarios.has(chaveNome(pessoa.nome)) }
+    {
+      area: publicacao.escritorio_responsavel ?? catalogo?.area,
+      ehEstagiario: (pessoa) => base.estagiarios.has(chaveNome(pessoa.nome)),
+      ehJunior: (pessoa) => base.juniores.has(chaveNome(pessoa.nome)),
+    }
   );
   return marcarRepetidas(agendamentos, arvore).map(({ repetida, ...resto }) => {
     const agendamento = resto as unknown as T;

@@ -223,6 +223,7 @@ function FormularioDaTarefa({
   // A Ciência do fluxo vai para uma pessoa só, sem estagiário (com as outras tarefas da vistagem, como o servidor).
   const tarefasDaVistagem = [...dados.agendamentos].sort((a, b) => a.ordem - b.ordem);
   const estagiarios = new Set(dados.estagiarios.map(chaveNome));
+  const juniores = new Set((dados.juniores ?? []).map(chaveNome));
   const cienciaPara = pessoaDaCienciaDoFluxo(
     tarefasDaVistagem.map((item) => {
       const editada = item.id === tarefa.id;
@@ -234,7 +235,11 @@ function FormularioDaTarefa({
         revisor: revisor ? { id: null, nome: revisor } : null,
       };
     }),
-    { area: areaDaPublicacao, ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)) }
+    {
+      area: areaDaPublicacao,
+      ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)),
+      ehJunior: (pessoa) => juniores.has(chaveNome(pessoa.nome)),
+    }
   )(tarefasDaVistagem.findIndex((item) => item.id === tarefa.id));
   // O Embargos que o recurso cria conta da publicação, no calendário do tribunal.
   const embargos = prazoDosEmbargos(

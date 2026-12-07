@@ -213,6 +213,7 @@ function CienciaDoOrquestra({
 }) {
   if (detalhe.fluxosErro) return null;
   const estagiarios = new Set(detalhe.estagiarios.map(chaveNome));
+  const juniores = new Set((detalhe.juniores ?? []).map(chaveNome));
   const ciencia = cienciaDosAgendamentos(
     linhas.map((linha) => ({
       tarefa: linha.tarefa,
@@ -224,6 +225,7 @@ function CienciaDoOrquestra({
       fluxoDe: (tarefaId) => detalhe.fluxos[tarefaId] ?? null,
       area: detalhe.publicacao.escritorioResponsavel ?? catalogo.area,
       ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)),
+      ehJunior: (pessoa) => juniores.has(chaveNome(pessoa.nome)),
     }
   );
   if (!ciencia) return null;
@@ -1231,6 +1233,7 @@ export function EditorVistagem({
   /** Quem fica na Ciência que o fluxo de cada tarefa cria: uma pessoa só, sem estagiário (como o servidor no envio). */
   const cienciaDoFluxo = useMemo(() => {
     const estagiarios = new Set((detalhe?.estagiarios ?? []).map(chaveNome));
+    const juniores = new Set((detalhe?.juniores ?? []).map(chaveNome));
     return pessoaDaCienciaDoFluxo(
       linhas.map((linha) => ({
         tarefa: linha.tarefa,
@@ -1238,9 +1241,13 @@ export function EditorVistagem({
         responsaveis: separarNomes(linha.responsavel).map((nome) => ({ id: null, nome })),
         revisor: linha.revisor.trim() ? { id: null, nome: linha.revisor.trim() } : null,
       })),
-      { area: areaDaPublicacao, ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)) }
+      {
+        area: areaDaPublicacao,
+        ehEstagiario: (pessoa) => estagiarios.has(chaveNome(pessoa.nome)),
+        ehJunior: (pessoa) => juniores.has(chaveNome(pessoa.nome)),
+      }
     );
-  }, [linhas, detalhe?.estagiarios, areaDaPublicacao]);
+  }, [linhas, detalhe?.estagiarios, detalhe?.juniores, areaDaPublicacao]);
   /** O Embargos que o recurso cria conta da publicação, no calendário do tribunal (`prazoDosEmbargos`). */
   const embargosDoFluxo = useMemo(
     () =>

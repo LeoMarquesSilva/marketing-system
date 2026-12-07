@@ -74,7 +74,7 @@ import {
   carregarBaseDoFluxo,
   catalogoDaPublicacao,
   comFluxoPrevisto,
-  estagiariosNoVios,
+  cargosDaCienciaNoVios,
   nomesDosEstagiarios,
   prazoDaPublicacao,
   type AreaDaPublicacao,
@@ -586,7 +586,7 @@ export async function obterVistagem(
   }
   let fluxosErro: string | null = null;
   let sinteseErro: string | null = null;
-  const [inconsistencias, feriados, pastaVios, arvore, daPasta, sintesesPedidas, estagiarios, materiasVios, sistemasVios] = await Promise.all([
+  const [inconsistencias, feriados, pastaVios, arvore, daPasta, sintesesPedidas, cargos, materiasVios, sistemasVios] = await Promise.all([
     inconsistenciasPorPublicacao([id]),
     carregarFeriados().catch(() => [] as string[]),
     publicacao.pasta_ci ? buscarPastasVios([publicacao.pasta_ci]) : Promise.resolve(new Map<string, { vinculo: string | null; auxiliarSigla: string | null }>()),
@@ -610,7 +610,7 @@ export async function obterVistagem(
           return [];
         })
       : Promise.resolve([] as SintesePedida[]),
-    catalogo ? estagiariosNoVios() : Promise.resolve(new Set<string>()),
+    catalogo ? cargosDaCienciaNoVios() : Promise.resolve({ estagiarios: new Set<string>(), juniores: new Set<string>() }),
     // As listas do VIOS para escolher: sem elas, o campo some e o resto do pedido segue.
     publicacao.pasta_ci && !previa
       ? carregarMateriasVios().catch((erro: unknown) => {
@@ -677,7 +677,8 @@ export async function obterVistagem(
     }),
     fluxos,
     fluxosErro,
-    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => cargos.estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    juniores: catalogo ? catalogo.usuarios.filter((usuario) => cargos.juniores.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     esocial:
       catalogo && pedeEsocial(catalogo.area)
         ? {
@@ -709,7 +710,7 @@ async function cienciaParaGravar(
   itens: Pick<AgendamentoValidado, "tarefa" | "tarefaId" | "responsavel" | "responsavelId" | "revisor" | "revisorId">[],
   contexto: { arvore: Map<number, TipoNaArvore>; catalogo: CatalogoVistagem; area: string | null; ehDiaUtil: (iso: string) => boolean }
 ): Promise<AgendamentoValidado | null> {
-  const estagiarios = await estagiariosNoVios();
+  const { estagiarios, juniores } = await cargosDaCienciaNoVios();
   const ciencia = cienciaDosAgendamentos(
     itens.map((item) => {
       const ids = item.responsavelId.split(",");
@@ -724,6 +725,7 @@ async function cienciaParaGravar(
       fluxoDe: (tarefaId) => montarFluxo(tarefaId, contexto.arvore),
       area: contexto.area,
       ehEstagiario: (pessoa) => Boolean(pessoa.id && estagiarios.has(pessoa.id)),
+      ehJunior: (pessoa) => Boolean(pessoa.id && juniores.has(pessoa.id)),
     }
   );
   if (!ciencia) return null;
@@ -1869,11 +1871,11 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
   const aConferir = itens.filter((item) => item.fluxo_datas?.length || item.tarefa_id || (item.etiqueta === "PRAZO" && item.data_fatal));
   if (!aConferir.length) return mapa;
   try {
-    const [arvoreInteira, feriados, catalogos, estagiarios] = await Promise.all([
+    const [arvoreInteira, feriados, catalogos, cargos] = await Promise.all([
       carregarArvoreVios(),
       carregarFeriados(),
       catalogosDaPasta(publicacao),
-      estagiariosNoVios(),
+      cargosDaCienciaNoVios(),
     ]);
     const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
     const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados, await diasDosTribunaisEmVigor());
@@ -1881,7 +1883,8 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
     const hoje = hojeEmSaoPaulo();
     const catalogo = catalogoDaPublicacao(catalogos, publicacao);
     const embargos = prazoDosEmbargos(daPublicacao, catalogo?.area);
-    const nomesEstagiarios = nomesDosEstagiarios(catalogos, estagiarios);
+    const nomesEstagiarios = nomesDosEstagiarios(catalogos, cargos.estagiarios);
+    const nomesJuniores = nomesDosEstagiarios(catalogos, cargos.juniores);
     const ordenados = [...itens].sort((a, b) => a.ordem - b.ordem);
     const cienciaPara = pessoaDaCienciaDoFluxo(
       ordenados.map((item) => ({
@@ -1890,7 +1893,11 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
         responsaveis: separarNomes(item.responsavel).map((nome) => ({ id: null, nome })),
         revisor: item.revisor?.trim() ? { id: null, nome: item.revisor.trim() } : null,
       })),
-      { area: publicacao.escritorio_responsavel ?? catalogo?.area, ehEstagiario: (pessoa) => nomesEstagiarios.has(chaveNome(pessoa.nome)) }
+      {
+        area: publicacao.escritorio_responsavel ?? catalogo?.area,
+        ehEstagiario: (pessoa) => nomesEstagiarios.has(chaveNome(pessoa.nome)),
+        ehJunior: (pessoa) => nomesJuniores.has(chaveNome(pessoa.nome)),
+      }
     );
     for (const item of aConferir) {
       const fluxoDaTarefa = item.tarefa_id
@@ -2810,14 +2817,14 @@ export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<Vistag
   const catalogo = areas.length ? catalogoParaPublicacao(areas, publicacao) : null;
   if (!catalogo && !catalogoErro) catalogoErro = `Não há lista de tarefas do VIOS para a área "${pedido.escritorio}".`;
   let fluxosErro: string | null = null;
-  const [feriados, pastaVios, arvore, estagiarios, nomesVios, nomesSioe] = await Promise.all([
+  const [feriados, pastaVios, arvore, cargos, nomesVios, nomesSioe] = await Promise.all([
     carregarFeriados().catch(() => [] as string[]),
     publicacao.pasta_ci ? buscarPastasVios([publicacao.pasta_ci]) : Promise.resolve(new Map<string, { vinculo: string | null; auxiliarSigla: string | null }>()),
     carregarArvoreVios().catch((erro: unknown) => {
       fluxosErro = erro instanceof Error ? erro.message : String(erro);
       return null;
     }),
-    catalogo ? estagiariosNoVios() : Promise.resolve(new Set<string>()),
+    catalogo ? cargosDaCienciaNoVios() : Promise.resolve({ estagiarios: new Set<string>(), juniores: new Set<string>() }),
     feriadosViosDaPublicacao(publicacao),
     carregarNomesDosFeriados().catch(() => ({}) as Record<string, string>),
   ]);
@@ -2858,7 +2865,8 @@ export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<Vistag
     devolucao: null,
     fluxos,
     fluxosErro,
-    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => cargos.estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    juniores: catalogo ? catalogo.usuarios.filter((usuario) => cargos.juniores.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     esocial: null,
     sugestaoIa: null,
     sugestaoIaDisponivel: false,

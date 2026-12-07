@@ -302,6 +302,49 @@ describe("pessoaDaCienciaDoFluxo: a Ciência que o fluxo do VIOS cria vai para u
     expect(pessoaDaCiencia(tarefas, quem, 0)).toEqual({ pessoa: { id: null, nome: "Lucas Advogado" }, deFora: ["Laura Estagiária"] });
   });
 
+  it("o Advogado Júnior tem a preferência (4002131-65, pedido de 07/12/2026)", () => {
+    const cargos: Record<string, string> = {
+      "Vinícius Canto Heckher": "Estagiário",
+      "Gabriela Bossi Leme": "Advogado Pleno",
+      "Daniela Lagoeiro dos Santos": "Advogado Júnior",
+      "Lucca Martinelli dos Santos Mattos": "Advogado Pleno",
+      "Ana Nunes Galvão": "Advogado Júnior",
+    };
+    const quem = {
+      area: "Insolvência",
+      ehEstagiario: (pessoa: { nome: string }) => cargos[pessoa.nome] === "Estagiário",
+      ehJunior: (pessoa: { nome: string }) => cargos[pessoa.nome] === "Advogado Júnior",
+    };
+    const pessoa = (nome: string) => ({ id: null, nome });
+    const informar: TarefaParaCiencia = {
+      tarefa: "INFORMAR CLIENTE",
+      tarefaId: "1",
+      responsaveis: [pessoa("Vinícius Canto Heckher"), pessoa("Gabriela Bossi Leme"), pessoa("Daniela Lagoeiro dos Santos")],
+      revisor: null,
+    };
+    expect(pessoaDaCiencia([informar], quem)).toEqual({ pessoa: pessoa("Daniela Lagoeiro dos Santos"), deFora: ["Vinícius Canto Heckher"] });
+    // O júnior que é revisor também passa na frente do Pleno responsável.
+    const recurso: TarefaParaCiencia = { tarefa: "RECURSO ESPECIAL/EXTRAORDINÁRIO", tarefaId: "2", responsaveis: [pessoa("Lucca Martinelli dos Santos Mattos")], revisor: pessoa("Ana Nunes Galvão") };
+    expect(pessoaDaCiencia([recurso], quem)?.pessoa.nome).toBe("Ana Nunes Galvão");
+    // Sem júnior: o primeiro que não é estagiário (a regra de antes).
+    const semJunior: TarefaParaCiencia = { ...informar, responsaveis: [pessoa("Vinícius Canto Heckher"), pessoa("Gabriela Bossi Leme")] };
+    expect(pessoaDaCiencia([semJunior], quem)?.pessoa.nome).toBe("Gabriela Bossi Leme");
+    // Sem saber os cargos de júnior (RH fora do ar), fica a regra de antes.
+    expect(pessoaDaCiencia([informar], { area: quem.area, ehEstagiario: quem.ehEstagiario })?.pessoa.nome).toBe("Gabriela Bossi Leme");
+  });
+
+  it("na Trabalhista, a Manoela continua podendo ficar com a Ciência, no mesmo nível do júnior", () => {
+    const quem = {
+      area: "Trabalhista",
+      ehEstagiario: (pessoa: { nome: string }) => pessoa.nome === "Manoela Brisighello Angotti",
+      ehJunior: (pessoa: { nome: string }) => pessoa.nome === "Vanessa Júnior",
+    };
+    const tarefas: TarefaParaCiencia[] = [
+      { tarefa: "INSERIR PAUTA", tarefaId: "1", responsaveis: [{ id: null, nome: "Manoela Brisighello Angotti" }, { id: null, nome: "Vanessa Júnior" }], revisor: null },
+    ];
+    expect(pessoaDaCiencia(tarefas, quem)?.pessoa.nome).toBe("Manoela Brisighello Angotti");
+  });
+
   it("podeReceberCiencia: só quem não é estagiário, salvo a fixa da área", () => {
     const quem = (area: string) => ({ area, ehEstagiario: () => true });
     expect(podeReceberCiencia({ id: null, nome: "Manoela Brisighello Angotti" }, quem("Trabalhista"))).toBe(true);
