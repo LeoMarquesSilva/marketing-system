@@ -306,6 +306,15 @@ export async function saveTermination(input: unknown): Promise<{ id: string }> {
   // A data de desligamento do cadastro acompanha o registro (a situação ativo/inativo vem do VIOS).
   const { error: dateError } = await db.from("hr_employees").update({ termination_date: data.last_day, updated_at: now }).eq("id", data.employee_id);
   if (dateError) console.error("[desligamentos] data no cadastro:", dateError);
+  // O aviso "agora está inativo no VIOS" traz o botão Registrar desligamento: registrado, o aviso sai da lista.
+  const { error: noticeError } = await db
+    .from("hr_onboarding_notifications")
+    .update({ resolved_at: now, resolved_by: userId })
+    .eq("employee_id", data.employee_id)
+    .eq("event_type", "status_changed")
+    .eq("new_is_active", false)
+    .is("resolved_at", null);
+  if (noticeError) console.error("[desligamentos] aviso do VIOS:", noticeError);
   return { id: id as string };
 }
 

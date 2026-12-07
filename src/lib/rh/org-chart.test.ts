@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   alignedTierFor,
   buildOrgChart,
+  describeOrgChartAdjustments,
   findTeamView,
   groupTiers,
   memberContext,
@@ -166,5 +167,23 @@ describe("destinos de posicionamento", () => {
   it("sugere nome curto", () => {
     expect(suggestDisplayName("Francisco de Assis Barbosa Campos Zanin")).toBe("Francisco Zanin");
     expect(suggestDisplayName("Manuela Lutke")).toBe("Manuela Lutke");
+  });
+});
+
+describe("aviso de ajustes no organograma", () => {
+  const person = (name: string, change: "entrou" | "saiu") => ({ employeeId: name, name, change });
+
+  it("cita quem entrou e quem saiu", () => {
+    expect(describeOrgChartAdjustments([person("Ana Souza", "entrou")])).toBe(
+      "Ana Souza entrou e ainda não tem lugar no organograma."
+    );
+    expect(describeOrgChartAdjustments([person("Ana", "entrou"), person("Bia", "entrou"), person("Caio", "saiu")])).toBe(
+      "Ana e Bia entraram e ainda não têm lugar no organograma. Caio saiu e continua no organograma."
+    );
+  });
+
+  it("resume listas longas", () => {
+    const many = ["A", "B", "C", "D", "E"].map((name) => person(name, "saiu"));
+    expect(describeOrgChartAdjustments(many)).toBe("A, B, C e mais 2 saíram e continuam no organograma.");
   });
 });

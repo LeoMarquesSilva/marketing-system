@@ -167,6 +167,7 @@ export function NotificationsBell({ className }: { className?: string }) {
                 <HrNotificationsList
                   notifications={hr.notifications}
                   orgChartAdjustments={hr.orgChartAdjustments}
+                  orgChartPeople={hr.orgChartPeople}
                   onAction={(employeeId) => {
                     close();
                     setEditEmployeeId(employeeId);
