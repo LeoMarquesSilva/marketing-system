@@ -3,7 +3,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { montarPublicacoes } from "./captura";
+import { publicacaoComExpediente } from "./dias-dos-tribunais";
+import { criarCalendario, feriadosNacionais } from "./dias-uteis";
 import { VistagemError } from "./errors";
+import { carregarFeriados } from "./feriados";
 import { listaDeEtiquetas } from "./etiquetas";
 import { MAX_TEXTO_COLADO, lerPublicacoesColadas, type TrechoIgnorado } from "./importacao-texto";
 import { KurierArquivoInvalidoError, lerNomeArquivoKurier, lerPlanilhaKurier } from "./kurier-arquivo";
@@ -278,17 +281,36 @@ async function principaisPorComunicacao(db: SupabaseClient, ids: number[], arqui
 }
 
 /**
+ * A data de publicação de cada uma no tribunal (`publicacaoComExpediente`): a Kurier não olha os dias sem expediente
+ * de Vistagem › Configurações › Feriados. Sem a base de feriados do SIOE, vale o calendário com os nacionais: só
+ * decide o dia útil seguinte a um dia sem expediente.
+ */
+async function comDataNoTribunal(publicacoes: PublicacaoCapturada[]): Promise<PublicacaoCapturada[]> {
+  const { diasDosTribunais } = await lerConfiguracoes();
+  if (!diasDosTribunais.length) return publicacoes;
+  const anoAtual = new Date().getUTCFullYear();
+  const feriados = await carregarFeriados().catch(() => [anoAtual, anoAtual + 1].flatMap(feriadosNacionais));
+  const ehDiaUtil = criarCalendario(feriados);
+  return publicacoes.map((p) => {
+    if (!p.dataPublicacao) return p;
+    const data = publicacaoComExpediente(p.dataPublicacao, { tribunal: p.tribunal.sigla, djen_orgao: p.djen?.orgao ?? null }, diasDosTribunais, ehDiaUtil);
+    return data === p.dataPublicacao ? p : { ...p, dataPublicacao: data };
+  });
+}
+
+/**
  * Grava as publicações de um arquivo da Kurier ou de um texto colado: primeiro as principais e as
  * descartadas, depois as duplicidades já com o id da principal (do mesmo arquivo ou de um anterior).
  * No texto colado, a mesma comunicação do DJEN que já entrou (pela Kurier ou colada antes) também
- * vira duplicidade.
+ * vira duplicidade. A data de publicação vai no dia com expediente do tribunal (`comDataNoTribunal`).
  */
 async function gravarPublicacoes(
   db: SupabaseClient,
   arquivoId: string,
-  publicacoes: PublicacaoCapturada[],
+  capturadas: PublicacaoCapturada[],
   origem: "kurier" | "email"
 ): Promise<{ total_linhas: number; total_captadas: number; total_duplicidades: number; total_descartadas: number }> {
+  const publicacoes = await comDataNoTribunal(capturadas);
   const anteriores = await principaisAnteriores(
     db,
     publicacoes.filter((p) => p.status === "captada" && p.chaveDecisao).map((p) => p.chaveDecisao as string),

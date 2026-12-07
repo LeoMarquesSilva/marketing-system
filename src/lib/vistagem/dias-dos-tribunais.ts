@@ -242,6 +242,24 @@ export function fatalComExpediente(fatal: string, semExpediente: Record<string, 
 }
 
 /**
+ * A data de publicação que vale no tribunal. A Kurier põe o dia útil seguinte à disponibilização sem olhar o
+ * tribunal: no Dia da Justiça de 2026, tudo o que foi disponibilizado em 04/12 veio com 07/12. Num dia sem expediente
+ * do tribunal (`expedienteDoTribunal`), a publicação passa para o próximo dia útil com expediente: 07/12 no TJSP → 09/12;
+ * no TRT-2, que fecha só em 07/12, → 08/12 (em Guarulhos, que fecha também em 08/12, → 09/12). Pedido de 07/12/2026.
+ *
+ * `ehDiaUtil` é o calendário do expediente (fim de semana e feriados), sem o recesso: a publicação sai no recesso
+ * (18/12 no TJPR → 21/12); o que o recesso suspende é a contagem.
+ */
+export function publicacaoComExpediente(
+  dataPublicacao: string,
+  publicacao: { tribunal?: string | null; djen_orgao?: string | null },
+  dias: readonly DiaDoTribunal[],
+  ehDiaUtil: (iso: string) => boolean
+): string {
+  return fatalComExpediente(dataPublicacao, expedienteDoTribunal(publicacao, dias).semExpediente, ehDiaUtil);
+}
+
+/**
  * O que a tela diz da data fatal perto de um dia sem expediente do tribunal.
  * - Fatal num dia sem expediente: `bloqueia`, com a data que vale. Acontece numa vistagem gravada antes da regra; na
  *   tela, a contagem e o calendário já levam a fatal para o dia certo.

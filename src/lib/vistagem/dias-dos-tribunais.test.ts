@@ -6,14 +6,43 @@ import {
   expedienteDoTribunal,
   fatalComExpediente,
   normalizarDiasDosTribunais,
+  publicacaoComExpediente,
+  DIAS_DOS_TRIBUNAIS,
 } from "./dias-dos-tribunais";
-import { criarCalendarioDePrazo, fatalPorContagem, somarDiasUteis } from "./dias-uteis";
+import { criarCalendario, criarCalendarioDePrazo, fatalPorContagem, somarDiasUteis } from "./dias-uteis";
 
 // Dia útil fora do recesso forense, sem outros feriados.
 const ehDiaDePrazo = criarCalendarioDePrazo([]);
 const semExpediente = (tribunal: string, djen_orgao: string | null = null) => expedienteDoTribunal({ tribunal, djen_orgao }).semExpediente;
 const fatal = (iso: string, tribunal: string, orgao: string | null = null) => fatalComExpediente(iso, semExpediente(tribunal, orgao), ehDiaDePrazo);
 const noTribunal = (tribunal: string, orgao: string | null = null) => calendarioDoPrazoNoTribunal([], semExpediente(tribunal, orgao));
+
+describe("data de publicação no dia sem expediente do tribunal (pedido de 07/12/2026)", () => {
+  const publicacao = (data: string, tribunal: string, djen_orgao: string | null = null) =>
+    publicacaoComExpediente(data, { tribunal, djen_orgao }, DIAS_DOS_TRIBUNAIS, criarCalendario([]));
+
+  it("a Kurier pôs 07/12 em tudo o que saiu em 04/12: vai para o próximo dia com expediente do tribunal", () => {
+    expect(publicacao("2026-12-07", "TJSP")).toBe("2026-12-09");
+    expect(publicacao("2026-12-07", "TRT15")).toBe("2026-12-09");
+    expect(publicacao("2026-12-07", "TST")).toBe("2026-12-09");
+    // TRT-2 fecha só em 07/12, menos em Guarulhos e outras 4 cidades (feriado municipal em 08/12).
+    expect(publicacao("2026-12-07", "TRT2", "21ª Vara do Trabalho de São Paulo")).toBe("2026-12-08");
+    expect(publicacao("2026-12-07", "TRT2", "5ª Vara do Trabalho de Guarulhos")).toBe("2026-12-09");
+  });
+
+  it("tribunal com expediente no dia fica como veio", () => {
+    expect(publicacao("2026-12-07", "TJPR")).toBe("2026-12-07");
+    expect(publicacao("2026-12-07", "TRF3")).toBe("2026-12-07");
+    expect(publicacao("2026-12-08", "TRT9")).toBe("2026-12-08");
+    expect(publicacao("2026-12-09", "TJSP")).toBe("2026-12-09");
+    // TRT-3: 07/12 com expediente, 08/12 sem.
+    expect(publicacao("2026-12-08", "TRT3")).toBe("2026-12-09");
+  });
+
+  it("o recesso não empurra a publicação (só a contagem): 18/12 no TJPR vai para 21/12", () => {
+    expect(publicacao("2026-12-18", "TJPR")).toBe("2026-12-21");
+  });
+});
 
 describe("contagem do prazo sem os dias sem expediente do tribunal (regra de 03/12/2026)", () => {
   it("1011015-19 (TJSP, Vila Prudente): 15 dias úteis da publicação de 03/12/2026 vencem em 28/01/2027, não 26/01", () => {
