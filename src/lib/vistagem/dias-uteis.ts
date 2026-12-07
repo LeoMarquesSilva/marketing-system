@@ -128,18 +128,15 @@ export function fatalPorDias(dataPublicacao: string, dias: number, ehDiaUtil: (i
 }
 
 /**
- * Data fatal em dias corridos: a contagem começa no 1º dia útil após a publicação
- * (CPC art. 224 §3º), conta todos os dias seguintes menos os do recesso forense, que
- * suspende o prazo, e um vencimento em dia sem expediente passa para o próximo dia útil
- * (CPC art. 224 §1º). Use criarCalendarioDePrazo.
+ * Data fatal em dias corridos: a contagem começa no 1º dia útil após a publicação (CPC art. 224 §3º) e conta todos
+ * os dias seguintes, inclusive os do recesso forense. Um vencimento em dia sem expediente passa para o próximo dia útil
+ * (CPC art. 224 §1º); no recesso, para o 1º dia útil depois dele (21/01). Exemplo do pedido de 07/12/2026: 1001518-33
+ * (TJSP), 15 dias corridos da publicação de 04/12 vencem em 23/12, no recesso → 21/01/2027 (antes o recesso suspendia a
+ * contagem, e dava 25/01). Use criarCalendarioDePrazo.
  */
 export function fatalPorDiasCorridos(dataPublicacao: string, dias: number, ehDiaDePrazo: (iso: string) => boolean): string {
-  let atual = somarDiasUteis(dataPublicacao, 1, ehDiaDePrazo);
-  for (let restantes = dias - 1; restantes > 0; ) {
-    atual = deslocar(atual, 1);
-    if (!noRecessoForense(atual)) restantes -= 1;
-  }
-  return ehDiaDePrazo(atual) ? atual : somarDiasUteis(atual, 1, ehDiaDePrazo);
+  const vencimento = deslocar(somarDiasUteis(dataPublicacao, 1, ehDiaDePrazo), dias - 1);
+  return ehDiaDePrazo(vencimento) ? vencimento : somarDiasUteis(vencimento, 1, ehDiaDePrazo);
 }
 
 /** Data fatal pelo atalho de dias, na contagem escolhida. */

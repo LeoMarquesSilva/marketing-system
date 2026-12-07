@@ -135,9 +135,13 @@ describe("dias corridos", () => {
     expect(fatalPorDiasCorridos("2026-10-29", 4, contaPrazo)).toBe("2026-11-03");
   });
 
-  it("o recesso forense suspende a contagem", () => {
-    // 15 a 19/12 = 5 dias; 20/12 a 20/01 não contam; 21/01 é o 6º → 10º = segunda 25/01/2027
-    expect(fatalPorDiasCorridos("2026-12-14", 10, contaPrazo)).toBe("2027-01-25");
+  it("o recesso não suspende a contagem: o vencimento no recesso vai para 21/01 (pedido de 07/12/2026)", () => {
+    // 15/12 + 9 = 24/12, no recesso → 21/01/2027 (antes: 25/01, com o recesso suspendendo)
+    expect(fatalPorDiasCorridos("2026-12-14", 10, contaPrazo)).toBe("2027-01-21");
+    // 1001518-33: 15 dias corridos da publicação de 04/12 → 07/12 + 14 = 21/12, no recesso → 21/01/2027
+    expect(fatalPorDiasCorridos("2026-12-04", 15, contaPrazo)).toBe("2027-01-21");
+    // atravessa o recesso: 02/12 + 59 = sábado 30/01/2027 → segunda 01/02
+    expect(fatalPorDiasCorridos("2026-12-01", 60, contaPrazo)).toBe("2027-02-01");
     // publicada no recesso: começa em 21/01/2027
     expect(fatalPorDiasCorridos("2026-12-22", 5, contaPrazo)).toBe("2027-01-25");
   });

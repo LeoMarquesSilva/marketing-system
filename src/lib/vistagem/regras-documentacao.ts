@@ -294,14 +294,14 @@ export const REGRAS_DA_ESTEIRA: EtapaDocumentada[] = [
         id: "recesso",
         titulo: "Recesso forense",
         quando: "a data fatal cair entre 20/12 e 20/01",
-        entao: "esses dias não contam para a fatal (CPC 220 e CLT 775-A); Enviar, Revisar e Protocolar seguem o expediente.",
+        entao: "em dias úteis, esses dias não contam para a fatal (CPC 220 e CLT 775-A); em dias corridos, contam, e a fatal que cai no recesso vai para 21/01. Enviar, Revisar e Protocolar seguem o expediente.",
         origem: "codigo",
       },
       {
         id: "corridos",
         titulo: "Dias corridos",
         quando: "a decisão disser que o prazo é em dias corridos, ou a área for Insolvência, ou a pasta tiver a etiqueta RC-Insolvência (já vem marcado Corridos)",
-        entao: "conta todos os dias (menos o recesso); se vencer em dia sem expediente, passa para o próximo dia útil.",
+        entao: "conta todos os dias, inclusive o recesso; se vencer em dia sem expediente, passa para o próximo dia útil, e no recesso, para 21/01.",
         origem: "codigo",
       },
       {
