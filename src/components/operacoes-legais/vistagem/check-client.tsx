@@ -6,10 +6,7 @@ import {
   ArrowLeft,
   CalendarClock,
   CircleCheck,
-  ClipboardCheck,
-  Eye,
   FileText,
-  Hourglass,
   Info,
   Landmark,
   Layers,
@@ -60,6 +57,7 @@ import { IconeArea, IconeTribunal, LogoGrupo } from "./marcas";
 import { PublicacaoNaVistagem } from "./publicacao-na-vistagem";
 import { SeloEsocial, contarPor, tribunalDe } from "./publicacao-ui";
 import { IconeOpcao, Seletor } from "./seletor";
+import { ICONE_DO_TIPO } from "./icone-tipo-agendamento";
 import { CartoesCheck, SeloSituacao } from "./tarefas-check";
 import { ICONE_CLASSE } from "./tarefas-conferencia";
 import { Aviso, BarraAba, Busca, Campo, Carregando, Painel, Secao, Selo, SelosDeEtiqueta, Vazio, linhaLista } from "./ui";
@@ -633,14 +631,6 @@ const VAZIO: Record<Aba, { titulo: string; texto: string }> = {
   aChecar: { titulo: "Nenhum agendamento aguardando check.", texto: "O que o robô gravar no VIOS aparece aqui para conferir." },
   revisar: { titulo: "Nada em revisão.", texto: "Publicações com erro apontado no check ficam aqui até o novo check." },
   checadas: { titulo: "Nenhuma publicação checada ainda.", texto: "As publicações com check registrado aparecem aqui." },
-};
-
-/** Ícone de cada tipo de agendamento no filtro. */
-const ICONE_DO_TIPO: Record<TipoDeAgendamento, LucideIcon> = {
-  CIENCIA_NF: Eye,
-  PRAZO: Hourglass,
-  PROVIDENCIA: ClipboardCheck,
-  COMPROMISSO: CalendarClock,
 };
 
 function Check() {

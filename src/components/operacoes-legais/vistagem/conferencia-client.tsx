@@ -24,6 +24,7 @@ import {
   SearchX,
   Send,
   ShieldAlert,
+  Tags,
   Undo2,
   Workflow,
   X,
@@ -61,6 +62,8 @@ import { SITUACOES_NO_ROBO, situacaoNoRobo, type SituacaoNoRobo } from "@/lib/vi
 import { ReguaDatas } from "./regua-datas";
 import { SeloResultadoIa, SugestaoNaConferencia } from "./sugestao-ia-ui";
 import { IconeOpcao, Seletor } from "./seletor";
+import { ICONE_DO_TIPO } from "./icone-tipo-agendamento";
+import { TIPOS_DE_AGENDAMENTO, tiposDoItem, type TipoDeAgendamento } from "@/lib/vistagem/check";
 import { AvatarPessoa } from "./combobox-busca";
 import { CartoesTarefas, LinkVios, corDoTextoDoEnvio, envioDaTarefa } from "./tarefas-conferencia";
 import { PainelAberturaDePasta, SeloAberturaDePasta } from "./abertura-pasta";
@@ -1052,6 +1055,8 @@ function Conferencia() {
   const [tribunal, setTribunal] = useState("");
   /** Enviadas ao robô: situação no robô (erro, aguardando o VIOS…); vazio é "Todos os status". */
   const [statusRobo, setStatusRobo] = useState("");
+  /** Ciência NF, Prazo, Providência ou Compromisso (como no Check); vazio é "Todos os tipos". */
+  const [tipoAgendamento, setTipoAgendamento] = useState("");
   /** Publicação escolhida; sem escolha (ou fora dos filtros), abre a primeira da fila. */
   const [selecionada, setSelecionada] = useState<string | null>(null);
   /** A fila abre recolhida, como na vistagem: a publicação ocupa a largura toda. */
@@ -1132,6 +1137,9 @@ function Conferencia() {
     [aConferir, enviadas]
   );
   const comErro = useMemo(() => enviadas.filter(temErro), [enviadas]);
+  // Tipos de agendamento de cada publicação (Ciência NF, Prazo, Providência, Compromisso): também uma vez por carga.
+  const tiposPorItem = useMemo(() => new Map([...aConferir, ...enviadas].map((item) => [item.publicacao.id, tiposDoItem(item)])), [aConferir, enviadas]);
+  const tiposDe = (item: ConferenciaItem): TipoDeAgendamento[] => tiposPorItem.get(item.publicacao.id) ?? [];
 
   /** Roda de novo todas as publicações com erro; as que podem duplicar no VIOS ficam para o botão da publicação. */
   async function rodarNovamenteComErro() {
@@ -1205,11 +1213,15 @@ function Conferencia() {
   const doTribunal = daArea.filter((item) => !tribunalAtivo || tribunalDe(item.publicacao) === tribunalAtivo);
   const situacoesDaLista = aba === "enviadas" ? contarPor(doTribunal, situacaoDe) : [];
   const statusRoboAtivo = situacoesDaLista.some(([valor]) => valor === statusRobo) ? statusRobo : "";
+  // Tipo de agendamento: contado na área e no tribunal escolhidos, como no Check.
+  const tiposDaLista = new Map(TIPOS_DE_AGENDAMENTO.map((tipo) => [tipo.valor, doTribunal.filter((item) => tiposDe(item).includes(tipo.valor)).length]));
+  const tipoAtivo = (tiposDaLista.get(tipoAgendamento as TipoDeAgendamento) ?? 0) > 0 ? (tipoAgendamento as TipoDeAgendamento) : "";
   const filtrada = daArea.filter(
     (item) =>
       combinaCampos(camposDeBusca.get(item.publicacao.id) ?? [], busca) &&
       (!tribunalAtivo || tribunalDe(item.publicacao) === tribunalAtivo) &&
       (!statusRoboAtivo || situacaoDe(item) === statusRoboAtivo) &&
+      (!tipoAtivo || tiposDe(item).includes(tipoAtivo)) &&
       (!dataAtiva || item.publicacao.dataPublicacao === dataAtiva) &&
       (!importacaoAtiva || item.publicacao.dataImportacao === importacaoAtiva)
   );
@@ -1220,6 +1232,7 @@ function Conferencia() {
     setArea("");
     setTribunal("");
     setStatusRobo("");
+    setTipoAgendamento("");
     setDataPublicacao("");
     setDataImportacao("");
   }
@@ -1356,6 +1369,19 @@ function Conferencia() {
               onChange={setTribunal}
               todos={{ rotulo: "Todos os tribunais", contagem: daArea.length, icone: <IconeOpcao icone={Landmark} /> }}
               opcoes={tribunaisDaLista.map(([nome, quantidade]) => ({ valor: nome, rotulo: nome, descricao: descricaoDoTribunal(nome), contagem: quantidade, icone: <IconeTribunal sigla={nome} /> }))}
+            />
+            <Seletor
+              rotulo="Tipo de agendamento"
+              className="sm:w-56"
+              valor={tipoAtivo}
+              onChange={setTipoAgendamento}
+              todos={{ rotulo: "Todos os tipos", contagem: doTribunal.length, icone: <IconeOpcao icone={Tags} /> }}
+              opcoes={TIPOS_DE_AGENDAMENTO.flatMap((tipo) => {
+                const quantidade = tiposDaLista.get(tipo.valor) ?? 0;
+                return quantidade
+                  ? [{ valor: tipo.valor, rotulo: tipo.rotulo, descricao: tipo.descricao, contagem: quantidade, icone: <IconeOpcao icone={ICONE_DO_TIPO[tipo.valor]} /> }]
+                  : [];
+              })}
             />
             <FiltroData rotulo="Data Publicação" datas={datasDaLista} valor={dataAtiva} onChange={setDataPublicacao} />
             <FiltroData rotulo="Data da importação" datas={importacoesDaLista} valor={importacaoAtiva} onChange={setDataImportacao} />
