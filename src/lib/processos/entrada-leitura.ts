@@ -78,7 +78,7 @@ export function instrucoesDaLeituraDeEntrada(): string {
     "- O 'hoje' é informado: prazo cuja intimação é muito antiga e que já venceu ainda pode ser listado (a equipe confere), com confiança baixa.",
     "",
     "OUTROS CAMPOS:",
-    "- classe: a classe processual escrita nos autos (capa, cabeçalho das decisões, autuação), como está escrita. Não deduza pelo assunto: se não estiver escrita, null.",
+    "- classe: a classe processual da ação de origem (primeiro grau) escrita nos autos (capa, cabeçalho das decisões, autuação), como está escrita; não a do recurso (Apelação, Agravo, Recurso Especial). Não deduza pelo assunto: se não estiver escrita, null.",
     "- Identifique o cliente nos autos pelo nome dado (ou pelo autor/réu da lista). Ele pode ser credor numa recuperação judicial ou falência de outra empresa: aí a parte contrária é a recuperanda ou a massa, e as defesas são as do cliente como credor (habilitação, impugnação, objeção ao plano).",
     "- contrario_principal: a principal parte contrária ao cliente.",
     "- pedido_bloqueio: houve pedido de bloqueio/penhora/arresto (de qualquer parte)? detalhe: o que foi pedido, contra quem e o resultado.",

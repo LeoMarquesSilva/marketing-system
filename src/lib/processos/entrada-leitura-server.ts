@@ -15,7 +15,7 @@ import {
   prazosDaEntrada,
   sugestoesDaEntrada,
 } from "./entrada-leitura";
-import { clienteDaLinha, type PoloCliente } from "./entrada";
+import { classeInformativa, clienteDaLinha, type PoloCliente } from "./entrada";
 import { classeNaEntrada } from "./entrada-server";
 import { ProcessosError } from "./errors";
 import { extrairPaginas } from "./leitura-pdf";
@@ -118,7 +118,7 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
   });
   // A classe escrita nos autos completa a linha que ficou sem a capa (DataJud fora do ar, Jus.br antes do gancho)
   // e refina a área sugerida pela regra.
-  if (!item.classe && object.classe?.trim()) {
+  if (!classeInformativa(item.classe as string | null) && classeInformativa(object.classe)) {
     try {
       await classeNaEntrada(processoId, object.classe, "autos");
     } catch (erro) {

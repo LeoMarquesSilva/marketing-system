@@ -8,6 +8,7 @@ import { pedirAtualizacoes } from "./autos-server";
 import { completarCapa } from "./capa-server";
 import {
   areaDaEntrada,
+  classeInformativa,
   coresDaFonte,
   estadoDosAutos,
   lerListaDeProcessos,
@@ -622,14 +623,14 @@ export async function classeDoJusbrNaEntrada(processoId: string, classe: string 
  */
 export async function classeNaEntrada(processoId: string, classe: string | null | undefined, fonte: string): Promise<number> {
   const nome = classe?.trim();
-  if (!nome) return 0;
+  if (!nome || !classeInformativa(nome)) return 0;
   const { data, error } = await db()
     .from("proc_entrada_itens")
     .select("id, cnj, classe, assuntos, polo_cliente, area_origem, area_confirmada_em, pendencia")
     .eq("processo_id", processoId)
     .is("repetida_de", null);
   if (error) falhou("ler as linhas da entrada do processo", error);
-  const itens = ((data ?? []) as Linha[]).filter((item) => !item.classe);
+  const itens = ((data ?? []) as Linha[]).filter((item) => !classeInformativa(item.classe as string | null));
   if (!itens.length) return 0;
   const regras = await regrasDeAreaDaEntrada();
   for (const item of itens) {
