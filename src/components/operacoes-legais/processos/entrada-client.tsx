@@ -398,7 +398,7 @@ function Entrada({ id }: { id: string }) {
     const termo = busca.trim().toLowerCase();
     const digitos = busca.replace(/\D/g, "");
     return itens.filter((item) => {
-      if (area && (item.area ?? "Sem área") !== area) return false;
+      if (area && chaveDaArea(item) !== area) return false;
       if (situacao && item.situacao !== situacao) return false;
       if (cor && item.cor !== cor) return false;
       const abertos = prazosAbertos(item.prazos);
@@ -475,7 +475,7 @@ function Entrada({ id }: { id: string }) {
   if (!entrada) return <Aviso tom="erro">{erro}</Aviso>;
 
   const porArea = new Map<string, number>();
-  for (const item of validos) porArea.set(item.area ?? "Sem área", (porArea.get(item.area ?? "Sem área") ?? 0) + 1);
+  for (const item of validos) porArea.set(chaveDaArea(item), (porArea.get(chaveDaArea(item)) ?? 0) + 1);
   const confirmadas = validos.filter((item) => item.areaConfirmadaEm).length;
   const comAutos = validos.filter((item) => item.autos.documentos > 0).length;
   const naFila = validos.filter((item) => item.autos.pedidoAberto).length;
@@ -577,7 +577,7 @@ function Entrada({ id }: { id: string }) {
           </Button>
           <div className="flex items-center gap-1">
             <select className={cn(campoClasse, "h-8 w-auto text-xs")} value={areaEscolhida} onChange={(evento) => setAreaEscolhida(evento.target.value)} aria-label="Área para confirmar">
-              <option value="">A sugerida de cada linha</option>
+              <option value="">A sugerida de cada linha (menos as sem classe)</option>
               {entrada.areas.map((nome) => (
                 <option key={nome} value={nome}>
                   {nome}
@@ -588,7 +588,7 @@ function Entrada({ id }: { id: string }) {
               variant="outline"
               size="sm"
               disabled={ocupado || !selecao.size}
-              onClick={() => void rodar("area", { itens: [...selecao], area: areaEscolhida || null }, undefined, (resultado) => `${String(resultado.confirmadas)} área(s) confirmada(s).`).then(() => setSelecao(new Set()))}
+              onClick={() => void rodar("area", { itens: [...selecao], area: areaEscolhida || null }, undefined, (resultado) => `${String(resultado.confirmadas)} área(s) confirmada(s).${Number(resultado.semBase) ? ` ${String(resultado.semBase)} sem a classe ficaram de fora: escolha a área delas.` : ""}`).then(() => setSelecao(new Set()))}
             >
               {etapa === "area" ? <LoaderCircle className="animate-spin" /> : <Check />} 4. Confirmar área ({selecao.size})
             </Button>
@@ -753,16 +753,9 @@ function LinhaDaEntrada({
           </span>
         </div>
         <div className="min-w-0">
-          {item.area ? (
-            <Selo tom={item.areaConfirmadaEm ? "sucesso" : "ia"} titulo={item.areaMotivo ?? undefined}>
-              {item.area}
-              {item.areaConfirmadaEm ? "" : " (sugerida)"}
-            </Selo>
-          ) : (
-            <Selo tom="neutro">Sem área</Selo>
-          )}
-          <p className="truncate text-xs text-muted-foreground" title={item.classe ?? undefined}>
-            {item.classe ?? "Classe: completar a capa"}
+          <SeloDaArea item={item} />
+          <p className="truncate text-xs text-muted-foreground" title={explicacaoDaArea(item).porque}>
+            {explicacaoDaArea(item).curta}
           </p>
         </div>
         <div className="min-w-0 text-xs">
@@ -795,35 +788,7 @@ function LinhaDaEntrada({
       {aberta ? (
         <div className="space-y-4 border-t border-[#e6eef0] bg-[#fafcfc] px-4 py-4">
           <div className="grid gap-4 lg:grid-cols-3">
-            <div className="space-y-2 text-sm">
-              <p className="font-medium text-[#10293a]">Área</p>
-              <p className="text-xs text-muted-foreground">{item.areaMotivo ?? "Sem motivo registrado."}</p>
-              {item.areaConfirmadaEm ? (
-                <p className="text-xs text-muted-foreground">
-                  Confirmada por {item.areaConfirmadaPorNome ?? "—"} em {formatarDataHora(item.areaConfirmadaEm)}
-                </p>
-              ) : null}
-              {pode ? (
-                <select
-                  className={campoClasse}
-                  value=""
-                  onChange={(evento) => {
-                    if (evento.target.value) void onAlterar({ acao: "area", itens: [item.id], area: evento.target.value === "__sugerida" ? null : evento.target.value });
-                  }}
-                  aria-label="Confirmar a área desta linha"
-                >
-                  <option value="">Confirmar ou trocar a área…</option>
-                  {item.area ? <option value="__sugerida">Confirmar {item.area}</option> : null}
-                  {areas
-                    .filter((nome) => nome !== item.area)
-                    .map((nome) => (
-                      <option key={nome} value={nome}>
-                        Trocar para {nome}
-                      </option>
-                    ))}
-                </select>
-              ) : null}
-            </div>
+            <BlocoDaArea item={item} areas={areas} pode={pode} onAlterar={onAlterar} />
             <div className="space-y-2 text-sm">
               <p className="font-medium text-[#10293a]">Polo do cliente e conferência</p>
               <select className={campoClasse} value={item.polo ?? ""} onChange={(evento) => void onAlterar({ acao: "item", item: item.id, polo: evento.target.value || null })} aria-label="Polo do cliente">
@@ -955,4 +920,105 @@ function SituacaoDaLeitura({ item }: { item: ItemDaEntrada }) {
   if (item.autos.pedidoAberto) return <span className="text-muted-foreground">Autos na fila do robô</span>;
   if (item.autos.estado === "erro") return <span className="text-amber-700">O robô não trouxe os autos</span>;
   return <span className="text-muted-foreground">Autos não pedidos</span>;
+}
+
+/* ------------------------------------------------------------------ área da linha, explicada */
+
+const JUSTICA: Record<string, string> = { "1": "STF", "2": "CNJ", "3": "STJ", "4": "Federal", "5": "do Trabalho", "6": "Eleitoral", "7": "Militar da União", "8": "Estadual", "9": "Militar estadual" };
+const SEM_BASE = "A definir (sem classe)";
+
+/** Sugerida pela regra sem a classe do processo: a regra cai no Cível por falta de base, não por decisão. */
+function semBaseParaArea(item: ItemDaEntrada): boolean {
+  return item.areaOrigem === "regra" && !item.classe && !item.areaConfirmadaEm;
+}
+
+function chaveDaArea(item: ItemDaEntrada): string {
+  return semBaseParaArea(item) ? SEM_BASE : (item.area ?? "Sem área");
+}
+
+/** O motivo gravado é "regra. Classe: X. (conferir)": aqui só a frase da regra; classe e polo vão à parte. */
+function explicacaoDaArea(item: ItemDaEntrada): { curta: string; porque: string; fonte: string } {
+  const regra = (item.areaMotivo ?? "").split(/\s(?:Classe(?: \(Jus\.br\))?:|\()/)[0].trim();
+  const fonte =
+    item.areaOrigem === "manual" ? `Escolhida por ${item.areaConfirmadaPorNome ?? "uma pessoa"}` : item.areaOrigem === "ia" ? "Sugerida pela IA lendo os autos" : "Sugerida pela regra automática (classe, assunto, polo do cliente e justiça)";
+  if (semBaseParaArea(item)) {
+    return {
+      curta: "Sem a classe do processo: a regra ainda não tem como decidir",
+      porque: "A capa do DataJud não veio e os autos ainda não trouxeram a classe. Sem ela, a regra deixa Cível só por padrão.",
+      fonte,
+    };
+  }
+  return { curta: item.classe ? `Classe: ${item.classe}` : regra || "Sem motivo registrado", porque: regra || "Sem motivo registrado.", fonte };
+}
+
+function SeloDaArea({ item }: { item: ItemDaEntrada }) {
+  if (semBaseParaArea(item)) return <Selo tom="alerta">Área a definir</Selo>;
+  if (!item.area) return <Selo tom="neutro">Sem área</Selo>;
+  if (item.areaConfirmadaEm) return <Selo tom="sucesso">{item.area} · confirmada</Selo>;
+  return <Selo tom="ia">{item.area} · sugerida</Selo>;
+}
+
+function BlocoDaArea({ item, areas, pode, onAlterar }: { item: ItemDaEntrada; areas: string[]; pode: boolean; onAlterar: (corpo: Record<string, unknown>) => Promise<void> }) {
+  const explicacao = explicacaoDaArea(item);
+  const semBase = semBaseParaArea(item);
+  const justica = JUSTICA[(item.cnj ?? "").replace(/\D/g, "")[13] ?? ""];
+  const base = [
+    `Classe: ${item.classe || "não veio ainda"}`,
+    item.assuntos.length ? `Assuntos: ${item.assuntos.join(", ")}` : null,
+    `Cliente no polo ${item.polo ?? "a conferir"}`,
+    justica ? `Justiça ${justica}` : null,
+  ].filter(Boolean);
+  return (
+    <div className="space-y-2 text-sm">
+      <p className="font-medium text-[#10293a]">Área</p>
+      <SeloDaArea item={item} />
+      <dl className="space-y-1 text-xs">
+        <div>
+          <dt className="inline font-medium text-[#10293a]">Quem sugeriu: </dt>
+          <dd className="inline text-muted-foreground">{explicacao.fonte}</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium text-[#10293a]">Por quê: </dt>
+          <dd className="inline text-muted-foreground">{explicacao.porque}</dd>
+        </div>
+        <div>
+          <dt className="inline font-medium text-[#10293a]">Com base em: </dt>
+          <dd className="inline text-muted-foreground">{base.join(" · ")}</dd>
+        </div>
+        {item.areaConfirmadaEm ? (
+          <div>
+            <dt className="inline font-medium text-[#10293a]">Confirmada: </dt>
+            <dd className="inline text-muted-foreground">
+              por {item.areaConfirmadaPorNome ?? "—"} em {formatarDataHora(item.areaConfirmadaEm)}
+            </dd>
+          </div>
+        ) : null}
+      </dl>
+      {semBase ? <p className="text-xs text-amber-700">Antes de confirmar: rode &quot;1. Completar capas&quot; ou espere os autos (a classe do Jus.br entra sozinha), ou escolha a área abaixo.</p> : null}
+      {pode ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {item.area && !item.areaConfirmadaEm && !semBase ? (
+            <Button size="sm" variant="outline" onClick={() => void onAlterar({ acao: "area", itens: [item.id], area: null })}>
+              <Check /> Confirmar {item.area}
+            </Button>
+          ) : null}
+          <select
+            className={cn(campoClasse, "h-8 w-auto text-xs")}
+            value=""
+            onChange={(evento) => {
+              if (evento.target.value) void onAlterar({ acao: "area", itens: [item.id], area: evento.target.value });
+            }}
+            aria-label="Escolher outra área para esta linha"
+          >
+            <option value="">{semBase || item.areaConfirmadaEm ? "Escolher a área…" : "Trocar para outra área…"}</option>
+            {areas.map((nome) => (
+              <option key={nome} value={nome}>
+                {nome}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+    </div>
+  );
 }
