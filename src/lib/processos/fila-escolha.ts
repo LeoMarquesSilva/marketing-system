@@ -35,6 +35,25 @@ export function conectorDoPedido(pedido: Pick<PedidoDaFila, "sistema" | "tribuna
   return pedido.sistema === "jusbr" ? "jusbr:BR" : `${pedido.sistema}:${pedido.tribunal}`;
 }
 
+/**
+ * O segmento da Justiça no número CNJ (NNNNNNN-DD.AAAA.J.TR.OOOO): "5" Trabalho, "8" Estadual, "4" Federal etc.
+ * Nulo quando o número não tem os 20 dígitos.
+ */
+export function justicaDoCnj(cnj: string | null | undefined): string | null {
+  const digitos = (cnj ?? "").replace(/\D/g, "");
+  return digitos.length === 20 ? digitos[13] : null;
+}
+
+/**
+ * Os pedidos que um robô aceita pela Justiça do processo (ROBO_JUSTICAS no robô). Lista vazia ou ausente = todos.
+ * Serve para dividir o Jus.br entre dois robôs (ex.: o do Mac só com a Estadual e a Federal; o do servidor com tudo).
+ */
+export function filtrarPorJustica<P extends { cnj: string | null }>(pedidos: readonly P[], justicas: readonly string[] | undefined): P[] {
+  if (!justicas?.length) return [...pedidos];
+  const aceitas = new Set(justicas);
+  return pedidos.filter((pedido) => aceitas.has(justicaDoCnj(pedido.cnj) ?? ""));
+}
+
 export type DecisaoDaFila<P> = { tipo: "oferecer"; pedido: P } | { tipo: "tirar"; pedido: P; mensagem: string };
 
 const BARREIRA: Record<string, string> = {

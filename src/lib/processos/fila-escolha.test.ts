@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ESPERA_PARADA_MS, PEDIDO_PARADO_MS, TENTATIVAS_COM_PESSOA, TENTATIVAS_PARADO, conectorDoPedido, decidirFila, type PedidoDaFila } from "./fila-escolha";
+import { ESPERA_PARADA_MS, PEDIDO_PARADO_MS, TENTATIVAS_COM_PESSOA, TENTATIVAS_PARADO, conectorDoPedido, decidirFila, filtrarPorJustica, justicaDoCnj, type PedidoDaFila } from "./fila-escolha";
 
 const AGORA = Date.parse("2026-11-27T12:00:00Z");
 const ha = (ms: number) => new Date(AGORA - ms).toISOString();
@@ -82,5 +82,28 @@ describe("decidirFila", () => {
   it("só oferece o que algum conector deste robô atende", () => {
     const decisoes = decidirFila([pedido("dcp", { sistema: "dcp" }), pedido("jusbr", { sistema: "jusbr" })], ROBO, AGORA);
     expect(ofertas(decisoes)).toEqual(["jusbr"]);
+  });
+});
+
+describe("filtrarPorJustica", () => {
+  // Números fictícios: só o dígito da Justiça (J) importa.
+  const trabalho = { id: "t", cnj: "0000001-00.2024.5.02.0001" };
+  const estadual = { id: "e", cnj: "0000002-00.2024.8.26.0100" };
+  const federal = { id: "f", cnj: "00000030020244036100" };
+  const semNumero = { id: "s", cnj: null };
+
+  it("lê o dígito da Justiça com ou sem máscara", () => {
+    expect(justicaDoCnj(trabalho.cnj)).toBe("5");
+    expect(justicaDoCnj(federal.cnj)).toBe("4");
+    expect(justicaDoCnj("123")).toBeNull();
+  });
+
+  it("sem lista, o robô aceita todos", () => {
+    expect(filtrarPorJustica([trabalho, estadual, semNumero], undefined).map((p) => p.id)).toEqual(["t", "e", "s"]);
+    expect(filtrarPorJustica([trabalho, estadual], []).map((p) => p.id)).toEqual(["t", "e"]);
+  });
+
+  it("com lista, só as Justiças pedidas (e nunca o pedido sem número)", () => {
+    expect(filtrarPorJustica([trabalho, estadual, federal, semNumero], ["8", "4"]).map((p) => p.id)).toEqual(["e", "f"]);
   });
 });
