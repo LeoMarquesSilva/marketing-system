@@ -11,7 +11,7 @@ import { registrarNoHistorico } from "./processos-server";
 import { db, falhou } from "./server";
 import { ROTULO_SISTEMA, roboPeloJusbr, type SistemaTribunal } from "./tribunais";
 import { resumirFila, type LinhaDaFila, type ResumoDaFila } from "./fila-resumo";
-import { decidirFila } from "./fila-escolha";
+import { decidirFila, filtrarPorJustica } from "./fila-escolha";
 
 /**
  * O lado do servidor da fila do robô de autos (robos/autos). O robô roda fora da Vercel e fala só com
@@ -31,7 +31,13 @@ const esquemaProximo = z.object({
   /** Conectores que este robô tem, no formato "sistema:TRIBUNAL" (ex.: "esaj:TJSP"). */
   conectores: z.array(z.string().regex(/^[a-z]+:[A-Z0-9]+$/)).min(1).max(30),
   robo: z.string().trim().min(1).max(80),
+  /** Opcional: só processos destas Justiças (o dígito J do CNJ: "5" Trabalho, "8" Estadual, "4" Federal). */
+  justicas: z.array(z.string().regex(/^[1-9]$/)).max(9).optional(),
 });
+
+/** Pedidos lidos da fila a cada chamada; o robô que filtra por Justiça lê mais, para alcançar os de trás. */
+const JANELA_DA_FILA = 100;
+const JANELA_COM_FILTRO = 1000; // o teto de linhas por consulta do Supabase
 
 function validar<T>(esquema: z.ZodType<T>, entrada: unknown): T {
   const lido = esquema.safeParse(entrada);
@@ -64,9 +70,9 @@ export async function proximoPedido(entrada: unknown): Promise<PedidoParaRobo | 
     .select(COLUNAS_PEDIDO)
     .in("status", ["pendente", "em_andamento", "aguardando_pessoa"])
     .order("criado_em", { ascending: true })
-    .limit(100);
+    .limit(dados.justicas?.length ? JANELA_COM_FILTRO : JANELA_DA_FILA);
   if (error) falhou("consultar a fila de autos", error);
-  const pedidos = ((data ?? []) as Record<string, unknown>[]).map(paraPedido);
+  const pedidos = filtrarPorJustica(((data ?? []) as Record<string, unknown>[]).map(paraPedido), dados.justicas);
   for (const decisao of decidirFila(pedidos, new Set(dados.conectores), Date.now())) {
     const { pedido } = decisao;
     const marca = new Date().toISOString();
