@@ -361,6 +361,11 @@ export async function incluirPrazo(
   return prazo;
 }
 
+/** O processo do prazo (a rota confere antes de mexer). */
+export async function processoDoPrazo(id: string): Promise<string> {
+  return (await lerPrazo(id)).processoId;
+}
+
 async function lerPrazo(id: string): Promise<PrazoDoProcesso> {
   const { data, error } = await db().from("proc_prazos").select(COLUNAS).eq("id", id).maybeSingle();
   if (error) falhou("ler o prazo", error);
