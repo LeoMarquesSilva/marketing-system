@@ -32,6 +32,17 @@ export const processosApi = {
     formulario.append("arquivo", arquivo);
     return ler<T>(await authFetch(`${BASE}${caminho}`, { method: "POST", body: formulario }));
   },
+  /** Multipart com o arquivo e outros campos (ex.: a lista de processos da entrada de cliente). */
+  enviarFormulario: async <T,>(caminho: string, campos: Record<string, string | File | null | undefined>) => {
+    const formulario = new FormData();
+    for (const [chave, valor] of Object.entries(campos)) if (valor !== null && valor !== undefined && valor !== "") formulario.append(chave, valor);
+    return ler<T>(await authFetch(`${BASE}${caminho}`, { method: "POST", body: formulario }));
+  },
+  /** Baixa o Excel da entrada de cliente. */
+  baixarEntrada: async (entradaId: string) => {
+    const resposta = await authFetch(`${BASE}/entrada/${entradaId}/excel`);
+    await salvarArquivo(resposta, "entrada-de-cliente.xlsx");
+  },
   /** Baixa a planilha dos processos indicados (todos, sem ids). */
   baixarPlanilha: async (ids: string[] | null) => baixar(`${BASE}/exportar`, ids, "processos.xlsx"),
   /** Baixa a planilha da carteira de Rec. Crédito (os processos filtrados na tela). */
@@ -49,7 +60,10 @@ export const processosApi = {
 };
 
 async function baixar(endereco: string, ids: string[] | null, padrao: string): Promise<void> {
-  const resposta = await authFetch(endereco, comCorpo("POST", ids ? { ids } : {}));
+  await salvarArquivo(await authFetch(endereco, comCorpo("POST", ids ? { ids } : {})), padrao);
+}
+
+async function salvarArquivo(resposta: Response, padrao: string): Promise<void> {
   if (!resposta.ok) throw new Error(((await resposta.json().catch(() => null)) as { error?: string } | null)?.error ?? "Não foi possível gerar a planilha.");
   const nome = /filename="([^"]+)"/.exec(resposta.headers.get("Content-Disposition") ?? "")?.[1] ?? padrao;
   const url = URL.createObjectURL(await resposta.blob());

@@ -117,7 +117,6 @@ function textoDoEnvio(envio: Record<string, unknown> | null): string {
 export function celulasDaEntrada(colunas: ColunaPlanilha[], linha: LinhaDaEntrada): ValorDaCelula[] {
   const valores: Valores = linha.processo?.valores ?? {};
   const emCurso = prazosEmCurso(linha.prazos);
-  const primeiro = emCurso[0] ?? null;
   const varios = (montar: (prazo: LinhaDaEntrada["prazos"][number]) => string) => emCurso.map(montar).filter(Boolean).join("\n");
   const original = linha.item.dadosOriginais ?? {};
   const especiais: Record<string, () => ValorDaCelula> = {

@@ -658,6 +658,7 @@ export const NAV_FRONTS: NavFront[] = [
         pages: [
           { href: "/operacoes-legais/processos", label: "Processos" },
           { href: "/operacoes-legais/processos/saneamento", label: "Saneamento" },
+          { href: "/operacoes-legais/processos/entrada", label: "Entrada de clientes" },
           { href: "/operacoes-legais/processos/carteira", label: "Carteira Rec. Crédito" },
           { href: "/operacoes-legais/processos/match-enderecos", label: "Match de endereços" },
           { href: "/operacoes-legais/processos/trabalhista", label: "Carteira Trabalhista" },

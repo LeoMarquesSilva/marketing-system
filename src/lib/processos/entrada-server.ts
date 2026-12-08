@@ -21,7 +21,7 @@ import {
 } from "./entrada";
 import { ProcessosError } from "./errors";
 import { observacaoDaTarefa } from "./prazos";
-import { gravarEnvioDoPrazo, prazosDosProcessos, type PrazoDoProcesso } from "./prazos-server";
+import { gravarEnvioDoPrazo, moverPrazosParaArea, prazosDosProcessos, type PrazoDoProcesso } from "./prazos-server";
 import { registrarNoHistorico } from "./processos-server";
 import { configuracaoDoSaneamento } from "./saneamento-config-server";
 import { db, emLotes, falhou, type Ator } from "./server";
@@ -566,6 +566,8 @@ export async function confirmarArea(itemIds: string[], area: string | null, ator
       if (erroArea) falhou("gravar a área no processo", erroArea);
       await registrarNoHistorico(String(item.processo_id), "area", (processo.area as string | null) ?? null, escolhida, ator);
     }
+    // Os prazos em curso seguem a área: a lista de tarefas e o fluxo são os dela.
+    await moverPrazosParaArea(String(item.processo_id), escolhida);
     confirmadas += 1;
   }
   return { confirmadas };

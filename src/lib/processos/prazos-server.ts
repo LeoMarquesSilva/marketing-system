@@ -475,3 +475,25 @@ export async function gravarEnvioDoPrazo(id: string, envio: Record<string, unkno
   const { error } = await db().from("proc_prazos").update({ envio }).eq("id", id);
   if (error) falhou("registrar o envio do prazo", error);
 }
+
+/**
+ * A área do processo mudou (confirmada na entrada): os prazos abertos e ainda não enviados passam para a nova área e
+ * o tipo de tarefa é casado de novo, pelo nome, na lista da nova área (o fluxo e a contagem padrão mudam com ela).
+ */
+export async function moverPrazosParaArea(processoId: string, area: string): Promise<number> {
+  const abertos = (await listarPrazos(processoId)).filter(
+    (prazo) => (prazo.situacao === "sugerido" || prazo.situacao === "aceito") && prazo.area !== area && !(prazo.envio && ["fila", "feito"].includes(String(prazo.envio.situacao)))
+  );
+  if (!abertos.length) return 0;
+  const contexto = await contextoDoPrazo(processoId, area);
+  for (const prazo of abertos) {
+    const tarefa = tarefaDaArea(contexto, { nome: prazo.tarefaNome });
+    const dados = lerEntrada({ ...prazo, tarefaId: tarefa?.id ?? null, tarefaNome: tarefa ? (tarefa.nomeVios ?? tarefa.nome) : prazo.tarefaNome, contagem: prazo.origemDias === "decisao" ? prazo.contagem : null });
+    const { error } = await db()
+      .from("proc_prazos")
+      .update({ area, ...colunasDoCalculo(contexto, dados), ...(tarefa ? {} : { tarefa_id: null }) })
+      .eq("id", prazo.id);
+    if (error) falhou("passar o prazo para a nova área", error);
+  }
+  return abertos.length;
+}
