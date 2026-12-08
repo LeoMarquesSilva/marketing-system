@@ -321,7 +321,7 @@ function chaveDoEndereco(endereco: { endereco: string }): string {
 const SEM_PESO_NO_ENDERECO = new Set(["RUA", "AVENIDA", "RODOVIA", "ESTRADA", "TRAVESSA", "ALAMEDA", "PRACA", "BAIRRO", "NUMERO", "SALA", "CONJUNTO", "APARTAMENTO", "BLOCO", "CENTRO", "LADO", "SAIDA", "PARA"]);
 
 /** Palavras do logradouro e números do endereço, para reconhecer o mesmo lugar escrito de outro jeito. */
-function marcasDoEndereco(endereco: string): { palavras: Set<string>; numeros: Set<string> } {
+export function marcasDoEndereco(endereco: string): { palavras: Set<string>; numeros: Set<string> } {
   const texto = semAcento(endereco).toUpperCase().replace(/(\d)\.(\d)/g, "$1$2");
   return {
     palavras: new Set((texto.match(/[A-Z]{4,}/g) ?? []).filter((palavra) => !SEM_PESO_NO_ENDERECO.has(palavra))),
@@ -333,7 +333,7 @@ function marcasDoEndereco(endereco: string): { palavras: Set<string>; numeros: S
  * O mesmo endereço, ainda que com outra grafia ("Av. Joaquim Ramos, nº 3.177" e "R JOAQUIM RAMOS 3177"):
  * texto igual ou contido, ou o mesmo número (ou o mesmo "km") com duas palavras do logradouro em comum.
  */
-function mesmoEndereco(a: { endereco: string }, b: { endereco: string }): boolean {
+export function mesmoEndereco(a: { endereco: string }, b: { endereco: string }): boolean {
   const [x, y] = [chaveDoEndereco(a), chaveDoEndereco(b)];
   if (x === y || (x.length >= 12 && y.includes(x)) || (y.length >= 12 && x.includes(y))) return true;
   const [ma, mb] = [marcasDoEndereco(a.endereco), marcasDoEndereco(b.endereco)];

@@ -36,6 +36,12 @@ export const COLUNAS_DA_CARTEIRA: ColunaDaCarteira[] = [
   { chave: "valor_ajuizamento", rotulo: "Valor no ajuizamento (TJSP)", largura: 18, formato: "real", valor: (linha) => linha.valorNoAjuizamento },
   { chave: "valor_original", rotulo: "Valor original", largura: 16, formato: "real", valor: (linha) => linha.valorOriginal },
   { chave: "citacao", rotulo: "Citação", largura: 18, valor: (linha) => ROTULO_SITUACAO_CITACAO[linha.citacao] },
+  {
+    chave: "citado_em_outro",
+    rotulo: "Devedor citado em outro processo",
+    largura: 48,
+    valor: (linha) => (linha.citadoEmOutro ?? []).map((item) => `${item.cnj ?? `CI ${item.ci ?? "—"}`}${item.data ? ` em ${data(item.data)}` : ""}: ${item.endereco ?? item.meio}`).join("\n"),
+  },
   { chave: "enderecos", rotulo: "Endereços já pleiteados", largura: 48, valor: (linha) => linha.enderecosTentados.join("\n") },
   {
     chave: "pedidos", rotulo: "Passos realizados e pedidos de execução",

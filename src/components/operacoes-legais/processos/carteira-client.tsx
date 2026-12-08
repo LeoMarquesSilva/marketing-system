@@ -41,6 +41,7 @@ interface EstadoCarteira {
   atualizacao: string;
   filtroAcordo: string;
   filtroRj: string;
+  filtroPista: string;
   ordem: { coluna: string; sentido: 1 | -1 } | null;
   rolagem: number;
 }
@@ -84,6 +85,7 @@ const FILTROS_ACORDO: OpcaoSeletor[] = [
   { valor: "atencao", rotulo: "Acordo em atraso ou descumprido" },
   { valor: "sem", rotulo: "Sem acordo" },
 ];
+const FILTROS_PISTA: OpcaoSeletor[] = [{ valor: "com", rotulo: "Devedor citado em outro processo", descricao: "Ainda sem citação aqui; o match de endereços dá a pista" }];
 const FILTROS_RJ: OpcaoSeletor[] = [
   { valor: "com", rotulo: "Devedor em RJ ou falência" },
   { valor: "sem", rotulo: "Devedor fora de RJ" },
@@ -138,6 +140,7 @@ function Carteira() {
   const [atualizacao, setAtualizacao] = useState("");
   const [filtroAcordo, setFiltroAcordo] = useState("");
   const [filtroRj, setFiltroRj] = useState("");
+  const [filtroPista, setFiltroPista] = useState("");
   const [ordem, setOrdem] = useState<{ coluna: string; sentido: 1 | -1 } | null>(null);
   const [baixando, setBaixando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
@@ -157,14 +160,15 @@ function Carteira() {
       setAtualizacao(guardado.atualizacao ?? "");
       setFiltroAcordo(guardado.filtroAcordo ?? "");
       setFiltroRj(guardado.filtroRj ?? "");
+      setFiltroPista(guardado.filtroPista ?? "");
       setOrdem(guardado.ordem ?? null);
       rolagemPendente.current = guardado.rolagem ?? null;
     }
     setRestaurado(true);
   }, []);
   useEffect(() => {
-    if (restaurado) guardarEstado({ busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, ordem });
-  }, [restaurado, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, ordem]);
+    if (restaurado) guardarEstado({ busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, filtroPista, ordem });
+  }, [restaurado, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, filtroPista, ordem]);
 
   useEffect(() => {
     let ativo = true;
@@ -217,11 +221,12 @@ function Carteira() {
       if (filtroAcordo === "atencao" && !(linha.acordo && ["em_atraso", "descumprido"].includes(linha.acordo.resumo.situacao))) return false;
       if (filtroRj === "com" && !linha.rj) return false;
       if (filtroRj === "sem" && linha.rj) return false;
+      if (filtroPista === "com" && !linha.citadoEmOutro?.length) return false;
       if (!termo) return true;
       if (digitos.length >= 4 && ((linha.cnj ?? "").replace(/\D/g, "").includes(digitos) || (linha.ci ?? "").includes(digitos))) return true;
       return [linha.devedor, linha.cliente, linha.advogadoResponsavel].some((campo) => campo?.toLowerCase().includes(termo));
     });
-  }, [todas, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, hoje]);
+  }, [todas, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, filtroPista, hoje]);
 
   // A rolagem só volta depois que as linhas chegam (antes disso a página não tem altura).
   useEffect(() => {
@@ -281,7 +286,7 @@ function Carteira() {
   async function baixar() {
     setBaixando(true);
     try {
-      const filtrado = Boolean(busca || grupo || advogado || situacao || atualizacao || filtroAcordo || filtroRj);
+      const filtrado = Boolean(busca || grupo || advogado || situacao || atualizacao || filtroAcordo || filtroRj || filtroPista);
       await processosApi.baixarCarteira(filtrado ? filtradas.map((linha) => linha.id) : null);
     } catch (falha) {
       setErro(mensagemDeErro(falha));
@@ -346,6 +351,7 @@ function Carteira() {
         <Seletor valor={atualizacao} onChange={setAtualizacao} opcoes={ATUALIZACOES} todos={{ rotulo: "Toda atualização" }} rotulo="Atualização dos autos" className="sm:w-56" />
         <Seletor valor={filtroAcordo} onChange={setFiltroAcordo} opcoes={FILTROS_ACORDO} todos={{ rotulo: "Com e sem acordo" }} rotulo="Acordo" className="sm:w-56" />
         <Seletor valor={filtroRj} onChange={setFiltroRj} opcoes={FILTROS_RJ} todos={{ rotulo: "Com e sem RJ do devedor" }} rotulo="RJ do devedor" className="sm:w-56" />
+        <Seletor valor={filtroPista} onChange={setFiltroPista} opcoes={FILTROS_PISTA} todos={{ rotulo: "Toda citação" }} rotulo="Pista de citação" className="sm:w-60" />
         <Button
           variant="outline"
           onClick={() => void atualizarAutos()}
@@ -456,6 +462,18 @@ function Carteira() {
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <Selo tom={TOM_CITACAO[linha.citacao]}>{ROTULO_SITUACAO_CITACAO[linha.citacao]}</Selo>
                       {linha.tentativasCitacao ? <p className="mt-1 text-xs text-muted-foreground">{linha.tentativasCitacao} tentativa{linha.tentativasCitacao === 1 ? "" : "s"}</p> : null}
+                      {linha.citadoEmOutro?.length ? (
+                        <Link href="/operacoes-legais/processos/match-enderecos" className="mt-1 block">
+                          <Selo
+                            tom="sucesso"
+                            titulo={linha.citadoEmOutro
+                              .map((item) => `${item.cnj ?? `CI ${item.ci ?? "—"}`}${item.data ? ` · ${formatarData(item.data)}` : ""} · ${item.endereco ?? item.meio}`)
+                              .join("\n")}
+                          >
+                            Citado em outro processo
+                          </Selo>
+                        </Link>
+                      ) : null}
                     </td>
                     <td className="min-w-[14rem] max-w-[20rem] px-3 py-2.5 text-xs">
                       {linha.enderecosTentados.length ? (

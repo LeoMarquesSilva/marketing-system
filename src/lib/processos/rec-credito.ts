@@ -363,7 +363,19 @@ export function descreverCreditoNaRj(rj: CreditoNaRj): string {
     .join(" · ");
 }
 
+/** Citação positiva do mesmo devedor em outro processo (o match de endereços). */
+export interface CitacaoEmOutroProcesso {
+  processoId: string;
+  cnj: string | null;
+  ci: string | null;
+  endereco: string | null;
+  data: string | null;
+  meio: string;
+}
+
 export interface LinhaCarteira extends DadosDoProcessoNaCarteira {
+  /** Processo ainda sem citação cujo devedor já foi citado em outro processo da carteira. */
+  citadoEmOutro?: CitacaoEmOutroProcesso[];
   encerrado: boolean;
   tiposCredito: string[];
   quantidadeTitulos: number;
