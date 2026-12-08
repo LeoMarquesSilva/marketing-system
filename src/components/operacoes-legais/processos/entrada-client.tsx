@@ -383,6 +383,14 @@ function Entrada({ id }: { id: string }) {
     void carregar();
   }, [carregar]);
 
+  // Enquanto o robô traz autos ou a leitura automática não terminou, a tela se atualiza sozinha a cada minuto.
+  const emAndamento = useMemo(() => (entrada?.itens ?? []).some((item) => valido(item) && (item.autos.pedidoAberto || (item.autos.documentos > 0 && !item.leitura))), [entrada]);
+  useEffect(() => {
+    if (!emAndamento || etapa) return;
+    const relogio = window.setInterval(() => void carregar(), 60_000);
+    return () => window.clearInterval(relogio);
+  }, [emAndamento, etapa, carregar]);
+
   const itens = useMemo(() => entrada?.itens ?? [], [entrada]);
   const validos = useMemo(() => itens.filter(valido), [itens]);
 
@@ -396,7 +404,9 @@ function Entrada({ id }: { id: string }) {
       const abertos = prazosAbertos(item.prazos);
       if (filtroPrazo === "sugerido" && !abertos.some((prazo) => prazo.situacao === "sugerido")) return false;
       if (filtroPrazo === "aceito" && !abertos.some((prazo) => prazo.situacao === "aceito")) return false;
-      if (filtroPrazo === "sem" && abertos.length) return false;
+      if (filtroPrazo === "sem" && (abertos.length || !item.leitura || item.leitura.erro)) return false;
+      if (filtroPrazo === "falta_ler" && !(item.autos.documentos > 0 && !item.leitura)) return false;
+      if (filtroPrazo === "sem_autos" && item.autos.documentos > 0) return false;
       if (!termo) return true;
       if (digitos.length >= 4 && (item.cnj ?? item.numeroOriginal ?? "").replace(/\D/g, "").includes(digitos)) return true;
       return [item.dadosOriginais.autor, item.dadosOriginais.reu, item.classe].some((valor) => typeof valor === "string" && valor.toLowerCase().includes(termo));
@@ -468,6 +478,9 @@ function Entrada({ id }: { id: string }) {
   for (const item of validos) porArea.set(item.area ?? "Sem área", (porArea.get(item.area ?? "Sem área") ?? 0) + 1);
   const confirmadas = validos.filter((item) => item.areaConfirmadaEm).length;
   const comAutos = validos.filter((item) => item.autos.documentos > 0).length;
+  const naFila = validos.filter((item) => item.autos.pedidoAberto).length;
+  const lidos = validos.filter((item) => item.leitura && !item.leitura.erro).length;
+  const falhasDeLeitura = validos.filter((item) => item.leitura?.erro).length;
   const sugeridos = validos.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "sugerido").length, 0);
   const aceitos = validos.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "aceito").length, 0);
   const vencidos = validos.filter((item) => prazosAbertos(item.prazos).some((prazo) => prazo.calculo?.faixa === "vencido" || prazo.calculo?.faixa === "ate_5_dias")).length;
@@ -506,8 +519,14 @@ function Entrada({ id }: { id: string }) {
         <Indicador icone={CalendarClock} rotulo="Prazos a decidir" valor={sugeridos} tom={sugeridos ? "alerta" : "neutro"}>
           {aceitos} aceito{aceitos === 1 ? "" : "s"} · {vencidos} vencido{vencidos === 1 ? "" : "s"} ou em até 5 dias
         </Indicador>
-        <Indicador icone={Bot} rotulo="Com o robô" valor={enviados}>
-          {comAutos} com autos
+        <Indicador icone={FolderSearch} rotulo="Autos baixados" valor={`${comAutos}/${validos.length}`} tom={comAutos === validos.length ? "sucesso" : "neutro"}>
+          {naFila ? `${naFila} na fila do robô de autos` : "nenhum na fila do robô de autos"}
+        </Indicador>
+        <Indicador icone={Sparkles} rotulo="Lidos pela IA" valor={`${lidos}/${comAutos}`} tom={comAutos && lidos === comAutos ? "sucesso" : "neutro"}>
+          {falhasDeLeitura ? `${falhasDeLeitura} sem leitura (PDF digitalizado ou erro) · ` : ""}lê sozinho quando os autos chegam
+        </Indicador>
+        <Indicador icone={Bot} rotulo="Robô de agendamento" valor={enviados}>
+          pastas e prazos enviados
         </Indicador>
       </Indicadores>
 
@@ -605,7 +624,9 @@ function Entrada({ id }: { id: string }) {
           <option value="">Com ou sem prazo</option>
           <option value="sugerido">Prazo a decidir</option>
           <option value="aceito">Prazo aceito</option>
-          <option value="sem">Sem prazo em curso</option>
+          <option value="sem">Lido, sem prazo em curso</option>
+          <option value="falta_ler">Autos baixados, falta ler</option>
+          <option value="sem_autos">Ainda sem autos</option>
         </select>
         {cores.length > 1 ? (
           <select className={cn(campoClasse, "sm:w-36")} value={cor} onChange={(evento) => setCor(evento.target.value)} aria-label="Cor na lista do cliente">
@@ -745,7 +766,7 @@ function LinhaDaEntrada({
               {proximo ? <p className="text-muted-foreground">Fatal {dataBr(proximo.dataFatal)}</p> : null}
             </>
           ) : (
-            <span className="text-muted-foreground">{item.autos.documentos ? "Sem prazo em curso" : item.autos.pedidoAberto ? "Autos pedidos" : "Sem autos"}</span>
+            <SituacaoDaLeitura item={item} />
           )}
         </div>
         <div className="flex flex-wrap gap-1">
@@ -895,4 +916,26 @@ function DialogoEnvio({
       </div>
     </DialogoAcao>
   );
+}
+
+/** O que falta para a coluna de prazos dizer algo: autos, leitura, ou o resultado da leitura. */
+function SituacaoDaLeitura({ item }: { item: ItemDaEntrada }) {
+  if (item.leitura?.erro) {
+    return (
+      <span className="text-amber-700" title={item.leitura.erro}>
+        Não lido: {item.leitura.erro}
+      </span>
+    );
+  }
+  if (item.leitura) {
+    return (
+      <span className="text-muted-foreground" title={item.leitura.aviso ?? undefined}>
+        Lido em {formatarDataHora(item.leitura.lidoEm)} · sem prazo em curso
+      </span>
+    );
+  }
+  if (item.autos.documentos > 0) return <span className="text-[#347796]">Autos baixados · a leitura vem em seguida</span>;
+  if (item.autos.pedidoAberto) return <span className="text-muted-foreground">Autos na fila do robô</span>;
+  if (item.autos.estado === "erro") return <span className="text-amber-700">O robô não trouxe os autos</span>;
+  return <span className="text-muted-foreground">Autos não pedidos</span>;
 }

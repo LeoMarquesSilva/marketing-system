@@ -393,6 +393,8 @@ export interface ItemDaEntrada {
   /** Campos de transferência (proc_entrada_dados). */
   dados: Linha | null;
   autos: { documentos: number; pedidoAberto: boolean; estado: EstadoDosAutos };
+  /** A leitura de entrada pela IA (etapa 3, ou automática quando os autos chegam); null = ainda não lida. */
+  leitura: { lidoEm: string; erro: string | null; prazos: number; sugestoes: number; aviso: string | null } | null;
   prazos: PrazoDoProcesso[];
 }
 
@@ -405,7 +407,7 @@ export interface EntradaDetalhe extends Omit<EntradaResumo, "itens" | "porSituac
 }
 
 const COLUNAS_ITEM =
-  "id, linha, processo_id, cnj, numero_original, cnj_corrigido, dados_originais, cor, repetida_de, problema, classe, assuntos, area, area_origem, area_motivo, area_confirmada_por_nome, area_confirmada_em, polo_cliente, situacao, pendencia, envio, pedido_pasta_id";
+  "id, linha, processo_id, cnj, numero_original, cnj_corrigido, dados_originais, cor, repetida_de, problema, classe, assuntos, area, area_origem, area_motivo, area_confirmada_por_nome, area_confirmada_em, polo_cliente, situacao, pendencia, envio, pedido_pasta_id, lido_em, leitura";
 
 async function lerItens(entradaId: string): Promise<Linha[]> {
   const itens: Linha[] = [];
@@ -494,6 +496,13 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
             }
           : null,
         dados: processoId ? dados.get(processoId) ?? null : null,
+        leitura: (() => {
+          const lidoEm = texto(item, "lido_em");
+          if (!lidoEm) return null;
+          const leitura = (item.leitura as Linha | null) ?? {};
+          const valor = (chave: string) => (typeof leitura[chave] === "string" ? (leitura[chave] as string) : null);
+          return { lidoEm, erro: valor("erro"), prazos: Number(leitura.prazos ?? 0), sugestoes: Number(leitura.sugestoes ?? 0), aviso: valor("aviso") };
+        })(),
         autos: (() => {
           const doProcesso = processoId ? autos.get(processoId) : undefined;
           const estado = doProcesso?.estado ?? "sem_pedido";
@@ -580,6 +589,38 @@ export async function completarCapasDaEntrada(
 
   await Promise.all(Array.from({ length: Math.min(CAPAS_EM_PARALELO, itens.length) }, () => trabalhador()));
   return { feitos, semDataJud, restantes: Math.max(itens.length - feitos, 0), indisponivel };
+}
+
+/**
+ * A classe que o robô leu no Jus.br junto com os autos completa a linha da entrada que ficou sem a capa do DataJud
+ * (fora do ar, ou sem o processo) e refina a área sugerida. Linha com classe do DataJud, área escolhida por pessoa
+ * ou pela IA, ou já confirmada, não muda.
+ */
+export async function classeDoJusbrNaEntrada(processoId: string, classe: string | null | undefined): Promise<number> {
+  const nome = classe?.trim();
+  if (!nome) return 0;
+  const { data, error } = await db()
+    .from("proc_entrada_itens")
+    .select("id, cnj, classe, assuntos, polo_cliente, area_origem, area_confirmada_em, pendencia")
+    .eq("processo_id", processoId)
+    .is("repetida_de", null);
+  if (error) falhou("ler as linhas da entrada do processo", error);
+  const itens = ((data ?? []) as Linha[]).filter((item) => !item.classe);
+  if (!itens.length) return 0;
+  const regras = await regrasDeAreaDaEntrada();
+  for (const item of itens) {
+    const patch: Linha = { classe: nome };
+    if (item.cnj && item.area_origem !== "manual" && item.area_origem !== "ia" && !item.area_confirmada_em) {
+      const area = areaDaEntrada({ cnj: item.cnj as string, classe: nome, assuntos: (item.assuntos as string[] | null) ?? [], polo: (item.polo_cliente as PoloCliente | null) ?? null }, regras);
+      patch.area = area.area;
+      patch.area_origem = "regra";
+      patch.area_motivo = `${area.motivo} Classe (Jus.br): ${nome}.${area.incerta ? " (conferir)" : ""}`;
+    }
+    if (/DataJud|^Capa:/.test(String(item.pendencia ?? ""))) patch.pendencia = null;
+    const { error: erro } = await db().from("proc_entrada_itens").update(patch).eq("id", item.id as string);
+    if (erro) falhou("gravar a classe do Jus.br na entrada", erro);
+  }
+  return itens.length;
 }
 
 /** Reaplica as regras de área (configuração atual) nas linhas cuja área não foi escolhida por pessoa nem pela IA. */
