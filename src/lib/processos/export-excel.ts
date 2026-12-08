@@ -86,7 +86,7 @@ const LARGAS = new Set([
 ]);
 
 /** Uma aba em tabela: título, legenda, cabeçalho colorido pela origem, zebra e filtro. */
-function montarTabela(titulo: string, legenda: string, colunas: ColunaPlanilha[], linhas: ValorDaCelula[][]): WorkSheet {
+export function montarTabela(titulo: string, legenda: string, colunas: ColunaPlanilha[], linhas: ValorDaCelula[][]): WorkSheet {
   const ws: WorkSheet = {};
   const ultima = colunas.length - 1;
   celula(ws, LINHA_TITULO, 0, titulo, estiloTitulo);

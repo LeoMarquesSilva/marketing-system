@@ -8,6 +8,7 @@ import { COLUNAS_PROCESSO, type ValorCampo, type Valores } from "./campos";
 import { ProcessosError } from "./errors";
 import { catalogoDeEtiquetas, juntarFontes, lerCsvProcessos, lerEtiquetasSioe, registroDoSioe } from "./import-vios";
 import { opcoesDaLista } from "./opcoes-server";
+import { digitosDoCnj } from "./tribunais";
 import { configuracaoDoSaneamento } from "./saneamento-config-server";
 import { chaveNome } from "./pessoas";
 import { listarEnvios } from "./processos-server";
@@ -127,6 +128,36 @@ async function incluirPartes(porProcesso: Map<string, PartesDoProcesso>): Promis
   return partes.length;
 }
 
+/**
+ * Processo que entrou pela lista de um cliente novo (entrada, origem "orquestrai", sem pasta): quando a pasta é aberta
+ * no VIOS, a sincronização casa pelo CNJ e grava o CI nele, em vez de criar outro cadastro. Só os sem CI.
+ */
+async function casarProcessosDaEntrada(registros: RegistroImportado[], atuais: Map<string, Record<string, unknown>>): Promise<void> {
+  const porDigitos = new Map<string, string>();
+  for (const registro of registros) {
+    if (atuais.has(registro.ci)) continue;
+    const digitos = digitosDoCnj(typeof registro.valores.cnj === "string" ? registro.valores.cnj : null);
+    if (digitos && !porDigitos.has(digitos)) porDigitos.set(digitos, registro.ci);
+  }
+  for (const lote of emLotes([...porDigitos.keys()], 200)) {
+    const { data, error } = await db()
+      .from("proc_processos")
+      .select(`id, cnj_digitos, ${COLUNAS_PROCESSO.join(", ")}, vios_editado_em`)
+      .is("ci", null)
+      .eq("origem", "orquestrai")
+      .in("cnj_digitos", lote);
+    if (error) falhou("procurar os processos da entrada pelo CNJ", error);
+    for (const linha of (data ?? []) as unknown as Record<string, unknown>[]) {
+      const ci = porDigitos.get(String(linha.cnj_digitos));
+      if (!ci || atuais.has(ci)) continue;
+      const { error: erroCi } = await db().from("proc_processos").update({ ci }).eq("id", linha.id as string).is("ci", null);
+      if (erroCi) falhou(`gravar o CI ${ci} no processo da entrada`, erroCi);
+      delete linha.cnj_digitos;
+      atuais.set(ci, { ...linha, ci });
+    }
+  }
+}
+
 async function aplicar(registros: RegistroImportado[], soVazios = false): Promise<Pick<ResultadoSync, "criados" | "atualizados" | "confirmados" | "partesIncluidas">> {
   const banco = db();
   const agora = new Date().toISOString();
@@ -136,6 +167,7 @@ async function aplicar(registros: RegistroImportado[], soVazios = false): Promis
     if (error) falhou("consultar os processos já gravados", error);
     for (const linha of (data ?? []) as unknown as Record<string, unknown>[]) atuais.set(String(linha.ci), linha);
   }
+  await casarProcessosDaEntrada(registros, atuais);
   const pendentes = new Map<string, Map<string, string>>();
   // Paginado: o PostgREST devolve no máximo 1.000 linhas, e um envio que fica de fora deixa a edição daqui ser
   // sobrescrita pelo VIOS (com o saneamento em curso, há bem mais que isso por lote de processos).

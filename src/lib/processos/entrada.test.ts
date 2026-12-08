@@ -1,0 +1,150 @@
+import { describe, expect, it } from "vitest";
+import * as XLSX from "xlsx-js-style";
+import {
+  areaDaEntrada,
+  coresDaFonte,
+  dvDoCnjConfere,
+  lerNumeroCnj,
+  lerListaDeProcessos,
+  lerRegrasDeArea,
+  lerValor,
+  nomeDaCor,
+  poloDoCliente,
+  posicaoDaCelula,
+  REGRAS_PADRAO_DE_AREA,
+} from "./entrada";
+
+// Dados fictícios: números no formato CNJ, sem processo real por trás.
+// Dígito verificador calculado (módulo 97), para os números passarem na conferência.
+const A = "0000001-68.2026.8.26.0100";
+const B = "0000002-84.2025.8.13.0024";
+const C = "0000003-33.2024.5.02.0001";
+
+describe("lerListaDeProcessos", () => {
+  const linhas: unknown[][] = [
+    ["Relação de processos"],
+    ["Nº", "Autor", "Réu", "Processo", "Valor da Causa (R$)", "Valor conforme relação", "Observação", "Comarca"],
+    [1, "Empresa Fictícia Ltda.", "Fulano de Tal", A, 1500.5, "R$ 1.200,00", null, "São Paulo"],
+    [2, "Beltrano", "Empresa Fictícia Ltda.", B, "2.000,00", null, "urgente", null],
+    [3, "Empresa Fictícia Ltda.", "Sicrano", A, null, null, "Processo repetido na relação", null],
+    [4, "Outro", "Empresa Fictícia Ltda.", "123-45", null, null, null, null],
+    [null, null, null, null, null, null, null, null],
+    [null, null, null, null, 3500.5, null, null, null],
+  ];
+
+  it("acha o cabeçalho, as colunas pelo nome, repetidos e inválidos", () => {
+    const cores = new Map([["2:3", "FFFF0000"]]);
+    const leitura = lerListaDeProcessos(linhas, cores);
+    expect(leitura.linhaDoCabecalho).toBe(2);
+    expect(leitura.colunas.cnj).toBe("Processo");
+    expect(leitura.colunas.valorRelacao).toBe("Valor conforme relação");
+    expect(leitura.itens).toHaveLength(4);
+    const [primeira, segunda, terceira, quarta] = leitura.itens;
+    expect(primeira).toMatchObject({ linha: 3, cnj: "00000016820268260100", valorCausa: 1500.5, valorRelacao: 1200, cor: "FFFF0000", outras: { Comarca: "São Paulo" } });
+    expect(segunda).toMatchObject({ valorCausa: 2000, observacao: "urgente", cor: null });
+    expect(terceira.repetidaDe).toBe(3);
+    expect(quarta.problema).toBe("cnj_invalido");
+    expect(leitura.totais).toEqual({ linhas: 4, processos: 2, repetidas: 1, invalidas: 1, corrigidas: 0, dvNaoConfere: 0, porCor: { Vermelho: 1, Preto: 3 } });
+  });
+
+  it("sem cabeçalho, usa a coluna que tem CNJ", () => {
+    const leitura = lerListaDeProcessos([["x", A], ["y", C]]);
+    expect(leitura.itens.map((item) => item.cnj)).toEqual(["00000016820268260100", "00000033320245020001"]);
+    expect(leitura.avisos[0]).toMatch(/cabeçalho/);
+  });
+
+  it("sem número de processo nenhum, avisa", () => {
+    expect(lerListaDeProcessos([["a", "b"]]).avisos[0]).toMatch(/Nenhuma coluna/);
+  });
+});
+
+describe("número CNJ", () => {
+  it("confere o dígito verificador", () => {
+    expect(dvDoCnjConfere("00000016820268260100")).toBe(true);
+    expect(dvDoCnjConfere("00000016920268260100")).toBe(false);
+  });
+  it("corrige um dígito a mais no 1º bloco", () => {
+    expect(lerNumeroCnj("00000001-68.2026.8.26.0100")).toEqual({ digitos: "00000016820268260100", corrigido: true, dvNaoConfere: false });
+    expect(lerNumeroCnj("0000001-69.2026.8.26.0100")).toMatchObject({ corrigido: false, dvNaoConfere: true });
+    expect(lerNumeroCnj("123").digitos).toBeNull();
+  });
+});
+
+describe("valores e cores", () => {
+  it("lê valor em real", () => {
+    expect(lerValor("R$ 12.345,67")).toBe(12345.67);
+    expect(lerValor(10)).toBe(10);
+    expect(lerValor("1234.5")).toBe(1234.5);
+    expect(lerValor("-")).toBeNull();
+  });
+
+  it("dá nome à cor", () => {
+    expect(nomeDaCor("FFFF0000")).toBe("Vermelho");
+    expect(nomeDaCor("FF000000")).toBe("Preto");
+    expect(nomeDaCor(null)).toBe("Preto");
+    expect(nomeDaCor("FF0070C0")).toBe("Azul");
+    expect(nomeDaCor("FF00B050")).toBe("Verde");
+  });
+
+  it("posição da célula", () => {
+    expect(posicaoDaCelula("D5")).toEqual({ linha: 4, coluna: 3 });
+    expect(posicaoDaCelula("AA1")).toEqual({ linha: 0, coluna: 26 });
+  });
+
+  it("lê a cor da fonte do próprio .xlsx", async () => {
+    const ws = XLSX.utils.aoa_to_sheet([["Processo"], [A], [B]]);
+    ws.A2.s = { font: { color: { rgb: "FF0000" } } };
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Processos");
+    const arquivo = new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" }) as ArrayBuffer);
+    const cores = await coresDaFonte(arquivo, "Processos");
+    expect(nomeDaCor(cores.get("1:0"))).toBe("Vermelho");
+    expect(cores.get("2:0")).toBeUndefined();
+  });
+
+  it("arquivo que não é xlsx: sem cores", async () => {
+    expect((await coresDaFonte(new TextEncoder().encode("a;b"))).size).toBe(0);
+  });
+});
+
+describe("poloDoCliente", () => {
+  it("acha o cliente no autor ou no réu", () => {
+    expect(poloDoCliente("Empresa Fictícia Serviços Ltda.", "EMPRESA FICTICIA LTDA", "Fulano")).toBe("ativo");
+    expect(poloDoCliente("Empresa Fictícia Serviços Ltda.", "Fulano", "Empresa Fictícia S/A")).toBe("passivo");
+    expect(poloDoCliente("Empresa Fictícia", "Fulano", "Beltrano")).toBeNull();
+    expect(poloDoCliente(["ficticia", "fantasia"], "Fantasia Comércio", "Fulano")).toBe("ativo");
+  });
+});
+
+describe("areaDaEntrada", () => {
+  it("Justiça do Trabalho → Trabalhista", () => {
+    expect(areaDaEntrada({ cnj: C, classe: "Ação Trabalhista - Rito Ordinário" }).area).toBe("Trabalhista");
+  });
+  it("execução fiscal → Tributário", () => {
+    expect(areaDaEntrada({ cnj: A, classe: "Execução Fiscal" }).area).toBe("Tributário");
+  });
+  it("falência, RJ e incidentes → Insolvência", () => {
+    expect(areaDaEntrada({ cnj: A, classe: "Recuperação Judicial" }).area).toBe("Insolvência");
+    expect(areaDaEntrada({ cnj: A, classe: "Habilitação de Crédito", polo: "ativo" }).area).toBe("Insolvência");
+    expect(areaDaEntrada({ cnj: A, classe: "Petição Cível", assuntos: ["Impugnação de Crédito"] }).area).toBe("Insolvência");
+  });
+  it("cliente cobrando → Cível | Insolvência", () => {
+    const sugerida = areaDaEntrada({ cnj: A, classe: "Execução de Título Extrajudicial", polo: "ativo" });
+    expect(sugerida.area).toBe("Cível | Insolvência");
+    expect(sugerida.incerta).toBe(false);
+  });
+  it("cliente executado ou ação comum → Cível", () => {
+    expect(areaDaEntrada({ cnj: A, classe: "Execução de Título Extrajudicial", polo: "passivo" }).area).toBe("Cível");
+    const comum = areaDaEntrada({ cnj: A, classe: "Procedimento Comum Cível", polo: "passivo" });
+    expect(comum).toMatchObject({ area: "Cível", incerta: false });
+  });
+  it("sem classe nem polo: Cível, marcado como incerto", () => {
+    expect(areaDaEntrada({ cnj: A })).toMatchObject({ area: "Cível", incerta: true });
+  });
+  it("regras da configuração", () => {
+    const regras = lerRegrasDeArea([{ area: "Contratos", assunto: "locacao", motivo: "Locação." }, { area: "Cível", motivo: "Resto." }, { area: "X", classe: "(", motivo: "inválida" }]);
+    expect(regras).toHaveLength(2);
+    expect(areaDaEntrada({ cnj: A, assuntos: ["Locação de Imóvel"] }, regras).area).toBe("Contratos");
+    expect(lerRegrasDeArea("lixo")).toBe(REGRAS_PADRAO_DE_AREA);
+  });
+});

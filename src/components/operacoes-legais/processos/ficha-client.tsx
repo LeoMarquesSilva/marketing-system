@@ -50,6 +50,7 @@ import { ehTrabalhista } from "@/lib/processos/trabalhista";
 import { perfilDaArea, ROTULO_DO_PERFIL, type PerfilArea } from "@/lib/processos/areas";
 import { PainelSugestoes } from "./sugestoes-painel";
 import { PainelVinculos } from "./vinculos-painel";
+import { PainelPrazos } from "./prazos-painel";
 import { VisualizadorAutos } from "./visualizador-autos";
 
 const ENVIO_ABERTO = new Set(["pendente", "enviado", "erro"]);
@@ -225,6 +226,7 @@ const ORIGENS = {
   saneamento: { rotulo: "Saneamento", href: "/operacoes-legais/processos/saneamento" },
   carteira: { rotulo: "Carteira Rec. Crédito", href: "/operacoes-legais/processos/carteira" },
   trabalhista: { rotulo: "Carteira Trabalhista", href: "/operacoes-legais/processos/trabalhista" },
+  entrada: { rotulo: "Entrada de clientes", href: "/operacoes-legais/processos/entrada" },
 } as const;
 
 /**
@@ -480,6 +482,14 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
 
       {/* Recursos e incidentes: o principal (para referência) e os vinculados. */}
       <PainelVinculos key={processo.id} processo={processo} onFeito={setFeito} />
+
+      {/* Prazos em curso: os sugeridos pela leitura (entrada de cliente) e os incluídos à mão, com o fluxo da área. */}
+      <PainelPrazos key={`prazos-${processo.id}`} processoId={processo.id} area={typeof processo.valores.area === "string" ? processo.valores.area : null} onFeito={setFeito} />
+
+      {/* Entrada de cliente: os campos da transferência (contrário, bloqueio, defesas, renúncia do advogado anterior). */}
+      {camposDoGrupo("entrada").some((campo) => estaPreenchido(processo.valores[campo.chave])) || processo.valores.ci === null || processo.valores.ci === undefined ? (
+        <GrupoDeCampos grupo="entrada" titulo={tituloDoGrupo("entrada")} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: ["entrada"], titulo: tituloDoGrupo("entrada") })} />
+      ) : null}
 
       {/* Processo trabalhista: se está em acordos (e em que etapa), com o atalho para a negociação. */}
       {trabalhista ? <AcordoNaFicha processoId={processo.id} onFeito={setFeito} onErro={setErro} /> : null}
