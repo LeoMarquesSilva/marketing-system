@@ -483,24 +483,29 @@ async function lerItem(itemId: string): Promise<Linha> {
   return data as Linha;
 }
 
+/** Quantas capas a entrada consulta ao mesmo tempo: o DataJud é lento (dezenas de segundos) e recusa rajadas. */
+const CAPAS_EM_PARALELO = 4;
+
 /**
- * Completa a capa (DataJud) dos processos da entrada que ainda não têm a classe, e reaplica a regra da área. Uma rodada
- * por chamada, até `limiteMs` (o DataJud é lento): a tela repete enquanto houver `restantes`.
+ * Completa a capa pelo DataJud das linhas ainda não consultadas (classe nula) e reaplica a regra da área. Consulta em
+ * paralelo, poucas por vez; não começa outra depois do limite de tempo (a tela repete a rodada enquanto houver
+ * restantes). Sem o processo no DataJud ou com erro, a classe fica vazia (consultada) e a linha ganha a pendência:
+ * não volta a ser consultada a cada rodada.
  */
 export async function completarCapasDaEntrada(entradaId: string, limiteMs = 45_000): Promise<{ feitos: number; semDataJud: number; restantes: number }> {
   const inicio = Date.now();
-  const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && !item.classe);
+  const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && item.classe === null);
   const regras = await regrasDeAreaDaEntrada();
   let feitos = 0;
   let semDataJud = 0;
-  for (const item of itens) {
-    if (Date.now() - inicio > limiteMs) break;
+  let proximo = 0;
+
+  async function umaCapa(item: Linha) {
     try {
       const capa = await completarCapa(String(item.processo_id));
-      feitos += 1;
       if (!capa.achou) semDataJud += 1;
-      const patch: Linha = { classe: capa.classe ?? (capa.achou ? "" : null), assuntos: capa.assuntos ?? [] };
-      if (item.area_origem !== "manual" && item.area_origem !== "ia") {
+      const patch: Linha = { classe: capa.classe ?? "", assuntos: capa.assuntos ?? [] };
+      if (item.area_origem !== "manual" && item.area_origem !== "ia" && !item.area_confirmada_em) {
         const area = areaDaEntrada({ cnj: item.cnj as string, classe: capa.classe, assuntos: capa.assuntos, polo: (item.polo_cliente as PoloCliente | null) ?? null }, regras);
         patch.area = area.area;
         patch.area_origem = "regra";
@@ -510,14 +515,25 @@ export async function completarCapasDaEntrada(entradaId: string, limiteMs = 45_0
       const { error } = await db().from("proc_entrada_itens").update(patch).eq("id", item.id as string);
       if (error) falhou("gravar a capa da linha da entrada", error);
     } catch (erro) {
-      // Um processo que falha não para a rodada: fica para a próxima, com o motivo.
+      // Um processo que falha não para a rodada: fica com o motivo (a capa pode ser completada pela ficha).
       const { error } = await db()
         .from("proc_entrada_itens")
         .update({ classe: "", pendencia: `Capa: ${erro instanceof Error ? erro.message : String(erro)}` })
         .eq("id", item.id as string);
       if (error) console.error("[processos] capa da entrada:", error.message);
     }
+    feitos += 1;
   }
+
+  async function trabalhador() {
+    while (proximo < itens.length && Date.now() - inicio <= limiteMs) {
+      const item = itens[proximo];
+      proximo += 1;
+      await umaCapa(item);
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(CAPAS_EM_PARALELO, itens.length) }, () => trabalhador()));
   return { feitos, semDataJud, restantes: Math.max(itens.length - feitos, 0) };
 }
 
