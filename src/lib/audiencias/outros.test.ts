@@ -48,16 +48,23 @@ describe("mensagens do WhatsApp", () => {
   it("marca quem tem número e escreve o nome de quem não tem", () => {
     const m = mensagemDaPauta("Pauta de amanhã", "2026-11-19", [aud()], mapa)!;
     expect(m.texto).toContain("qui 19/11");
-    expect(m.texto).toContain("*08:40 · Inicial*\nExemplo · online\nTitular: @5519999990001\nBackup: Carla");
+    expect(m.texto).toContain("*08:40 · Inicial*\nExemplo · online\nProcesso: 0099991-11.2026.5.15.0001\nTitular: @5519999990001\nBackup: Carla");
     expect(m.mencoes).toEqual(["5519999990001"]);
     expect(soDigitos("123")).toBeNull();
+  });
+  it("pauta do dia e lembrete levam o nome do reclamante e o número do processo (08/12/2026)", () => {
+    const comParte = aud({ parteContraria: "Fulana de Tal" });
+    const m = mensagemDaPauta("Pauta de hoje", "2026-11-19", [comParte], mapa)!;
+    expect(m.texto).toContain("*08:40 · Inicial*\nExemplo · online\nReclamante: Fulana de Tal\nProcesso: 0099991-11.2026.5.15.0001\nTitular: @5519999990001");
+    const l = mensagemDeLembrete(comParte, mapa);
+    expect(l.texto).toContain("Exemplo · online\nReclamante: Fulana de Tal\nProcesso: 0099991-11.2026.5.15.0001\nTitular: @5519999990001");
   });
   it("pauta com espaço: uma linha em branco depois do título e entre as audiências; a confirmar vai avisado", () => {
     const m = mensagemDaPauta("Pauta de amanhã", "2026-11-19", [aud(), aud({ id: "a2", origem: "vios", inicio: "2026-11-19T13:00:00.000Z", tipo: "instrucao", titularId: "p3", backupId: null })], mapa)!;
     expect(m.texto).toBe(
       "📅 *Pauta de amanhã · qui 19/11*\n\n" +
-        "*08:40 · Inicial*\nExemplo · online\nTitular: @5519999990001\nBackup: Carla\n\n" +
-        "*10:00 · Instrução*\nExemplo · online\nTitular: Diana\nBackup: —\n_a confirmar no tribunal_"
+        "*08:40 · Inicial*\nExemplo · online\nProcesso: 0099991-11.2026.5.15.0001\nTitular: @5519999990001\nBackup: Carla\n\n" +
+        "*10:00 · Instrução*\nExemplo · online\nProcesso: 0099991-11.2026.5.15.0001\nTitular: Diana\nBackup: —\n_a confirmar no tribunal_"
     );
   });
   it("troca de titular diz quem sai e por quê", () => {
@@ -194,7 +201,7 @@ describe("correspondente, lembrete e o que não entra na distribuição (26/11/2
 
   it("lembrete de 30 minutos marca a titular e leva o link da sala; com correspondente, marca a backup", () => {
     const l = mensagemDeLembrete(aud(), mapa);
-    expect(l.texto).toBe("⏰ *Daqui a 30 min · 08:40 Inicial*\n\nExemplo · online\nTitular: @5519999990001\nSala: https://us02web.zoom.us/j/1111");
+    expect(l.texto).toBe("⏰ *Daqui a 30 min · 08:40 Inicial*\n\nExemplo · online\nProcesso: 0099991-11.2026.5.15.0001\nTitular: @5519999990001\nSala: https://us02web.zoom.us/j/1111");
     expect(l.mencoes).toEqual(["5519999990001"]);
     const c = mensagemDeLembrete(comCorrespondente(), mapa);
     expect(c.texto).toContain("Titular: Escritório Parceiro (correspondente)\nBackup: @5519999990001");

@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { Avatar as AvatarUi, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { DatePickerField } from "@/components/ui/date-picker-field";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -244,6 +245,7 @@ function iconeDaAcao(acao: string): LucideIcon {
   if (a.includes("mudou") || a.includes("substitu")) return Repeat;
   if (a.includes("saiu") || a.includes("não compareceremos")) return CircleSlash;
   if (a.includes("completada")) return PencilLine;
+  if (a.startsWith("data da")) return CalendarDays;
   return History;
 }
 
@@ -479,12 +481,17 @@ export function DetalheAudiencia({
   /** Quem abre o modal cuida do "Conferido no VIOS" (o Check, para poder desfazer). Sem isto, o modal confere sozinho. */
   aoConferir?: (aud: Audiencia) => Promise<void> | void;
 }) {
-  const [campos, setCampos] = useState({ modalidadeEquipe: "", correspondente: "", observacao: "", linkSala: "", periciaTipo: "" });
+  const [campos, setCampos] = useState({ modalidadeEquipe: "", correspondente: "", observacao: "", linkSala: "", periciaTipo: "", data: "", hora: "" });
   const [historico, setHistorico] = useState<ItemDoHistorico[] | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   // Abre em leitura; "Editar" troca os campos da equipe para o formulário no mesmo modal (DESIGN.md).
   const [editando, setEditando] = useState(false);
+  // "Mudar data e hora" abre a edição com o foco na hora da perícia, sem rolar o modal até o Correspondente.
+  const [focoNaData, setFocoNaData] = useState(false);
+  useEffect(() => {
+    if (!editando) setFocoNaData(false);
+  }, [editando]);
 
   const iniciais = useMemo(
     () =>
@@ -495,6 +502,9 @@ export function DetalheAudiencia({
             observacao: aud.observacao ?? "",
             linkSala: aud.linkFonte === "manual" ? aud.linkSala ?? "" : "",
             periciaTipo: aud.periciaTipo ?? "",
+            // Na perícia, a equipe muda a data e a hora (08/12/2026); 00:00 é "sem horário" (o VIOS não deu a hora).
+            data: local(aud.inicio).dia,
+            hora: local(aud.inicio).hora === "00:00" ? "" : local(aud.inicio).hora,
           }
         : null,
     [aud]
@@ -516,7 +526,7 @@ export function DetalheAudiencia({
   // e descarta a resposta que chega atrasada de outra audiência.
   const idDoHistorico = useRef<string | null>(null);
   const chaveDoHistorico = aud
-    ? [aud.id, aud.mudancaConferidaEm, aud.titularId, aud.backupId, aud.naoComparecer, aud.correspondente, aud.observacao, aud.modalidadeEquipe, aud.linkSala, aud.periciaTipo].join("|")
+    ? [aud.id, aud.inicio, aud.mudancaConferidaEm, aud.titularId, aud.backupId, aud.naoComparecer, aud.correspondente, aud.observacao, aud.modalidadeEquipe, aud.linkSala, aud.periciaTipo].join("|")
     : "";
   useEffect(() => {
     if (!aud) return;
@@ -565,6 +575,9 @@ export function DetalheAudiencia({
   const correspondente = aud.correspondente?.trim() || null;
   const respostas = contexto.respostas?.get(aud.id);
   const mudou = JSON.stringify(campos) !== JSON.stringify(iniciais);
+  // Só a perícia tem a data e a hora mudadas aqui (08/12/2026): as outras vêm do tribunal.
+  const podeMudarData = aud.tipo === "pericia" && designada;
+  const dataInvalida = podeMudarData && editando && (!/^\d{4}-\d{2}-\d{2}$/.test(campos.data) || (campos.hora !== "" && !/^\d{2}:\d{2}$/.test(campos.hora)));
   const podeLinkManual = aud.modalidadeTribunal !== "presencial" && (!aud.linkSala || aud.linkFonte === "manual");
   const ModalidadeIcone = aud.modalidadeTribunal === "presencial" ? MapPin : Video;
   const cidade = cidadeParaExibir(aud.orgao);
@@ -613,6 +626,8 @@ export function DetalheAudiencia({
       if (aud.modalidadeTribunal === "hibrida" && campos.modalidadeEquipe !== iniciais!.modalidadeEquipe) corpo.modalidadeEquipe = campos.modalidadeEquipe || null;
       if ((!aud.linkSala || aud.linkFonte === "manual") && campos.linkSala !== iniciais!.linkSala) corpo.linkSala = campos.linkSala || null;
       if (aud.tipo === "pericia" && campos.periciaTipo !== iniciais!.periciaTipo) corpo.periciaTipo = campos.periciaTipo || null;
+      // Sem hora, fica 00:00 ("sem horário"), como a tarefa do VIOS sem hora. Horário de Brasília.
+      if (aud.tipo === "pericia" && (campos.data !== iniciais!.data || campos.hora !== iniciais!.hora)) corpo.inicio = `${campos.data}T${campos.hora || "00:00"}:00-03:00`;
       if (!Object.keys(corpo).length) {
         setEditando(false);
         return;
@@ -874,10 +889,44 @@ export function DetalheAudiencia({
           <Bloco titulo="Tribunal × intimação × VIOS" icone={ClipboardList} acao={aud.viosConferidoEm ? <span className="text-xs text-muted-foreground">VIOS de {quando(aud.viosConferidoEm)}</span> : null}>
             <div className="-mx-4 -my-3 grid divide-y divide-[#eef3f5] md:grid-cols-3 md:divide-x md:divide-y-0">
               <Fonte titulo={aud.origem === "jusbr" ? "Tribunal (Jus.br)" : aud.origem === "outlook" ? "Agenda do Outlook" : aud.origem === "vios" ? "Tribunal (a confirmar)" : "Tribunal (PJe)"} icone={Landmark} estado={estadoTribunal} resumo={resumoTribunal}>
-                <p className={cn("font-medium tabular-nums", cancelada && "line-through")}>
-                  {quandoLocal.dia.slice(8, 10)}/{quandoLocal.dia.slice(5, 7)} às {hora(aud.inicio)}
-                </p>
-                <p className="text-xs text-muted-foreground">Lida em {quando(aud.lidaEm)}</p>
+                {podeMudarData && editando ? (
+                  // Perícia (08/12/2026): qualquer pessoa da equipe acerta o dia e a hora; a leitura do VIOS não desfaz.
+                  <div className="space-y-1.5">
+                    <p className="text-xs font-medium text-muted-foreground">Data e hora da perícia</p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <DatePickerField value={campos.data} onChange={(v) => setCampos({ ...campos, data: v })} className="w-[10.5rem]" endYear={Number(quandoLocal.dia.slice(0, 4)) + 1} />
+                      <Input
+                        type="time"
+                        step={60}
+                        className="h-9 w-[6.75rem] tabular-nums"
+                        value={campos.hora}
+                        onChange={(e) => setCampos({ ...campos, hora: e.target.value })}
+                        aria-label="Hora da perícia"
+                        autoFocus={focoNaData}
+                      />
+                    </div>
+                    <p className="text-xs text-muted-foreground">Sem hora, fica &quot;sem horário&quot;. Acerte também a tarefa no VIOS.</p>
+                  </div>
+                ) : (
+                  <>
+                    <p className={cn("font-medium tabular-nums", cancelada && "line-through")}>
+                      {quandoLocal.dia.slice(8, 10)}/{quandoLocal.dia.slice(5, 7)} às {hora(aud.inicio)}
+                    </p>
+                    {aud.inicioOriginal ? <p className="text-xs font-medium text-amber-800">Mudada pela equipe (antes: {quando(aud.inicioOriginal)})</p> : null}
+                    <p className="text-xs text-muted-foreground">Lida em {quando(aud.lidaEm)}</p>
+                    {podeMudarData ? (
+                      <Button type="button" variant="link" size="sm" className="mt-0.5 h-auto px-0"
+                        onClick={() => {
+                          setFocoNaData(true);
+                          setEditando(true);
+                        }}
+                      >
+                        <PencilLine />
+                        Mudar data e hora
+                      </Button>
+                    ) : null}
+                  </>
+                )}
               </Fonte>
               <Fonte titulo="Intimação (DJEN)" icone={Newspaper} estado={estadoDjen} resumo={resumoDjen}>
                 {aud.djenData ? (
@@ -923,7 +972,7 @@ export function DetalheAudiencia({
               <div className="space-y-3">
                 <label className="block space-y-1.5">
                   <span className="block text-xs font-medium text-muted-foreground">Correspondente (contratação externa)</span>
-                  <Input className="h-9" value={campos.correspondente} onChange={(e) => setCampos({ ...campos, correspondente: e.target.value })} placeholder="Nome ou escritório" autoFocus />
+                  <Input className="h-9" value={campos.correspondente} onChange={(e) => setCampos({ ...campos, correspondente: e.target.value })} placeholder="Nome ou escritório" autoFocus={!focoNaData} />
                   <span className="block text-xs text-muted-foreground">
                     {correspondente
                       ? "O correspondente é o titular e a pessoa do escritório é a backup. Apagando o nome, ela volta a ser a titular."
@@ -979,7 +1028,7 @@ export function DetalheAudiencia({
                 >
                   Cancelar
                 </Button>
-                <Button onClick={() => void salvar()} disabled={salvando || !mudou}>
+                <Button onClick={() => void salvar()} disabled={salvando || !mudou || dataInvalida}>
                   {salvando ? <LoaderCircle className="animate-spin" /> : null}
                   Salvar
                 </Button>

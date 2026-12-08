@@ -616,6 +616,9 @@ function LinhaDaAudiencia({ item, pessoas, contexto, aoAbrir }: { item: ComAlert
   const cancelada = a.situacao === "cancelada";
   // Prévia que veio da agenda do Outlook (convite do cliente): a linha em amarelo-claro, pedido de 30/11/2026.
   const previa = a.tipo === "previa";
+  // UNA, inicial e instrução com o fundo rosa-claro (pedido de 08/12/2026), para as audiências saltarem aos olhos no
+  // meio das perícias e sessões.
+  const audiencia = a.tipo === "una" || a.tipo === "inicial" || a.tipo === "instrucao";
   const cedo = alertas.some((x) => x.tipo === "cedo");
   return (
     <li className="border-b border-[#e6eef0] last:border-b-0">
@@ -633,7 +636,8 @@ function LinhaDaAudiencia({ item, pessoas, contexto, aoAbrir }: { item: ComAlert
           "w-full cursor-pointer space-y-2 px-4 py-3 text-left transition-colors duration-150 hover:bg-[#f6fafb] focus-visible:bg-[#f6fafb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#47cdd0] lg:space-y-0",
           COLUNAS,
           cancelada && "bg-[#fafcfc]",
-          previa && !cancelada && "bg-[#e7f9a5] hover:bg-[#dcf291] focus-visible:bg-[#dcf291]"
+          previa && !cancelada && "bg-[#e7f9a5] hover:bg-[#dcf291] focus-visible:bg-[#dcf291]",
+          audiencia && !cancelada && "bg-[#fce1ec] hover:bg-[#f8d0e0] focus-visible:bg-[#f8d0e0]"
         )}
       >
         <span className="flex items-center gap-1.5 lg:block">

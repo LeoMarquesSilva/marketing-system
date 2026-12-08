@@ -1,17 +1,22 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, LoaderCircle, Tags, Users } from "lucide-react";
+import { Building2, Download, FileSpreadsheet, LoaderCircle, Tags, Users, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DatePickerField } from "@/components/ui/date-picker-field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { somarDias } from "@/lib/audiencias/agenda";
-import { audienciasDaExportacao as audienciasDoExcel, nomeDoCliente } from "@/lib/audiencias/exportacao";
+import { audienciasDaExportacao as audienciasDoExcel, doModelo, entraNoTotal, nomeDoCliente, type ModeloDaExportacao } from "@/lib/audiencias/exportacao";
 import { ROTULO_TIPO, type Audiencia, type TipoAudiencia } from "@/lib/audiencias/tipos";
 import { cn } from "@/lib/utils";
 import { IconeOpcao, Seletor } from "../vistagem/seletor";
 import { Aviso } from "../vistagem/ui";
 import { Avatar, LogoCliente, mensagemDeErro, pautaApi, type DadosDaPauta } from "./comum";
+
+const MODELOS: { valor: ModeloDaExportacao; rotulo: string; icone: LucideIcon; dica: string }[] = [
+  { valor: "cliente", rotulo: "Para o cliente", icone: Building2, dica: "Como a planilha que vai ao cliente: abas Pauta e Total (sem sessões), sem responsável, link da sala e prévias." },
+  { valor: "interno", rotulo: "Interno", icone: FileSpreadsheet, dica: "Com o resumo, quem vai (titular / backup) e o link da sala." },
+];
 
 /** O mesmo limite da API da pauta (`pautaDoPeriodo`). */
 const MAXIMO_DIAS = 120;
@@ -28,6 +33,9 @@ export interface FiltroDoExcel {
  * "Exportar Excel" com escolha (pedido de 30/11/2026): período (até 120 dias, não só o da tela), um cliente, os tipos e
  * a pessoa. Abre com os filtros da tela (a tela monta o modal a cada abertura); o período diferente do carregado é lido
  * de novo da API.
+ *
+ * 08/12/2026: o modelo "Para o cliente" (padrão) sai como a planilha que a equipe manda ao cliente (abas Pauta e Total,
+ * sem responsável, link da sala e prévias); o "Interno" sai como antes. O filtro é pelo grupo cliente.
  */
 export function ExportarPautaDialog({
   aoFechar,
@@ -41,8 +49,10 @@ export function ExportarPautaDialog({
 }) {
   const [de, setDe] = useState(inicial.de);
   const [ate, setAte] = useState(inicial.ate);
+  const [modelo, setModelo] = useState<ModeloDaExportacao>("cliente");
   const [clienteEscolhido, setClienteEscolhido] = useState("");
-  const [tipos, setTipos] = useState<Set<string>>(() => new Set(inicial.tipo ? [inicial.tipo] : []));
+  // Abre no modelo do cliente, que não tem prévia: o filtro "Prévia" da tela não vem junto.
+  const [tipos, setTipos] = useState<Set<string>>(() => new Set(inicial.tipo && inicial.tipo !== "previa" ? [inicial.tipo] : []));
   const [pessoa, setPessoa] = useState(inicial.pessoa);
   const [lidos, setLidos] = useState<{ chave: string; dados: DadosDaPauta } | null>(null);
   const [falha, setFalha] = useState<{ chave: string; mensagem: string } | null>(null);
@@ -69,7 +79,7 @@ export function ExportarPautaDialog({
   }, [de, ate, periodoInvalido, daTela]);
 
   const pessoas = useMemo(() => new Map((dados?.pessoas ?? []).map((p) => [p.id, p])), [dados]);
-  const doPeriodo = useMemo(() => audienciasDoExcel(dados?.audiencias ?? [], { cliente: "", tipos: new Set(), pessoa: "" }), [dados]);
+  const doPeriodo = useMemo(() => doModelo(audienciasDoExcel(dados?.audiencias ?? [], { cliente: "", tipos: new Set(), pessoa: "" }), modelo), [dados, modelo]);
 
   // As opções contam o que sobra com os outros filtros (como os filtros da tela).
   const clientes = useMemo(() => {
@@ -93,6 +103,7 @@ export function ExportarPautaDialog({
   }, [doPeriodo, clienteEscolhido, tipos]);
 
   const escolhidas = useMemo(() => audienciasDoExcel(doPeriodo, { cliente: clienteEscolhido, tipos, pessoa }), [doPeriodo, clienteEscolhido, tipos, pessoa]);
+  const noTotal = escolhidas.filter(entraNoTotal).length;
   const prontos = Boolean(dados) && !carregando && !periodoInvalido && !erro;
 
   function alternarTipo(tipo: string) {
@@ -104,9 +115,21 @@ export function ExportarPautaDialog({
     });
   }
 
+  // No modelo do cliente não há prévia: desmarca o tipo, senão o filtro ficaria preso num botão que some.
+  function escolherModelo(valor: ModeloDaExportacao) {
+    setModelo(valor);
+    if (valor === "cliente")
+      setTipos((atual) => {
+        if (!atual.has("previa")) return atual;
+        const novo = new Set(atual);
+        novo.delete("previa");
+        return novo;
+      });
+  }
+
   async function baixar() {
     const { baixarPlanilhaDaPauta } = await import("@/lib/audiencias/planilha-pauta");
-    baixarPlanilhaDaPauta(escolhidas, pessoas);
+    baixarPlanilhaDaPauta(escolhidas, pessoas, { modelo, periodo: { de, ate }, cliente: clienteEscolhido || undefined });
     aoFechar();
   }
 
@@ -126,10 +149,27 @@ export function ExportarPautaDialog({
       <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <DialogHeader className="border-b border-[#e6eef0] px-5 py-4 text-left">
           <DialogTitle>Exportar a pauta em Excel</DialogTitle>
-          <DialogDescription>Escolha o período, o cliente e os tipos. A planilha sai pronta para mandar ao cliente, sem observações internas.</DialogDescription>
+          <DialogDescription>Escolha o modelo, o período, o grupo cliente e os tipos. Observações e alertas internos nunca vão para a planilha.</DialogDescription>
         </DialogHeader>
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold">Modelo</p>
+            <div role="radiogroup" aria-label="Modelo da planilha" className="flex flex-wrap items-center gap-1.5">
+              {MODELOS.map((m) => {
+                const ativo = modelo === m.valor;
+                const Icone = m.icone;
+                return (
+                  <button key={m.valor} type="button" role="radio" aria-checked={ativo} onClick={() => escolherModelo(m.valor)} className={chip(ativo)}>
+                    <Icone className={cn("size-4", !ativo && "text-[#3e84a8]")} aria-hidden />
+                    {m.rotulo}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-xs text-muted-foreground">{MODELOS.find((m) => m.valor === modelo)!.dica}</p>
+          </div>
+
           <div className="space-y-1.5">
             <p className="text-xs font-semibold">Período</p>
             <div className="flex flex-wrap items-center gap-2">
@@ -141,13 +181,13 @@ export function ExportarPautaDialog({
           </div>
 
           <div className="space-y-1.5">
-            <p className="text-xs font-semibold">Cliente</p>
+            <p className="text-xs font-semibold">Grupo cliente</p>
             <Seletor
-              rotulo="Cliente"
+              rotulo="Grupo cliente"
               valor={clienteEscolhido}
               onChange={setClienteEscolhido}
               desabilitado={!dados}
-              todos={{ rotulo: "Todos os clientes", contagem: audienciasDoExcel(doPeriodo, { cliente: "", tipos, pessoa }).length, icone: <IconeOpcao icone={Users} /> }}
+              todos={{ rotulo: "Todos os grupos", contagem: audienciasDoExcel(doPeriodo, { cliente: "", tipos, pessoa }).length, icone: <IconeOpcao icone={Users} /> }}
               opcoes={clientes.map(([nome, { quantidade, aud }]) => ({ valor: nome, rotulo: nome, contagem: quantidade, icone: <LogoCliente aud={aud} tamanho="sm" /> }))}
             />
           </div>
@@ -199,7 +239,8 @@ export function ExportarPautaDialog({
               </span>
             ) : prontos ? (
               <>
-                <b className="font-semibold tabular-nums text-foreground">{escolhidas.length}</b> {escolhidas.length === 1 ? "audiência" : "audiências"} na planilha
+                <b className="font-semibold tabular-nums text-foreground">{escolhidas.length}</b> {escolhidas.length === 1 ? "compromisso" : "compromissos"} na planilha
+                {modelo === "cliente" && noTotal !== escolhidas.length ? <> · {noTotal} na aba Total</> : null}
               </>
             ) : null}
           </span>

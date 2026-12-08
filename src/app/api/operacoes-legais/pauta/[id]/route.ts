@@ -13,7 +13,7 @@ export async function GET(_request: Request, { params }: Contexto) {
   return comAcesso(async () => ({ historico: await historicoDaAudiencia(id) }));
 }
 
-/** Corpo: { modalidadeEquipe?, correspondente?, observacao?, linkSala? }. Depois de responder, atualiza o convite. */
+/** Corpo: { modalidadeEquipe?, correspondente?, observacao?, linkSala?, naoComparecer?, periciaTipo?, inicio? (só perícia) }. Depois de responder, atualiza o convite. */
 export async function PATCH(request: Request, { params }: Contexto) {
   const { id } = await params;
   return comAcesso(async (ator) => {

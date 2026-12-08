@@ -7,6 +7,7 @@ import { passarParaOTribunal } from "./jusbr-server";
 import { pastasPorCnj } from "./pastas-server";
 import {
   DIAS_DA_RESERVA,
+  dataDaReserva,
   itemDaVistagem,
   juntarReservas,
   motivoParaSair,
@@ -80,7 +81,10 @@ function mesmoInstante(a: string | null, b: string | null): boolean {
 function camposQueMudaram(a: Audiencia, item: ItemDeReserva): Linha {
   const campos: Linha = {};
   if (a.chave !== item.chave) campos.chave = item.chave;
-  if (!mesmoInstante(a.inicio, item.inicio)) campos.inicio = item.inicio;
+  // A data da perícia mudada pela equipe fica até a fonte mudar de data (dataDaReserva, 08/12/2026).
+  const data = dataDaReserva(a, item.inicio);
+  if (data.inicio) campos.inicio = data.inicio;
+  if (data.limparOriginal) campos.inicio_original = null;
   if (a.tipo !== item.tipo) campos.tipo = item.tipo;
   if (a.tipoDescricao !== item.tipoDescricao) campos.tipo_descricao = item.tipoDescricao;
   if (!a.modalidadeTribunal && item.modalidade) campos.modalidade_tribunal = item.modalidade;

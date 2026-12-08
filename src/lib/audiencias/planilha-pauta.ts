@@ -2,14 +2,20 @@ import type { CellObject, CellStyle, WorkBook, WorkSheet } from "xlsx-js-style";
 import * as XLSX from "xlsx-js-style";
 import { consultaProcessual } from "@/lib/vistagem/consulta-processual";
 import { local } from "./agenda";
-import { nomeDoCliente } from "./exportacao";
+import { doModelo, entraNoTotal, nomeDoCliente, type ModeloDaExportacao } from "./exportacao";
 import { rotuloDoCompromisso, type Audiencia, type PessoaPauta } from "./tipos";
 
 /**
- * Excel da pauta para mandar ao cliente (30/11/2026), no padrão das exportações do sistema: título navy, cabeçalho,
- * uma faixa por dia, zebra, a prévia em amarelo-claro (como na tela) e o link da sala clicável (e o número do processo, que abre a consulta do tribunal). Fica de fora o que é
- * interno: observação, alertas, Ex-Cliente (é de outro cliente) e as canceladas (na remarcação, a metade antiga sai
- * cancelada e só confundiria quem recebe).
+ * Excel da pauta (30/11/2026), no padrão das exportações do sistema: título navy, cabeçalho, uma faixa por dia, zebra,
+ * a prévia em amarelo-claro (como na tela) e o número do processo clicável (abre a consulta do tribunal). Fica de fora
+ * o que é interno: observação, alertas, Ex-Cliente (é de outro cliente) e as canceladas (na remarcação, a metade
+ * antiga sai cancelada e só confundiria quem recebe).
+ *
+ * Dois modelos (08/12/2026):
+ * - "cliente": o que a equipe manda ao cliente, como a planilha da Pague Menos de 07 a 18/12/2026. Aba "Pauta" sem a
+ *   linha de resumo e sem responsável e link da sala, e aba "Total" com uma linha por compromisso em que o cliente vai
+ *   (sem sessão e julgamento). A prévia fica de fora: é a reunião de alinhamento com o próprio cliente.
+ * - "interno": como era, com a linha de resumo, o responsável e o link da sala.
  */
 
 const FONT = "Calibri";
@@ -22,6 +28,8 @@ const BORDA = "D0D7DE";
 const CINZA = "8A99A6";
 const BRANCO = "FFFFFF";
 const LINK = "1F6FB2";
+/** O cabeçalho da aba Total, no azul-marinho da planilha que a equipe manda ao cliente. */
+const CABECALHO_TOTAL = "10253F";
 
 const fina = (cor = BORDA) => ({ style: "thin" as const, color: { rgb: cor } });
 const caixa = (cor = BORDA): CellStyle["border"] => ({ top: fina(cor), bottom: fina(cor), left: fina(cor), right: fina(cor) });
@@ -41,10 +49,14 @@ const estiloDia: CellStyle = {
   border: { top: fina(AZUL), bottom: fina(AZUL) },
 };
 
+type Rotulo = "HORÁRIO" | "EVENTO" | "CLIENTE" | "PROCESSO" | "PARTE CONTRÁRIA" | "LOCAL" | "MODALIDADE" | "RESPONSÁVEL" | "LINK DA SALA";
+
 interface Coluna {
-  rotulo: string;
+  rotulo: Rotulo;
   largura: number;
   centro?: boolean;
+  /** Só no modelo interno: quem vai e o link da sala não vão ao cliente. */
+  interna?: boolean;
 }
 
 const COLUNAS: Coluna[] = [
@@ -55,15 +67,18 @@ const COLUNAS: Coluna[] = [
   { rotulo: "PARTE CONTRÁRIA", largura: 30 },
   { rotulo: "LOCAL", largura: 30 },
   { rotulo: "MODALIDADE", largura: 12, centro: true },
-  { rotulo: "RESPONSÁVEL", largura: 30 },
-  { rotulo: "LINK DA SALA", largura: 15, centro: true },
+  { rotulo: "RESPONSÁVEL", largura: 30, interna: true },
+  { rotulo: "LINK DA SALA", largura: 15, centro: true, interna: true },
 ];
-const ULTIMA = COLUNAS.length - 1;
-const COLUNA_PROCESSO = COLUNAS.findIndex((coluna) => coluna.rotulo === "PROCESSO");
+
+/** A aba Total do modelo do cliente: as colunas e os nomes da planilha que a equipe já mandava. */
+const COLUNAS_TOTAL = ["Nro CNJ", "Data para conclusão", "Horário", "Reclamante", "Tarefa", "Grupo Cliente", "Modalidade"] as const;
+const LARGURA_TOTAL = 25;
 
 const MODALIDADE: Record<string, string> = { presencial: "Presencial", video: "Online", hibrida: "Híbrida" };
 
 export { nomeDoCliente };
+export type { ModeloDaExportacao };
 
 const dataCurta = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
 
@@ -96,8 +111,30 @@ function modalidade(aud: Audiencia): string {
   return valor ? MODALIDADE[valor] ?? "—" : "—";
 }
 
+const horaDa = (aud: Audiencia) => (local(aud.inicio).hora === "00:00" ? "—" : local(aud.inicio).hora);
+
+/** O dia como data do Excel (número de série), para a coluna de data filtrar e ordenar como data. */
+const serialDoDia = (dia: string) => Date.UTC(Number(dia.slice(0, 4)), Number(dia.slice(5, 7)) - 1, Number(dia.slice(8, 10))) / 86_400_000 + 25_569;
+
 /** Linhas que o texto ocupa na largura da coluna (o Excel não ajusta a altura sozinho ao abrir). */
 const linhasDoTexto = (texto: string, largura: number) => Math.max(1, Math.ceil(texto.length / Math.max(largura - 2, 1)));
+
+/** "07.12 a 18.12.2026" (o período escolhido, como no nome da planilha que a equipe manda). */
+export function periodoNoNome(de: string, ate: string): string {
+  const ddmm = (dia: string) => `${dia.slice(8, 10)}.${dia.slice(5, 7)}`;
+  if (de === ate) return `${ddmm(de)}.${de.slice(0, 4)}`;
+  if (de.slice(0, 4) === ate.slice(0, 4)) return `${ddmm(de)} a ${ddmm(ate)}.${ate.slice(0, 4)}`;
+  return `${ddmm(de)}.${de.slice(0, 4)} a ${ddmm(ate)}.${ate.slice(0, 4)}`;
+}
+
+export interface OpcoesDaPlanilha {
+  /** "interno" (padrão): como era; "cliente": o modelo para mandar ao cliente, com a aba Total. */
+  modelo?: ModeloDaExportacao;
+  /** O período escolhido (AAAA-MM-DD, inclusive), para o nome do arquivo; sem ele, o primeiro e o último dia. */
+  periodo?: { de: string; ate: string };
+  /** O grupo cliente escolhido; sem ele, o nome sai quando só há um cliente nas linhas. */
+  cliente?: string;
+}
 
 export interface PlanilhaDaPauta {
   livro: WorkBook;
@@ -105,9 +142,56 @@ export interface PlanilhaDaPauta {
   audiencias: number;
 }
 
+/** A aba Total do modelo do cliente: uma linha por compromisso, com filtro no cabeçalho. */
+function abaTotal(auds: Audiencia[]): WorkSheet {
+  const ws: WorkSheet = {};
+  const por = (r: number, c: number, celula: CellObject) => {
+    ws[XLSX.utils.encode_cell({ r, c })] = celula;
+  };
+  const cabecalho: CellStyle = {
+    font: { name: FONT, sz: 11, bold: true, color: { rgb: BRANCO } },
+    fill: { patternType: "solid", fgColor: { rgb: CABECALHO_TOTAL } },
+    alignment: { horizontal: "center", vertical: "center", wrapText: true },
+    border: caixa(CABECALHO_TOTAL),
+  };
+  COLUNAS_TOTAL.forEach((rotulo, c) => por(0, c, { t: "s", v: rotulo, s: cabecalho }));
+  const alturas: { hpt: number }[] = [{ hpt: 25 }];
+  auds.forEach((aud, i) => {
+    const r = i + 1;
+    const estilo: CellStyle = {
+      font: { name: FONT, sz: 11 },
+      fill: i % 2 === 1 ? { patternType: "solid", fgColor: { rgb: ZEBRA } } : undefined,
+      alignment: { horizontal: "center", vertical: "center", wrapText: true },
+      border: caixa(),
+    };
+    const { dia } = local(aud.inicio);
+    const reclamante = aud.parteContraria ?? "—";
+    por(r, 0, { t: "s", v: aud.cnj, s: estilo });
+    por(r, 1, { t: "n", v: serialDoDia(dia), z: "dd/mm/yyyy", s: { ...estilo, numFmt: "dd/mm/yyyy" } });
+    por(r, 2, { t: "s", v: horaDa(aud), s: estilo });
+    por(r, 3, { t: "s", v: reclamante, s: estilo });
+    por(r, 4, { t: "s", v: rotuloDoCompromisso(aud), s: estilo });
+    por(r, 5, { t: "s", v: nomeDoCliente(aud), s: estilo });
+    por(r, 6, { t: "s", v: modalidade(aud), s: estilo });
+    alturas[r] = { hpt: Math.max(25, 15 * linhasDoTexto(reclamante, LARGURA_TOTAL) + 8) };
+  });
+  const ultima = COLUNAS_TOTAL.length - 1;
+  ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(auds.length, 1), c: ultima } });
+  ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(auds.length, 1), c: ultima } }) };
+  ws["!cols"] = COLUNAS_TOTAL.map(() => ({ wch: LARGURA_TOTAL }));
+  ws["!rows"] = alturas;
+  return ws;
+}
+
 /** Monta o Excel com as audiências da tela (já filtradas), em ordem de dia e hora. */
-export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, PessoaPauta>, agora = new Date()): PlanilhaDaPauta {
-  const auds = audiencias.filter((a) => !a.exCliente && a.situacao === "designada").sort((x, y) => Date.parse(x.inicio) - Date.parse(y.inicio));
+export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, PessoaPauta>, agora = new Date(), opcoes: OpcoesDaPlanilha = {}): PlanilhaDaPauta {
+  const modelo = opcoes.modelo ?? "interno";
+  const paraOCliente = modelo === "cliente";
+  const auds = doModelo(audiencias, modelo)
+    .filter((a) => !a.exCliente && a.situacao === "designada")
+    .sort((x, y) => Date.parse(x.inicio) - Date.parse(y.inicio));
+  const colunas = paraOCliente ? COLUNAS.filter((coluna) => !coluna.interna) : COLUNAS;
+  const ultima = colunas.length - 1;
   const ws: WorkSheet = {};
   const merges: NonNullable<WorkSheet["!merges"]> = [];
   const alturas: { hpt: number }[] = [];
@@ -116,30 +200,32 @@ export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, Pe
   };
   const linhaInteira = (r: number, texto: string, estilo: CellStyle, altura: number) => {
     por(r, 0, { t: "s", v: texto, s: estilo });
-    for (let c = 1; c <= ULTIMA; c += 1) por(r, c, { t: "s", v: "", s: estilo });
-    merges.push({ s: { r, c: 0 }, e: { r, c: ULTIMA } });
+    for (let c = 1; c <= ultima; c += 1) por(r, c, { t: "s", v: "", s: estilo });
+    merges.push({ s: { r, c: 0 }, e: { r, c: ultima } });
     alturas[r] = { hpt: altura };
   };
 
   const dias = [...new Set(auds.map((a) => local(a.inicio).dia))];
   const clientes = [...new Set(auds.map(nomeDoCliente))];
+  const cliente = opcoes.cliente || (clientes.length === 1 ? clientes[0]! : null);
   const geradaEm = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(agora);
   const periodo = dias.length ? (dias.length === 1 ? dataCurta(dias[0]!) : `${dataCurta(dias[0]!)} a ${dataCurta(dias[dias.length - 1]!)}`) : "—";
   const quantas = auds.filter((a) => a.situacao !== "cancelada").length;
 
-  linhaInteira(0, "Pauta de Audiências · Bismarchi | Pires", estiloTitulo, 30);
-  linhaInteira(
-    1,
-    [clientes.length === 1 ? `Cliente: ${clientes[0]}` : null, `Período: ${periodo}`, `${quantas} ${quantas === 1 ? "compromisso" : "compromissos"}`, `Gerada em ${geradaEm}`]
-      .filter(Boolean)
-      .join("   ·   "),
-    estiloSubtitulo,
-    20
-  );
-  COLUNAS.forEach((coluna, c) => por(2, c, { t: "s", v: coluna.rotulo, s: estiloCabecalho }));
-  alturas[2] = { hpt: 24 };
+  let r = 0;
+  linhaInteira(r++, "Pauta de Audiências · Bismarchi | Pires", estiloTitulo, 30);
+  // O resumo (cliente, período, quantos, quando) é do modelo interno; a planilha que vai ao cliente não tem.
+  if (!paraOCliente)
+    linhaInteira(
+      r++,
+      [cliente ? `Cliente: ${cliente}` : null, `Período: ${periodo}`, `${quantas} ${quantas === 1 ? "compromisso" : "compromissos"}`, `Gerada em ${geradaEm}`].filter(Boolean).join("   ·   "),
+      estiloSubtitulo,
+      20
+    );
+  colunas.forEach((coluna, c) => por(r, c, { t: "s", v: coluna.rotulo, s: estiloCabecalho }));
+  alturas[r] = { hpt: 24 };
+  r += 1;
 
-  let r = 3;
   for (const dia of dias) {
     const doDia = auds.filter((a) => local(a.inicio).dia === dia);
     const ativos = doDia.filter((a) => a.situacao !== "cancelada").length;
@@ -154,43 +240,36 @@ export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, Pe
         alignment: { vertical: "center", wrapText: true, horizontal: coluna.centro ? "center" : "left" },
         border: caixa(),
       });
-      const valores = [
-        local(aud.inicio).hora === "00:00" ? "—" : local(aud.inicio).hora,
-        evento(aud),
-        nomeDoCliente(aud),
-        aud.cnj,
-        aud.parteContraria ?? "—",
-        lugar(aud),
-        modalidade(aud),
-        responsavel(aud, pessoas),
-      ];
+      const linkDaSala = aud.linkSala && !cancelada ? aud.linkSala : null;
+      const valores: Record<Rotulo, string> = {
+        HORÁRIO: horaDa(aud),
+        EVENTO: evento(aud),
+        CLIENTE: nomeDoCliente(aud),
+        PROCESSO: aud.cnj,
+        "PARTE CONTRÁRIA": aud.parteContraria ?? "—",
+        LOCAL: lugar(aud),
+        MODALIDADE: modalidade(aud),
+        RESPONSÁVEL: responsavel(aud, pessoas),
+        "LINK DA SALA": linkDaSala ? "Entrar na sala" : "—",
+      };
       // O número abre o processo na consulta pública do tribunal (só onde o endereço já leva ao processo).
       const consulta = consultaProcessual(aud.tribunal, aud.cnj);
       const processoNoTribunal = consulta && !consulta.copiar && !cancelada ? consulta : null;
-      valores.forEach((valor, c) => {
-        const coluna = COLUNAS[c]!;
-        if (c === COLUNA_PROCESSO && processoNoTribunal) {
-          por(r, c, {
-            t: "s",
-            v: valor,
-            l: { Target: processoNoTribunal.url, Tooltip: `Abrir o processo ${processoNoTribunal.onde}` },
-            s: base(coluna, { font: { name: FONT, sz: 10, color: { rgb: LINK }, underline: true } }),
-          });
+      const sublinhado = (coluna: Coluna) => base(coluna, { font: { name: FONT, sz: 10, color: { rgb: LINK }, underline: true } });
+      colunas.forEach((coluna, c) => {
+        const valor = valores[coluna.rotulo];
+        if (coluna.rotulo === "PROCESSO" && processoNoTribunal) {
+          por(r, c, { t: "s", v: valor, l: { Target: processoNoTribunal.url, Tooltip: `Abrir o processo ${processoNoTribunal.onde}` }, s: sublinhado(coluna) });
           return;
         }
-        const negrito = c === 0 || c === 1;
+        if (coluna.rotulo === "LINK DA SALA" && linkDaSala) {
+          por(r, c, { t: "s", v: valor, l: { Target: linkDaSala, Tooltip: linkDaSala }, s: sublinhado(coluna) });
+          return;
+        }
+        const negrito = coluna.rotulo === "HORÁRIO" || coluna.rotulo === "EVENTO";
         por(r, c, { t: "s", v: valor, s: base(coluna, negrito ? { font: { name: FONT, sz: 10, bold: true, color: { rgb: cancelada ? CINZA : NAVY }, strike: cancelada } } : {}) });
       });
-      const coluna = COLUNAS[ULTIMA]!;
-      if (aud.linkSala && !cancelada)
-        por(r, ULTIMA, {
-          t: "s",
-          v: "Entrar na sala",
-          l: { Target: aud.linkSala, Tooltip: aud.linkSala },
-          s: base(coluna, { font: { name: FONT, sz: 10, color: { rgb: LINK }, underline: true } }),
-        });
-      else por(r, ULTIMA, { t: "s", v: "—", s: base(coluna) });
-      const linhas = Math.max(...valores.map((valor, c) => linhasDoTexto(valor, COLUNAS[c]!.largura)));
+      const linhas = Math.max(...colunas.map((coluna) => linhasDoTexto(valores[coluna.rotulo], coluna.largura)));
       alturas[r] = { hpt: Math.max(20, 13 * linhas + 7) };
       r += 1;
     });
@@ -200,28 +279,35 @@ export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, Pe
     r += 1;
   }
 
-  ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r - 1, c: ULTIMA } });
+  ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r - 1, c: ultima } });
   ws["!merges"] = merges;
-  ws["!cols"] = COLUNAS.map((coluna) => ({ wch: coluna.largura }));
+  ws["!cols"] = colunas.map((coluna) => ({ wch: coluna.largura }));
   ws["!rows"] = alturas;
   const livro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(livro, ws, "Pauta");
+  if (paraOCliente) XLSX.utils.book_append_sheet(livro, abaTotal(auds.filter(entraNoTotal)), "Total");
 
-  const sufixoDoCliente =
-    clientes.length === 1
-      ? `-${clientes[0]!
-          .normalize("NFD")
-          .replace(/[̀-ͯ]/g, "")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "")}`
-      : "";
-  const periodoNoNome = dias.length ? (dias.length === 1 ? dias[0] : `${dias[0]}-a-${dias[dias.length - 1]}`) : "vazia";
-  return { livro, nomeDoArquivo: `pauta-de-audiencias${sufixoDoCliente}-${periodoNoNome}.xlsx`, audiencias: auds.length };
+  if (paraOCliente) {
+    // "Pauta de Compromissos Trabalhista_Pague Menos_07.12 a 18.12.2026.xlsx", como a equipe já nomeava.
+    const de = opcoes.periodo?.de ?? dias[0];
+    const ate = opcoes.periodo?.ate ?? dias[dias.length - 1];
+    const partes = ["Pauta de Compromissos Trabalhista", cliente ? cliente.replace(/[\\/:*?"<>|]+/g, " ").trim() : null, de && ate ? periodoNoNome(de, ate) : null];
+    return { livro, nomeDoArquivo: `${partes.filter(Boolean).join("_")}.xlsx`, audiencias: auds.length };
+  }
+  const sufixoDoCliente = cliente
+    ? `-${cliente
+        .normalize("NFD")
+        .replace(/[̀-ͯ]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")}`
+    : "";
+  const periodoDoNome = dias.length ? (dias.length === 1 ? dias[0] : `${dias[0]}-a-${dias[dias.length - 1]}`) : "vazia";
+  return { livro, nomeDoArquivo: `pauta-de-audiencias${sufixoDoCliente}-${periodoDoNome}.xlsx`, audiencias: auds.length };
 }
 
 /** No navegador: monta e baixa o arquivo. */
-export function baixarPlanilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, PessoaPauta>): void {
-  const { livro, nomeDoArquivo } = planilhaDaPauta(audiencias, pessoas);
+export function baixarPlanilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, PessoaPauta>, opcoes: OpcoesDaPlanilha = {}): void {
+  const { livro, nomeDoArquivo } = planilhaDaPauta(audiencias, pessoas, new Date(), opcoes);
   XLSX.writeFile(livro, nomeDoArquivo);
 }

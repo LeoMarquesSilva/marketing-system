@@ -522,7 +522,7 @@ export const PASSOS_GUIA: Record<ModuloGuia, PassoGuia[]> = {
       alvo: "pt-pauta-acoes",
       titulo: "Link e Excel",
       texto:
-        "Copiar link guarda os filtros da tela, para mandar a pauta filtrada a alguém. Exportar Excel abre a escolha de período, cliente, tipos e pessoa e baixa a planilha pronta para mandar ao cliente, sem as observações internas.",
+        "Copiar link guarda os filtros da tela, para mandar a pauta filtrada a alguém. Exportar Excel abre a escolha do modelo, do período, do grupo cliente, dos tipos e da pessoa. \"Para o cliente\" baixa a planilha pronta para mandar (abas Pauta e Total); \"Interno\" leva também quem vai e o link da sala.",
     },
     {
       id: "dias",

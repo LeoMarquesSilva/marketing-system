@@ -9,6 +9,22 @@ export function nomeDoCliente(aud: Pick<Audiencia, "grupoCliente" | "cliente">):
   return aud.grupoCliente?.replace(/^grupo\s+/i, "") || aud.cliente || "—";
 }
 
+/**
+ * "cliente": o modelo que a equipe manda ao cliente (08/12/2026), com as abas Pauta e Total, sem responsável e link da
+ * sala; "interno": como era, com quem vai e o link da sala.
+ */
+export type ModeloDaExportacao = "cliente" | "interno";
+
+/** No modelo do cliente a prévia fica de fora: é a reunião de alinhamento com o próprio cliente. */
+export function doModelo<T extends Pick<Audiencia, "tipo">>(auds: T[], modelo: ModeloDaExportacao): T[] {
+  return modelo === "cliente" ? auds.filter((a) => a.tipo !== "previa") : auds;
+}
+
+/** A aba Total do modelo do cliente leva os compromissos em que o cliente vai: sessão e julgamento ficam de fora. */
+export function entraNoTotal(aud: Pick<Audiencia, "tipo">): boolean {
+  return aud.tipo !== "sessao" && aud.tipo !== "julgamento";
+}
+
 export interface FiltroDaExportacao {
   /** Nome do cliente (`nomeDoCliente`); "" = todos. */
   cliente: string;

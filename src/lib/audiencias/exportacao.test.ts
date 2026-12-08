@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audienciasDaExportacao, nomeDoCliente } from "./exportacao";
+import { audienciasDaExportacao, doModelo, entraNoTotal, nomeDoCliente } from "./exportacao";
 import type { Audiencia } from "./tipos";
 
 let seq = 0;
@@ -28,6 +28,12 @@ describe("Exportar Excel com escolha (30/11/2026)", () => {
     expect(audienciasDaExportacao(auds, { cliente: "", tipos: new Set(["previa", "instrucao"]), pessoa: "" })).toHaveLength(3);
     expect(audienciasDaExportacao(auds, { cliente: "", tipos: new Set(), pessoa: "b" })).toHaveLength(2);
     expect(audienciasDaExportacao(auds, { cliente: "Outra", tipos: new Set(), pessoa: "c" })).toHaveLength(1);
+  });
+
+  it("modelo do cliente sem prévia; aba Total sem sessão e julgamento (08/12/2026)", () => {
+    expect(doModelo(auds, "cliente").some((a) => a.tipo === "previa")).toBe(false);
+    expect(doModelo(auds, "interno")).toHaveLength(auds.length);
+    expect(["pericia", "una", "instrucao", "sessao", "julgamento"].map((tipo) => entraNoTotal({ tipo } as Audiencia))).toEqual([true, true, true, false, false]);
   });
 
   it("o nome do cliente é o do grupo, sem o 'Grupo'", () => {

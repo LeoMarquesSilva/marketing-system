@@ -54,18 +54,30 @@ function cliente(aud: Audiencia): string {
 const LINHA = "\n";
 const ESPACO = "\n\n";
 
-/**
- * Cada audiência num bloco, separado por uma linha em branco (a equipe achou a versão de uma linha por audiência muito
- * "grudada", 24/11/2026): horário e tipo em negrito, cliente e modalidade, titular e backup um embaixo do outro.
- */
 /** Quem é a titular no texto: a pessoa marcada ou, com correspondente, o nome dele (externo, sem WhatsApp). */
 function titular(aud: Audiencia, m: Marcador): string {
   return aud.correspondente?.trim() ? `${aud.correspondente.trim()} (correspondente)` : m.pessoa(aud.titularId);
 }
 
+/**
+ * O nome do reclamante (a parte contrária, pelas partes do VIOS) e o número do processo, pedido de 08/12/2026, na pauta
+ * do dia e no lembrete de 30 minutos. Sem a parte no VIOS, vai só o número.
+ */
+function doProcesso(aud: Audiencia): string[] {
+  const linhas: string[] = [];
+  if (aud.parteContraria?.trim()) linhas.push(`Reclamante: ${aud.parteContraria.trim()}`);
+  if (aud.cnj?.trim()) linhas.push(`Processo: ${aud.cnj.trim()}`);
+  return linhas;
+}
+
+/**
+ * Cada audiência num bloco, separado por uma linha em branco (a equipe achou a versão de uma linha por audiência muito
+ * "grudada", 24/11/2026): horário e tipo em negrito, cliente e modalidade, reclamante e processo, titular e backup um
+ * embaixo do outro.
+ */
 function bloco(aud: Audiencia, m: Marcador): string {
   const { hora } = local(aud.inicio);
-  const linhas = [`*${hora} · ${ROTULO_TIPO[aud.tipo]}*`, `${cliente(aud)} · ${onde(aud)}`, `Titular: ${titular(aud, m)}`, `Backup: ${m.pessoa(aud.backupId)}`];
+  const linhas = [`*${hora} · ${ROTULO_TIPO[aud.tipo]}*`, `${cliente(aud)} · ${onde(aud)}`, ...doProcesso(aud), `Titular: ${titular(aud, m)}`, `Backup: ${m.pessoa(aud.backupId)}`];
   // Só no VIOS ou na Vistagem (o tribunal ainda não mostrou): vai com o aviso.
   if (aud.origem === "vios") linhas.push("_a confirmar no tribunal_");
   return linhas.join(LINHA);
@@ -138,7 +150,7 @@ export function mensagemDeCorrespondente(aud: Audiencia, anterior: string | null
 export function mensagemDeLembrete(aud: Audiencia, pessoas: Map<string, PessoaPauta>, minutos = 30): Mensagem {
   const m = new Marcador(pessoas);
   const { hora } = local(aud.inicio);
-  const linhas = [`${cliente(aud)} · ${onde(aud)}`];
+  const linhas = [`${cliente(aud)} · ${onde(aud)}`, ...doProcesso(aud)];
   if (aud.correspondente?.trim()) linhas.push(`Titular: ${titular(aud, m)}`, `Backup: ${m.pessoa(aud.backupId)}`);
   else linhas.push(`Titular: ${m.pessoa(aud.titularId)}`);
   const sala = aud.linkSala && modalidadeEfetiva(aud) === "video" ? aud.linkSala.match(/https?:\/\/\S+/)?.[0] : null;

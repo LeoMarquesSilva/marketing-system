@@ -110,6 +110,11 @@ export interface Audiencia {
   djenModalidade: Modalidade | null;
   correspondente: string | null;
   observacao: string | null;
+  /**
+   * Perícia com data/hora mudada pela equipe no modal (08/12/2026): a data que a fonte (VIOS ou Vistagem) dizia. Enquanto
+   * a fonte disser a mesma, vale a da equipe; null (ou ausente) = a data é a da fonte.
+   */
+  inicioOriginal?: string | null;
   /** A pasta do processo está encerrada como Ex-Cliente no VIOS: fica na pauta com selo, fora da distribuição e dos avisos. */
   exCliente: boolean;
   /** "Não compareceremos (BP)": fica na pauta com selo, fora da distribuição, do WhatsApp e do Outlook. */

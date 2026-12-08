@@ -56,3 +56,50 @@ describe("Excel da pauta para o cliente", () => {
     expect(diaDaFaixa("2026-11-30")).toBe("SEGUNDA-FEIRA, 30/11/2026");
   });
 });
+
+describe("Excel no modelo do cliente (08/12/2026)", () => {
+  const celula = (ws: XLSX.WorkSheet, r: number, c: number) => ws[XLSX.utils.encode_cell({ r, c })];
+  const gerar = () =>
+    planilhaDaPauta(
+      [
+        aud({ inicio: "2026-12-08T13:00:00.000Z", tipo: "pericia", periciaTipo: "tecnica", tipoDescricao: "Perícia", modalidadeTribunal: "presencial", linkSala: null, naoComparecer: true }),
+        aud({ inicio: "2026-12-09T11:40:00.000Z" }),
+        aud({ inicio: "2026-12-09T12:00:00.000Z", tipo: "previa", origem: "outlook" }),
+        aud({ inicio: "2026-12-10T17:00:00.000Z", tipo: "sessao", modalidadeTribunal: null, linkSala: null }),
+      ],
+      pessoas,
+      new Date("2026-12-07T14:00:00.000Z"),
+      { modelo: "cliente", periodo: { de: "2026-12-07", ate: "2026-12-18" }, cliente: "Empresa Exemplo" }
+    );
+
+  it("aba Pauta como a planilha da equipe: sem resumo, sem responsável e link da sala, sem prévia", () => {
+    const { livro, nomeDoArquivo, audiencias } = gerar();
+    expect(nomeDoArquivo).toBe("Pauta de Compromissos Trabalhista_Empresa Exemplo_07.12 a 18.12.2026.xlsx");
+    expect(audiencias).toBe(3);
+    expect(livro.SheetNames).toEqual(["Pauta", "Total"]);
+    const ws = livro.Sheets.Pauta!;
+    expect(texto(ws, 0, 0)).toBe("Pauta de Audiências · Bismarchi | Pires");
+    expect([0, 1, 2, 3, 4, 5, 6].map((c) => texto(ws, 1, c))).toEqual(["HORÁRIO", "EVENTO", "CLIENTE", "PROCESSO", "PARTE CONTRÁRIA", "LOCAL", "MODALIDADE"]);
+    expect(celula(ws, 1, 7)).toBeUndefined();
+    expect(texto(ws, 2, 0)).toBe(`${diaDaFaixa("2026-12-08")}   ·   1 compromisso`);
+    expect([0, 1, 2, 6].map((c) => texto(ws, 3, c))).toEqual(["10:00", "Perícia técnica", "Empresa Exemplo", "Presencial"]);
+    expect(texto(ws, 4, 0)).toBe(`${diaDaFaixa("2026-12-09")}   ·   1 compromisso`);
+    const tudo = Object.values(ws).map((c) => String((c as { v?: unknown })?.v ?? "")).join(" ");
+    for (const interno of ["Ana Lima", "Entrar na sala", "Prévia", "Não compareceremos", "nota interna", "Período:"]) expect(tudo).not.toContain(interno);
+  });
+
+  it("aba Total: uma linha por compromisso em que o cliente vai (sessão fora), data como data e filtro no cabeçalho", () => {
+    const ws = gerar().livro.Sheets.Total!;
+    expect([0, 1, 2, 3, 4, 5, 6].map((c) => texto(ws, 0, c))).toEqual(["Nro CNJ", "Data para conclusão", "Horário", "Reclamante", "Tarefa", "Grupo Cliente", "Modalidade"]);
+    expect(celula(ws, 1, 1)).toMatchObject({ t: "n", v: 46364, z: "dd/mm/yyyy" });
+    expect([0, 2, 3, 4, 5, 6].map((c) => texto(ws, 1, c))).toEqual(["0001111-22.2026.5.15.0001", "10:00", "Maria Souza Alves", "Perícia técnica", "Empresa Exemplo", "Presencial"]);
+    expect([2, 4, 6].map((c) => texto(ws, 2, c))).toEqual(["08:40", "Instrução", "Online"]);
+    expect(celula(ws, 3, 0)).toBeUndefined();
+    expect(ws["!autofilter"]?.ref).toBe("A1:G3");
+  });
+
+  it("nome do arquivo sem cliente e com período em anos diferentes", () => {
+    const { nomeDoArquivo } = planilhaDaPauta([aud({ grupoCliente: "Grupo Outra" }), aud({})], pessoas, new Date(), { modelo: "cliente", periodo: { de: "2026-12-28", ate: "2027-01-08" } });
+    expect(nomeDoArquivo).toBe("Pauta de Compromissos Trabalhista_28.12.2026 a 08.01.2027.xlsx");
+  });
+});

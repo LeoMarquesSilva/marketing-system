@@ -191,6 +191,8 @@ const esquemaCampos = z.object({
   linkSala: z.string().trim().url().max(500).nullable().optional(),
   naoComparecer: z.boolean().optional(),
   periciaTipo: z.enum(["medica", "tecnica"]).nullable().optional(),
+  /** Só na perícia (08/12/2026): a data e a hora certas, em ISO com fuso (a tela manda no horário de Brasília). */
+  inicio: z.string().datetime({ offset: true, message: "Data e hora inválidas." }).optional(),
 });
 
 /**
@@ -211,6 +213,18 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
   // Perícia médica ou técnica (01/12/2026): quem conhece o processo acerta quando o VIOS não diz.
   const mudouPericia = d.periciaTipo !== undefined && antes.tipo === "pericia" && d.periciaTipo !== antes.periciaTipo;
   if (mudouPericia) campos.pericia_tipo = d.periciaTipo;
+  // Data e hora da perícia (08/12/2026): qualquer pessoa da equipe acerta quando o VIOS está com o dia ou a hora errados.
+  // A data da fonte fica em inicio_original, para a conferência com o VIOS não desfazer (reserva-server); voltando à
+  // data da fonte, a coluna volta a null.
+  const novoInicio = d.inicio !== undefined ? new Date(d.inicio).toISOString() : null;
+  const mudouData = novoInicio !== null && novoInicio !== antes.inicio;
+  if (mudouData) {
+    if (antes.tipo !== "pericia") throw new AudienciasError("Só a perícia tem a data mudada aqui; as outras vêm do tribunal.", 400);
+    if (antes.situacao !== "designada") throw new AudienciasError("Esta perícia não está mais designada.", 409);
+    const original = antes.inicioOriginal ?? antes.inicio;
+    Object.assign(campos, { inicio: novoInicio, inicio_original: novoInicio === original ? null : original });
+    if (antes.fim) campos.fim = new Date(Date.parse(antes.fim) - Date.parse(antes.inicio) + Date.parse(novoInicio)).toISOString();
+  }
   // Correspondente (contratação externa): ele vira o titular e a titular do escritório passa a backup. Tirando o
   // correspondente, a backup volta a titular e a backup volta a ser a da dupla da pasta (o auxiliar), se houver.
   const correspondenteAntes = antes.correspondente?.trim() || null;
@@ -224,7 +238,7 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
   if (!Object.keys(campos).length) return antes;
   const { error } = await db().from("aud_audiencias").update(campos).eq("id", id);
   if (error) falhou("completar a audiência", error);
-  const outros = Object.keys(campos).filter((c) => !["correspondente", "titular_id", "backup_id", "nao_comparecer", "pericia_tipo"].includes(c));
+  const outros = Object.keys(campos).filter((c) => !["correspondente", "titular_id", "backup_id", "nao_comparecer", "pericia_tipo", "inicio", "fim", "inicio_original"].includes(c));
   if (outros.length) await registrarHistorico(id, "completada", { para: outros.join(", "), feitoPor: ator.nome });
   if (mudouComparecimento)
     await registrarHistorico(id, d.naoComparecer ? "não compareceremos (BP)" : "voltamos a comparecer", {
@@ -236,6 +250,7 @@ export async function completarAudiencia(id: string, entrada: unknown, ator: Ato
     const nome = (t: string | null | undefined) => (t === "medica" ? "médica" : t === "tecnica" ? "técnica" : "sem tipo");
     await registrarHistorico(id, "tipo da perícia", { de: nome(antes.periciaTipo), para: nome(d.periciaTipo), feitoPor: ator.nome });
   }
+  if (mudouData) await registrarHistorico(id, "data da perícia mudada pela equipe", { de: antes.inicio, para: novoInicio, feitoPor: ator.nome });
   const atualizada = await umaAudiencia(id);
   if (mudouCorrespondente) await avisarCorrespondente(atualizada, correspondenteAntes);
   return atualizada;

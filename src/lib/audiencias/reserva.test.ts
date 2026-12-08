@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { alertasDaAudiencia, conflitoDaPessoa, geraAvisos, ocupaAgenda } from "./agenda";
 import { lidoAtePorTribunal } from "./conferencia-vios";
-import { itemDaVistagem, itemDoVios, juntarReservas, motivoParaSair, noHorizonte, reservasComTribunal, reservasDoVios, reservasParaOJusbr, type AgendamentoDeAudiencia } from "./reserva";
+import { dataDaReserva, itemDaVistagem, itemDoVios, juntarReservas, motivoParaSair, noHorizonte, reservasComTribunal, reservasDoVios, reservasParaOJusbr, type AgendamentoDeAudiencia } from "./reserva";
 import type { Audiencia } from "./tipos";
 import { lerCsvDoVios, type AudienciaNoVios } from "./vios-csv";
 
@@ -168,6 +168,22 @@ describe("o que entra na pauta", () => {
       ["vios:943354", "vios"],
       ["vistagem:ag4", "vistagem"],
     ]);
+  });
+});
+
+describe("data da perícia mudada pela equipe (08/12/2026)", () => {
+  const vios = "2026-12-09T03:00:00.000Z"; // 09/12 sem horário no VIOS
+  const equipe = "2026-12-10T13:30:00.000Z"; // a equipe pôs 10/12 às 10:30
+  it("sem a marca da equipe, vale a data da fonte", () => {
+    expect(dataDaReserva({ inicio: vios, inicioOriginal: null }, vios)).toEqual({ inicio: null, limparOriginal: false });
+    expect(dataDaReserva({ inicio: vios }, "2026-12-11T03:00:00.000Z")).toEqual({ inicio: "2026-12-11T03:00:00.000Z", limparOriginal: false });
+  });
+  it("a fonte segue com a mesma data: fica a da equipe", () => {
+    expect(dataDaReserva({ inicio: equipe, inicioOriginal: vios }, vios)).toEqual({ inicio: null, limparOriginal: false });
+  });
+  it("a fonte mudou de data: vale a nova e a marca sai (também quando a fonte passou a dizer a data da equipe)", () => {
+    expect(dataDaReserva({ inicio: equipe, inicioOriginal: vios }, "2026-12-15T03:00:00.000Z")).toEqual({ inicio: "2026-12-15T03:00:00.000Z", limparOriginal: true });
+    expect(dataDaReserva({ inicio: equipe, inicioOriginal: vios }, equipe)).toEqual({ inicio: null, limparOriginal: true });
   });
 });
 

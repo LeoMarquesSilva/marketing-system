@@ -167,6 +167,18 @@ export function juntarReservas(
 }
 
 /**
+ * A data da "a confirmar" quando a fonte (VIOS ou Vistagem) traz `inicioDaFonte`. A equipe mudou a data da perícia no
+ * modal (08/12/2026): fica a dela enquanto a fonte disser a mesma data de quando ela mudou (`inicioOriginal`). A fonte
+ * mudou de data (ex.: acertaram a tarefa no VIOS): vale a da fonte e a marca sai.
+ * `inicio`: a data a gravar (null = fica como está); `limparOriginal`: tirar a marca da equipe.
+ */
+export function dataDaReserva(a: Pick<Audiencia, "inicio" | "inicioOriginal">, inicioDaFonte: string): { inicio: string | null; limparOriginal: boolean } {
+  const mesmo = (x: string, y: string) => Date.parse(x) === Date.parse(y);
+  const daEquipe = Boolean(a.inicioOriginal) && mesmo(a.inicioOriginal!, inicioDaFonte);
+  return { inicio: !daEquipe && !mesmo(a.inicio, inicioDaFonte) ? inicioDaFonte : null, limparOriginal: Boolean(a.inicioOriginal) && !daEquipe };
+}
+
+/**
  * Audiência "a confirmar" que o tribunal passou a mostrar: a tarefa dela casou com uma audiência do PJe ou do Jus.br
  * na conferência, ou o tribunal tem audiência do mesmo processo no mesmo dia (perícia não: o tribunal não mostra
  * perícia, e audiência no mesmo dia é outra coisa). A do tribunal passa a valer.
