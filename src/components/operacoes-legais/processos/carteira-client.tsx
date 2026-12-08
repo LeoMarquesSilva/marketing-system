@@ -21,6 +21,7 @@ import {
 } from "@/lib/processos/rec-credito";
 import { ROTULO_SITUACAO_ACORDO, rotuloDaParcela } from "@/lib/processos/acordos";
 import { processoDoNumero } from "@/lib/processos/visao-carteira";
+import { rotuloDoVinculo, rotuloDosVinculados } from "@/lib/processos/vinculos";
 import { LogoGrupo } from "../vistagem/marcas";
 import { Seletor, SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, Selo, Vazio, type TomSelo } from "../vistagem/ui";
@@ -383,6 +384,13 @@ function Carteira() {
                           </span>
                         </span>
                       </Link>
+                      {linha.vinculados?.length ? (
+                        <div className="mt-1 pl-[2.75rem]">
+                          <Selo tom="neutro" titulo={linha.vinculados.map((item) => `${item.cnj ?? "Sem número CNJ"} · ${rotuloDoVinculo(item.tipo)}${item.objeto ? ` · ${item.objeto}` : ""}`).join("\n")}>
+                            {rotuloDosVinculados(linha.vinculados)}
+                          </Selo>
+                        </div>
+                      ) : null}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-xs">
                       {linha.advogadoResponsavel ?? <span className="text-muted-foreground">—</span>}

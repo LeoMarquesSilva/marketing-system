@@ -11,6 +11,8 @@ export interface Andamento {
   detalhe: string | null;
   /** Instância no DataJud (G1, G2…). */
   grau: string | null;
+  /** Andamento de um processo ligado (o principal, um recurso ou incidente), com o link para a ficha dele. */
+  de?: { id: string; rotulo: string };
 }
 
 export interface LinhaDoTempo {

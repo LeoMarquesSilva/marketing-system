@@ -344,6 +344,8 @@ export interface LinhaCarteira extends DadosDoProcessoNaCarteira {
   avisos: string[];
   autos: AtualizacaoDosAutos;
   acordo: AcordoNaCarteira | null;
+  /** Recursos e incidentes ligados a este processo, que saem da lista (o valor não conta duas vezes). */
+  vinculados?: { id: string; cnj: string | null; tipo: string; objeto: string | null }[];
 }
 
 /** O que o pedido mais recente ao robô está fazendo agora, quando ainda não terminou ou falhou. */

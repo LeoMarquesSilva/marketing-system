@@ -29,6 +29,8 @@ import {
   type Titulo,
 } from "./rec-credito";
 import { db, emLotes, falhou, type Ator } from "./server";
+import { agruparNaCarteira } from "./vinculos";
+import { vinculosDaCarteira } from "./vinculos-server";
 
 type Linha = Record<string, unknown>;
 
@@ -182,16 +184,17 @@ export async function carregarCarteira(ids: string[] | null = null): Promise<{ l
   }
   const doCredito = processos.filter((linha) => /recupera[cç][aã]o de cr[eé]dito/i.test(String(linha.area ?? "")));
   const idsDoCredito = doCredito.map((linha) => linha.id as string);
-  const [itens, { tabela, indicesAte }, autos, acordos] = await Promise.all([
+  const [itens, { tabela, indicesAte }, autos, acordos, vinculos] = await Promise.all([
     itensPorProcesso(ids ? idsDoCredito : null),
     tabelaEIndices(),
     autosPorProcesso(idsDoCredito),
     acordosPorProcesso(idsDoCredito),
+    vinculosDaCarteira(idsDoCredito),
   ]);
   const dia = hoje();
   const vazio: ItensRecCredito = { titulos: [], citacoes: [], pedidos: [], lancamentos: [] };
-  return {
-    linhas: doCredito.map((linha) => {
+  const cnjs = new Map(doCredito.map((linha) => [linha.id as string, texto(linha.cnj)]));
+  const linhas = doCredito.map((linha) => {
       const id = linha.id as string;
       const doProcesso = acordos.get(id) ?? [];
       return linhaDaCarteira(dadosDoProcesso(linha), itens.get(id) ?? vazio, tabela, dia, indicesAte, autos.get(id) ?? SEM_ATUALIZACAO, {
@@ -199,7 +202,13 @@ export async function carregarCarteira(ids: string[] | null = null): Promise<{ l
         recebido: recebidoEmAcordos(doProcesso),
         levantamentos: levantamentosDosAcordos(doProcesso),
       });
-    }),
+    });
+  return {
+    // O recurso ou incidente cujo principal está na carteira sai da lista e vira "+1" na linha do principal.
+    linhas: agruparNaCarteira(
+      linhas,
+      vinculos.map((vinculo) => ({ ...vinculo, cnj: cnjs.get(vinculo.vinculadoId) ?? null }))
+    ),
     indicesAte,
   };
 }

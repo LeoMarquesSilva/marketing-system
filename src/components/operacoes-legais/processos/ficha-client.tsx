@@ -49,6 +49,7 @@ import { PainelTrabalhista } from "./trabalhista-painel";
 import { ehTrabalhista } from "@/lib/processos/trabalhista";
 import { perfilDaArea, ROTULO_DO_PERFIL, type PerfilArea } from "@/lib/processos/areas";
 import { PainelSugestoes } from "./sugestoes-painel";
+import { PainelVinculos } from "./vinculos-painel";
 import { VisualizadorAutos } from "./visualizador-autos";
 
 const ENVIO_ABERTO = new Set(["pendente", "enviado", "erro"]);
@@ -476,6 +477,9 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
           }}
         />
       </Painel>
+
+      {/* Recursos e incidentes: o principal (para referência) e os vinculados. */}
+      <PainelVinculos key={processo.id} processo={processo} onFeito={setFeito} />
 
       {/* Processo trabalhista: se está em acordos (e em que etapa), com o atalho para a negociação. */}
       {trabalhista ? <AcordoNaFicha processoId={processo.id} onFeito={setFeito} onErro={setErro} /> : null}

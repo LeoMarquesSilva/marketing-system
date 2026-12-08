@@ -3,6 +3,7 @@ import "server-only";
 import type { Andamento, LinhaDoTempo } from "./andamentos";
 import { ProcessosError } from "./errors";
 import { db, falhou } from "./server";
+import { processosLigados } from "./vinculos-server";
 
 /**
  * Linha do tempo do processo: os andamentos guardados (movimentos do DataJud; depois prazos e providências) e o
@@ -27,6 +28,25 @@ export async function linhaDoTempo(processoId: string): Promise<LinhaDoTempo> {
     // O DataJud pode já ter o mesmo movimento no mesmo dia: não repete.
     const repetido = andamentos.some((item) => item.quando.slice(0, 10) === data && item.titulo.toLowerCase() === texto.split(" - ")[0].trim().toLowerCase());
     if (!repetido) andamentos.push({ id: "vios-ultimo", quando, fonte: "vios", titulo: texto, detalhe: null, grau: null });
+  }
+  // Andamentos do principal e dos recursos e incidentes ligados, com o selo de onde vieram.
+  const ligados = await processosLigados(processoId).catch((erro: unknown) => {
+    console.error("[processos] andamentos dos vinculados", erro instanceof Error ? erro.message : erro);
+    return [];
+  });
+  if (ligados.length) {
+    const { data, error } = await db()
+      .from("proc_andamentos")
+      .select("id, processo_id, quando, fonte, titulo, detalhe, grau")
+      .in("processo_id", ligados.map((ligado) => ligado.id))
+      .order("quando", { ascending: false })
+      .limit(1000);
+    if (error) console.error("[processos] andamentos dos vinculados", error.message);
+    const porId = new Map(ligados.map((ligado) => [ligado.id, ligado]));
+    for (const item of (data ?? []) as (Andamento & { processo_id: string })[]) {
+      const { processo_id: de, ...andamento } = item;
+      andamentos.push({ ...andamento, de: porId.get(de) });
+    }
   }
   andamentos.sort((a, b) => b.quando.localeCompare(a.quando));
   return {
