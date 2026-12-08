@@ -10,7 +10,7 @@ export const TITULO_GUIA: Record<ModuloGuia, string> = {
   conferencia: "Conferência",
   check: "Check",
   configuracoes: "Configurações",
-  pauta: "Pauta",
+  pauta: "Pauta de Compromissos",
   "pauta-distribuicao": "Distribuição das Pautas",
   "pauta-check": "Check Conferências",
   "pauta-configuracoes": "Configurações da Pauta",

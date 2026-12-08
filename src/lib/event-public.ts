@@ -13,6 +13,10 @@ export interface PublicEventAttachment {
 export interface PublicEventShare {
   title: string;
   description: string | null;
+  /** Texto "Sobre" próprio do link; null = texto institucional padrão. */
+  aboutText: string | null;
+  /** Legenda do bloco "Sobre"; null = legenda padrão. */
+  aboutNote: string | null;
   eventName: string;
   expiresAt: string | null;
   attachments: PublicEventAttachment[];
@@ -46,10 +50,15 @@ export interface EventPublicCampaignSummary {
 type PublicShareRpcRow = {
   title?: unknown;
   description?: unknown;
+  aboutText?: unknown;
+  aboutNote?: unknown;
   eventName?: unknown;
   expiresAt?: unknown;
   attachments?: unknown;
 };
+
+const textOrNull = (value: unknown): string | null =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
 
 export function eventShareUrl(token: string): string {
   return `${PUBLIC_APP_ORIGIN}/materiais/${encodeURIComponent(token)}`;
@@ -95,6 +104,8 @@ export async function fetchPublicEventShare(
   return {
     title: row.title,
     description: typeof row.description === "string" ? row.description : null,
+    aboutText: textOrNull(row.aboutText),
+    aboutNote: textOrNull(row.aboutNote),
     eventName: row.eventName,
     expiresAt: typeof row.expiresAt === "string" ? row.expiresAt : null,
     attachments,

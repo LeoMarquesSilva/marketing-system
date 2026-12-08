@@ -37,6 +37,8 @@ export interface PedidoAutos {
   criadoEm: string;
   atualizadoEm: string;
   concluidoEm: string | null;
+  /** Só documentos juntados a partir desta data (AAAA-MM-DD); nulo, todos os que faltam. */
+  desde: string | null;
 }
 
 /* ------------------------------------------------------------- documentos */

@@ -3,7 +3,8 @@ import { grupoNaLista, gruposDaLista, perfilDaArea } from "./areas";
 import { camposDaLeituraContencioso, esquemaLeituraContencioso, instrucoesDaLeituraContencioso, instrucoesDaSinteseContencioso, sugestaoDasDecisoes } from "./contencioso-leitura";
 import { campoPorChave } from "./campos";
 import { calcularPreenchimento, itensDoContencioso, ROTULOS_DO_SANEAMENTO } from "./preenchimento";
-import { abasDaPlanilha, colunasDoPerfil, linhaDoPerfil } from "./planilha";
+import { abasDaPlanilha, colunasDoPerfil, linhaDoPerfil, linhasDePedidos, resumoDaCarteira, textoDoPedido } from "./planilha";
+import type { PedidoTrabalhista } from "./trabalhista";
 import { estaNoRecorte, lerRecorte } from "./sincronizacao";
 import type { Parte } from "./types";
 
@@ -148,6 +149,58 @@ describe("planilha por área", () => {
     expect(valor("cliente")).toBe("Cliente Exemplo");
     expect(valor("advogado_contrario")).toBe("Advogada Exemplo (OAB SP 000001)");
     expect(valor("_faltando")).toMatch(/Objeto/);
-    expect(valor("_percentual")).toMatch(/^\d+%$/);
+    expect(typeof valor("_percentual")).toBe("number");
+  });
+
+  it("traz todos os campos da área, não só o saneamento", () => {
+    const trabalhista = colunasDoPerfil("trabalhista").map((coluna) => coluna.chave);
+    expect(trabalhista).toEqual(expect.arrayContaining(["sintese", "objeto", "_pedidos_detalhe", "_afastamentos", "laudo_conclusao", "risco_valor", "parte_ativa"]));
+    expect(trabalhista).not.toContain("tributo");
+    expect(trabalhista).not.toContain("valor_original");
+    const tributario = colunasDoPerfil("tributario").map((coluna) => coluna.chave);
+    expect(tributario).toEqual(expect.arrayContaining(["sintese", "tributo", "decisoes_relevantes"]));
+    expect(tributario).not.toContain("administrador_judicial");
+    expect(new Set(tributario).size).toBe(tributario.length);
+    expect(colunasDoPerfil("rec_credito").map((coluna) => coluna.chave)).toEqual(expect.arrayContaining(["valor_original", "sintese"]));
+  });
+
+  const pedido = (dados: Partial<PedidoTrabalhista>): PedidoTrabalhista =>
+    ({ id: "p", pedido: "Horas extras", valorPedido: 1000, resultadoSentenca: null, resultadoAcordao: null, resultadoRr: null, detalhe: null, prescricao: null, prescricaoMarco: null, ...dados }) as PedidoTrabalhista;
+
+  it("pedidos trabalhistas: cada um com o resultado, na coluna e na aba de pedidos", () => {
+    const comPedidos = {
+      ...processo("5", "Trabalhista"),
+      itens: { afastamentos: [], pedidos: [pedido({ resultadoSentenca: "deferido", resultadoAcordao: "em_parte" }), pedido({ pedido: "Adicional de insalubridade", valorPedido: null })] },
+    };
+    expect(textoDoPedido(comPedidos.itens.pedidos[0])).toMatch(/^Horas extras \(R\$\s1\.000,00\) · Sentença: Deferido · Acórdão: Deferido em parte$/);
+    const colunas = colunasDoPerfil("trabalhista").map((coluna) => coluna.chave);
+    const linha = linhaDoPerfil("trabalhista", comPedidos);
+    expect(linha[colunas.indexOf("pedidos")]).toBe("2");
+    expect(String(linha[colunas.indexOf("_pedidos_detalhe")])).toMatch(/Horas extras[\s\S]*Adicional de insalubridade/);
+    const linhas = linhasDePedidos([comPedidos, processo("6", "Cível")]);
+    expect(linhas).toHaveLength(2);
+    expect(linhas[0].slice(3, 7)).toEqual(["Horas extras", 1000, "Deferido", "Deferido em parte"]);
+  });
+
+  it("a capa resume a carteira por área, situação, probabilidade e o que falta", () => {
+    const blocos = resumoDaCarteira([
+      { ...processo("1", "Cível", { situacao: "Ativo", probabilidade: "Possível" }), valores: { ...processo("1", "Cível").valores, situacao: "Ativo", probabilidade: "Possível", valor_acao: 1000, valor_risco: 400 } },
+      { ...processo("2", "Cível"), valores: { ...processo("2", "Cível").valores, situacao: "Arquivado definitivamente", valor_acao: 500 } },
+      { ...processo("3", "Trabalhista"), valores: { ...processo("3", "Trabalhista").valores, situacao: "Ativo", risco_total: 300 } },
+    ]);
+    const area = blocos.find((bloco) => bloco.titulo === "Carteira por área")!;
+    const civel = area.linhas.find((linha) => linha[0] === "Cível")!;
+    expect(civel.slice(1, 4)).toEqual([2, 1, 1]);
+    expect(civel[6]).toBe(1500);
+    const total = area.linhas.find((linha) => linha[0] === "Total")!;
+    expect(total[1]).toBe(3);
+    expect(total[7]).toBe(700);
+    expect(blocos.find((bloco) => bloco.titulo.startsWith("Probabilidade"))?.linhas).toEqual([["Possível", 1, 400, 0]]);
+    expect(blocos.some((bloco) => bloco.titulo.startsWith("O que mais falta"))).toBe(true);
+    const situacao = resumoDaCarteira([
+      { ...processo("7", "Cível"), valores: { ...processo("7", "Cível").valores, situacao: "Arquivado definitivamente" } },
+      { ...processo("8", "Cível"), valores: { ...processo("8", "Cível").valores, situacao: "Arquivado Definitivamente" } },
+    ]).find((bloco) => bloco.titulo === "Situação");
+    expect(situacao?.linhas).toEqual([["Arquivado definitivamente", 2]]);
   });
 });

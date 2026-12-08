@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowDown, ArrowUp, ArrowUpDown, Banknote, FileSpreadsheet, FolderSearch, LoaderCircle, Percent, Receipt, RefreshCw, Scale, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,6 +13,7 @@ import {
   diaEmBrasilia,
   formatarData,
   formatarMomento,
+  descreverCreditoNaRj,
   formatarReal,
   situacaoDaAtualizacao,
   type AtualizacaoDosAutos,
@@ -19,6 +21,8 @@ import {
   type SituacaoCitacao,
 } from "@/lib/processos/rec-credito";
 import { ROTULO_SITUACAO_ACORDO, rotuloDaParcela } from "@/lib/processos/acordos";
+import { processoDoNumero } from "@/lib/processos/visao-carteira";
+import { rotuloDoVinculo, rotuloDosVinculados } from "@/lib/processos/vinculos";
 import { LogoGrupo } from "../vistagem/marcas";
 import { Seletor, SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, Selo, Vazio, type TomSelo } from "../vistagem/ui";
@@ -36,6 +40,8 @@ interface EstadoCarteira {
   situacao: string;
   atualizacao: string;
   filtroAcordo: string;
+  filtroRj: string;
+  filtroPista: string;
   ordem: { coluna: string; sentido: 1 | -1 } | null;
   rolagem: number;
 }
@@ -79,19 +85,27 @@ const FILTROS_ACORDO: OpcaoSeletor[] = [
   { valor: "atencao", rotulo: "Acordo em atraso ou descumprido" },
   { valor: "sem", rotulo: "Sem acordo" },
 ];
-/** Colunas da tabela e o valor pelo qual cada uma ordena a lista. */
+const FILTROS_PISTA: OpcaoSeletor[] = [{ valor: "com", rotulo: "Devedor citado em outro processo", descricao: "Ainda sem citação aqui; o match de endereços dá a pista" }];
+const FILTROS_RJ: OpcaoSeletor[] = [
+  { valor: "com", rotulo: "Devedor em RJ ou falência" },
+  { valor: "sem", rotulo: "Devedor fora de RJ" },
+];
 /** Valor do filtro para os processos sem advogado responsável no cadastro. */
 const SEM_ADVOGADO = "__sem__";
 
+/** Colunas da tabela e o valor pelo qual cada uma ordena a lista. */
 const COLUNAS: { titulo: string; valor: (linha: LinhaCarteira) => Valor }[] = [
   { titulo: "Processo", valor: (linha) => linha.cnj ?? linha.ci },
   { titulo: "Advogado responsável", valor: (linha) => linha.advogadoResponsavel },
   { titulo: "Robô e IA", valor: (linha) => linha.autos.roboEm },
   { titulo: "Situação", valor: (linha) => `${linha.encerrado ? "1" : "0"} ${linha.fase ?? ""}` },
   { titulo: "Tipo do crédito", valor: (linha) => linha.tiposCredito.join(", ") || null },
-  { titulo: "Valor original", valor: (linha) => linha.valorOriginal },
+  // O atualizado vem primeiro (pedido da equipe); sem títulos, o valor da causa atualizado.
+  { titulo: "Atualizado", valor: (linha) => linha.valorAtualizado ?? linha.valorDaCausaAtualizado },
+  // Ao lado do atualizado: só o crédito do nosso cliente na RJ ou falência do devedor (pedido da equipe).
+  { titulo: "Crédito na RJ", valor: (linha) => (linha.rj ? (linha.rj.valor ?? 0) : null) },
   { titulo: "No ajuizamento", valor: (linha) => linha.valorNoAjuizamento },
-  { titulo: "Atualizado", valor: (linha) => linha.valorAtualizado },
+  { titulo: "Valor original", valor: (linha) => linha.valorOriginal },
   { titulo: "Citação", valor: (linha) => ROTULO_SITUACAO_CITACAO[linha.citacao] },
   { titulo: "Endereços pleiteados", valor: (linha) => linha.enderecosTentados.length || null },
   { titulo: "Passos e pedidos de execução", valor: (linha) => linha.pedidos.length || null },
@@ -118,12 +132,15 @@ const situacaoPedido = (valor: string) => SITUACOES_PEDIDO.find((item) => item.v
 function Carteira() {
   const [dados, setDados] = useState<{ linhas: LinhaCarteira[]; indicesAte: string | null } | null>(null);
   const [erro, setErro] = useState("");
+  const router = useRouter();
   const [busca, setBusca] = useState("");
   const [grupo, setGrupo] = useState("");
   const [advogado, setAdvogado] = useState("");
   const [situacao, setSituacao] = useState("");
   const [atualizacao, setAtualizacao] = useState("");
   const [filtroAcordo, setFiltroAcordo] = useState("");
+  const [filtroRj, setFiltroRj] = useState("");
+  const [filtroPista, setFiltroPista] = useState("");
   const [ordem, setOrdem] = useState<{ coluna: string; sentido: 1 | -1 } | null>(null);
   const [baixando, setBaixando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
@@ -142,14 +159,16 @@ function Carteira() {
       setSituacao(guardado.situacao ?? "");
       setAtualizacao(guardado.atualizacao ?? "");
       setFiltroAcordo(guardado.filtroAcordo ?? "");
+      setFiltroRj(guardado.filtroRj ?? "");
+      setFiltroPista(guardado.filtroPista ?? "");
       setOrdem(guardado.ordem ?? null);
       rolagemPendente.current = guardado.rolagem ?? null;
     }
     setRestaurado(true);
   }, []);
   useEffect(() => {
-    if (restaurado) guardarEstado({ busca, grupo, advogado, situacao, atualizacao, filtroAcordo, ordem });
-  }, [restaurado, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, ordem]);
+    if (restaurado) guardarEstado({ busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, filtroPista, ordem });
+  }, [restaurado, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, filtroPista, ordem]);
 
   useEffect(() => {
     let ativo = true;
@@ -200,11 +219,14 @@ function Carteira() {
       if (filtroAcordo === "com" && !linha.acordo) return false;
       if (filtroAcordo === "sem" && linha.acordo) return false;
       if (filtroAcordo === "atencao" && !(linha.acordo && ["em_atraso", "descumprido"].includes(linha.acordo.resumo.situacao))) return false;
+      if (filtroRj === "com" && !linha.rj) return false;
+      if (filtroRj === "sem" && linha.rj) return false;
+      if (filtroPista === "com" && !linha.citadoEmOutro?.length) return false;
       if (!termo) return true;
       if (digitos.length >= 4 && ((linha.cnj ?? "").replace(/\D/g, "").includes(digitos) || (linha.ci ?? "").includes(digitos))) return true;
       return [linha.devedor, linha.cliente, linha.advogadoResponsavel].some((campo) => campo?.toLowerCase().includes(termo));
     });
-  }, [todas, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, hoje]);
+  }, [todas, busca, grupo, advogado, situacao, atualizacao, filtroAcordo, filtroRj, filtroPista, hoje]);
 
   // A rolagem só volta depois que as linhas chegam (antes disso a página não tem altura).
   useEffect(() => {
@@ -227,11 +249,13 @@ function Carteira() {
   if (!dados && !erro) return <Carregando rotulo="Calculando a carteira" />;
 
   const soma = (valor: (linha: LinhaCarteira) => number | null) => filtradas.reduce((total, linha) => total + (valor(linha) ?? 0), 0);
-  const atualizado = soma((linha) => linha.valorAtualizado);
+  // O atualizado da coluna: o crédito pelos títulos ou, sem títulos, o valor da causa atualizado.
+  const atualizadoDaLinha = (linha: LinhaCarteira) => linha.valorAtualizado ?? linha.valorDaCausaAtualizado;
+  const atualizado = soma(atualizadoDaLinha);
   const recuperado = soma((linha) => linha.valorRecuperado);
   const guias = soma((linha) => linha.guiasPagas);
-  const comCalculo = filtradas.filter((linha) => linha.valorAtualizado !== null).length;
-  const recuperadoComCalculo = filtradas.filter((linha) => linha.valorAtualizado !== null).reduce((total, linha) => total + linha.valorRecuperado, 0);
+  const comCalculo = filtradas.filter((linha) => atualizadoDaLinha(linha) !== null).length;
+  const recuperadoComCalculo = filtradas.filter((linha) => atualizadoDaLinha(linha) !== null).reduce((total, linha) => total + linha.valorRecuperado, 0);
   const savingGeral = atualizado > 0 ? (recuperadoComCalculo / atualizado) * 100 : null;
   const ativos = filtradas.filter((linha) => !linha.encerrado).length;
 
@@ -262,7 +286,7 @@ function Carteira() {
   async function baixar() {
     setBaixando(true);
     try {
-      const filtrado = Boolean(busca || grupo || advogado || situacao || atualizacao || filtroAcordo);
+      const filtrado = Boolean(busca || grupo || advogado || situacao || atualizacao || filtroAcordo || filtroRj || filtroPista);
       await processosApi.baixarCarteira(filtrado ? filtradas.map((linha) => linha.id) : null);
     } catch (falha) {
       setErro(mensagemDeErro(falha));
@@ -275,7 +299,7 @@ function Carteira() {
     <div className="space-y-4">
       <Indicadores>
         <Indicador icone={Scale} rotulo="Crédito atualizado (TJSP)" valor={formatarReal(atualizado)}>
-          {comCalculo} de {filtradas.length} processo{filtradas.length === 1 ? "" : "s"} com títulos lançados
+          {comCalculo} de {filtradas.length} processo{filtradas.length === 1 ? "" : "s"} com cálculo (títulos ou valor da causa)
         </Indicador>
         <Indicador icone={Banknote} rotulo="Valor recuperado" valor={formatarReal(recuperado)} tom={recuperado > 0 ? "sucesso" : "neutro"}>
           valores levantados
@@ -310,12 +334,24 @@ function Carteira() {
           </span>
         }
       >
-        <Busca value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="CNJ, CI, devedor, cliente ou advogado" aria-label="Buscar processo" />
+        <Busca
+          value={busca}
+          onChange={(evento) => setBusca(evento.target.value)}
+          onKeyDown={(evento) => {
+            // Número completo (CNJ com ou sem máscara, ou a CI) ou um só processo na lista: Enter abre a ficha.
+            const alvo = processoDoNumero(todas, busca) ?? (busca.trim() && filtradas.length === 1 ? filtradas[0] : null);
+            if (evento.key === "Enter" && alvo) router.push(`/operacoes-legais/processos/${alvo.id}?de=carteira`);
+          }}
+          placeholder="Nº do processo, CI, devedor, cliente ou advogado"
+          aria-label="Buscar processo (Enter abre a ficha quando o número é de um só processo)"
+        />
         <SeletorBusca valor={grupo} onChange={setGrupo} opcoes={opcoesGrupo} todos={{ rotulo: "Todos os grupos" }} rotulo="Grupo do cliente" className="sm:w-52" />
         <SeletorBusca valor={advogado} onChange={setAdvogado} opcoes={opcoesAdvogado} todos={{ rotulo: "Todos os advogados" }} rotulo="Advogado responsável" className="sm:w-56" />
         <Seletor valor={situacao} onChange={setSituacao} opcoes={SITUACOES} todos={{ rotulo: "Ativos e encerrados" }} rotulo="Situação" className="sm:w-48" />
         <Seletor valor={atualizacao} onChange={setAtualizacao} opcoes={ATUALIZACOES} todos={{ rotulo: "Toda atualização" }} rotulo="Atualização dos autos" className="sm:w-56" />
         <Seletor valor={filtroAcordo} onChange={setFiltroAcordo} opcoes={FILTROS_ACORDO} todos={{ rotulo: "Com e sem acordo" }} rotulo="Acordo" className="sm:w-56" />
+        <Seletor valor={filtroRj} onChange={setFiltroRj} opcoes={FILTROS_RJ} todos={{ rotulo: "Com e sem RJ do devedor" }} rotulo="RJ do devedor" className="sm:w-56" />
+        <Seletor valor={filtroPista} onChange={setFiltroPista} opcoes={FILTROS_PISTA} todos={{ rotulo: "Toda citação" }} rotulo="Pista de citação" className="sm:w-60" />
         <Button
           variant="outline"
           onClick={() => void atualizarAutos()}
@@ -336,7 +372,7 @@ function Carteira() {
           <Vazio icone={SearchX} titulo="Nenhum processo com esses filtros" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[110rem] text-left text-sm">
+            <table className="w-full min-w-[118rem] text-left text-sm">
               <thead className="border-b border-[#e6eef0] bg-[#f7fbfc] text-xs font-medium text-muted-foreground">
                 <tr>
                   {COLUNAS.map(({ titulo }) => {
@@ -367,6 +403,13 @@ function Carteira() {
                           </span>
                         </span>
                       </Link>
+                      {linha.vinculados?.length ? (
+                        <div className="mt-1 pl-[2.75rem]">
+                          <Selo tom="neutro" titulo={linha.vinculados.map((item) => `${item.cnj ?? "Sem número CNJ"} · ${rotuloDoVinculo(item.tipo)}${item.objeto ? ` · ${item.objeto}` : ""}`).join("\n")}>
+                            {rotuloDosVinculados(linha.vinculados)}
+                          </Selo>
+                        </div>
+                      ) : null}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 text-xs">
                       {linha.advogadoResponsavel ?? <span className="text-muted-foreground">—</span>}
@@ -382,22 +425,55 @@ function Carteira() {
                       {linha.tiposCredito.length ? linha.tiposCredito.join(", ") : <span className="text-muted-foreground">—</span>}
                       {linha.quantidadeTitulos ? <p className="text-xs text-muted-foreground">{linha.quantidadeTitulos} título{linha.quantidadeTitulos === 1 ? "" : "s"}</p> : null}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{real(linha.valorOriginal)}</td>
-                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
-                      {real(linha.valorNoAjuizamento)}
-                      {linha.dataDistribuicao ? <p className="text-xs text-muted-foreground">{formatarData(linha.dataDistribuicao)}</p> : null}
-                    </td>
                     <td className="whitespace-nowrap px-3 py-2.5 font-medium tabular-nums text-[#10293a]">
-                      {real(linha.valorAtualizado)}
+                      {linha.valorAtualizado === null && linha.valorDaCausaAtualizado !== null ? (
+                        <>
+                          {real(linha.valorDaCausaAtualizado)}
+                          <p className="text-xs font-normal text-muted-foreground" title="Sem títulos lançados: o valor da causa atualizado pelo TJSP, como na ficha">
+                            pelo valor da causa
+                          </p>
+                        </>
+                      ) : (
+                        real(linha.valorAtualizado)
+                      )}
                       {linha.avisos.length ? (
                         <p className="max-w-[14rem] whitespace-normal text-xs font-normal text-amber-700" title={linha.avisos.join("\n")}>
                           {linha.avisos[0]}
                         </p>
                       ) : null}
                     </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                      {linha.rj ? (
+                        <>
+                          {linha.rj.valor === null ? <span className="text-muted-foreground">Valor não informado</span> : real(linha.rj.valor)}
+                          <p className="max-w-[14rem] whitespace-normal text-xs text-muted-foreground" title="Só o crédito do cliente na lista do administrador ou na habilitação; não se atualiza">
+                            {descreverCreditoNaRj(linha.rj)}
+                          </p>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                      {real(linha.valorNoAjuizamento)}
+                      {linha.dataDistribuicao ? <p className="text-xs text-muted-foreground">{formatarData(linha.dataDistribuicao)}</p> : null}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{real(linha.valorOriginal)}</td>
                     <td className="whitespace-nowrap px-3 py-2.5">
                       <Selo tom={TOM_CITACAO[linha.citacao]}>{ROTULO_SITUACAO_CITACAO[linha.citacao]}</Selo>
                       {linha.tentativasCitacao ? <p className="mt-1 text-xs text-muted-foreground">{linha.tentativasCitacao} tentativa{linha.tentativasCitacao === 1 ? "" : "s"}</p> : null}
+                      {linha.citadoEmOutro?.length ? (
+                        <Link href="/operacoes-legais/processos/match-enderecos" className="mt-1 block">
+                          <Selo
+                            tom="sucesso"
+                            titulo={linha.citadoEmOutro
+                              .map((item) => `${item.cnj ?? `CI ${item.ci ?? "—"}`}${item.data ? ` · ${formatarData(item.data)}` : ""} · ${item.endereco ?? item.meio}`)
+                              .join("\n")}
+                          >
+                            Citado em outro processo
+                          </Selo>
+                        </Link>
+                      ) : null}
                     </td>
                     <td className="min-w-[14rem] max-w-[20rem] px-3 py-2.5 text-xs">
                       {linha.enderecosTentados.length ? (

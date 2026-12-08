@@ -1,5 +1,5 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { CRITERIO_DA_MEMORIA, formatarData, formatarReal, type MemoriaDoCalculo } from "./rec-credito";
+import { CRITERIO_DA_MEMORIA, formatarData, formatarReal, type MemoriaDoCalculo, type ValorDaMemoria } from "./rec-credito";
 
 /** Quem é o processo, no topo do PDF. */
 export interface IdentificacaoDoProcesso {
@@ -7,6 +7,8 @@ export interface IdentificacaoDoProcesso {
   ci: string | null;
   cliente: string | null;
   devedor: string | null;
+  /** Todos os valores do processo (causa, VIOS, títulos, recebido…), no quadro antes da conta. */
+  valores?: ValorDaMemoria[];
 }
 
 const A4 = { largura: 595.28, altura: 841.89 };
@@ -115,6 +117,35 @@ export async function montarPdfDaMemoria(memoria: MemoriaDoCalculo, processo: Id
     }
   }
   y -= 8;
+
+  // Valores do processo: todos juntos antes da conta, em duas colunas.
+  if (processo.valores?.length) {
+    caber(14);
+    escrever("VALORES DO PROCESSO", MARGEM, { fonte: negrito, tamanho: 8, cor: rgb(0.157, 0.373, 0.478) });
+    y -= 12;
+    const meia = larguraUtil / 2;
+    for (let inicio = 0; inicio < processo.valores.length; inicio += 2) {
+      const par = processo.valores.slice(inicio, inicio + 2);
+      const alturas = par.map((item) => (item.nota ? quebrar(item.nota, normal, 6.5, meia - 16).length : 0));
+      const altura = 11 + Math.max(...alturas) * 8 + 4;
+      caber(altura);
+      const topo = y;
+      for (const [indice, item] of par.entries()) {
+        const x = MARGEM + indice * meia;
+        y = topo;
+        escrever(item.rotulo, x, { fonte: item.destaque ? negrito : normal, tamanho: 8 });
+        escrever(item.valor === null ? "—" : formatarReal(item.valor), 0, { fonte: negrito, tamanho: 8, direita: x + meia - 12 });
+        if (item.nota) {
+          for (const [ordem, linha] of quebrar(item.nota, normal, 6.5, meia - 16).entries()) {
+            y = topo - 9 - ordem * 8;
+            escrever(linha, x, { tamanho: 6.5, cor: CINZA });
+          }
+        }
+      }
+      y = topo - altura;
+    }
+    y -= 6;
+  }
 
   // Tabela
   const cabecalhoDaTabela = () => {

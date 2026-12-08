@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ClipboardCheck, Link2, Loader2, Network, RefreshCw, UserMinus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { HrOnboardingNotification } from "@/lib/ferias/types";
+import { describeOrgChartAdjustments, type OrgChartAdjustment } from "@/lib/rh/org-chart";
 import { registrationActionRequest } from "@/lib/rh/registration/client";
 import { REGISTRATION_KIND_LABEL } from "@/lib/rh/registration/types";
 
@@ -36,6 +37,7 @@ export function describeHrNotification(notification: HrOnboardingNotification): 
 export function HrNotificationsList({
   notifications,
   orgChartAdjustments = 0,
+  orgChartPeople = [],
   onAction,
   onNavigate,
   onChanged,
@@ -43,6 +45,8 @@ export function HrNotificationsList({
   notifications: HrOnboardingNotification[];
   /** Ajustes pendentes no organograma (vira um item próprio no topo). */
   orgChartAdjustments?: number;
+  /** Quem entrou ou saiu (o aviso cita os nomes). */
+  orgChartPeople?: OrgChartAdjustment[];
   /** Abre a ficha do colaborador (notificações do VIOS). */
   onAction: (employeeId: string) => void;
   /** Chamado antes de sair para a tela de Fichas cadastrais (fecha popover/modal). */
@@ -97,9 +101,11 @@ export function HrNotificationsList({
           <div className="min-w-0">
             <p className="text-sm font-medium">Organograma</p>
             <p className="text-xs text-muted-foreground">
-              {orgChartAdjustments === 1
-                ? "Uma pessoa entrou ou saiu e precisa ser ajustada no organograma."
-                : `${orgChartAdjustments} pessoas entraram ou saíram e precisam ser ajustadas no organograma.`}
+              {orgChartPeople.length > 0
+                ? describeOrgChartAdjustments(orgChartPeople)
+                : orgChartAdjustments === 1
+                  ? "Uma pessoa entrou ou saiu e precisa ser ajustada no organograma."
+                  : `${orgChartAdjustments} pessoas entraram ou saíram e precisam ser ajustadas no organograma.`}
             </p>
           </div>
           <Button type="button" size="sm" className="shrink-0 gap-1.5" onClick={openOrgChart}>

@@ -4,17 +4,24 @@
  * expediente.
  *
  * Fonte: levantamento do Samuel, de 25/11/2026 (planilha "Dia da Justiça 2026 – expediente 7 e 8/12 por tribunal").
+ * A lista em vigor se edita em Vistagem › Configurações › Feriados (regra `diasDosTribunais`, com histórico). A lista
+ * deste arquivo é o padrão, enquanto ninguém mudou a regra. Uma linha pode valer para todos os tribunais
+ * (`TODOS_OS_TRIBUNAIS`).
  *
- * Regra (decisão do usuário, 27/11/2026): só a data fatal muda.
+ * Regra (decisões do usuário de 27/11 e 03/12/2026): só o prazo muda.
+ * - A contagem em dias úteis pula os dias sem expediente do tribunal (`calendarioDoPrazoNoTribunal`). Exemplo:
+ *   1011015-19 (TJSP), 15 dias úteis da publicação de 03/12/2026: com 07 e 08/12 contando, a fatal dava 26/01/2027;
+ *   pulando, 28/01/2027.
  * - A fatal num dia sem expediente do tribunal passa para o próximo dia com expediente: 07 ou 08/12 no TJSP → 09/12.
- *   No TRT-2, que fecha só em 07/12, vai para 08/12. No TRF-3, que funciona em 07/12, a fatal de 07/12 fica.
+ *   No TRT-2, que fecha só em 07/12, vai para 08/12. No TRF-3, que funciona em 07/12, a fatal de 07/12 fica. Isso vale
+ *   também para a fatal escolhida no calendário e para os dias corridos.
  * - As outras datas (Enviar, 2. REVISAR, 3. PROTOCOLAR antes da fatal, Providência, Compromisso) podem cair nesses
  *   dias. A trava delas é a de antes: fim de semana, SIOE e os feriados do VIOS.
- * - A contagem dos dias do prazo não muda: os dias sem expediente no meio continuam contando (lado seguro, a fatal
- *   fica mais cedo). Só o vencimento passa para frente.
  * - Tribunal sem linha para o dia (o STM, que não foi confirmado) não muda nada.
  * A regra de 26/11 (travar todas as tarefas nos dias sem expediente) foi substituída por esta.
  */
+
+import { criarCalendarioDePrazo } from "./dias-uteis";
 
 export interface DiaDoTribunal {
   /** AAAA-MM-DD */
@@ -97,8 +104,56 @@ export const DIAS_DOS_TRIBUNAIS: readonly DiaDoTribunal[] = [
   },
 ];
 
+/** Na lista de tribunais de uma linha: vale para todos (um feriado geral, só para o prazo). */
+export const TODOS_OS_TRIBUNAIS = "TODOS";
+
+/** Os tribunais da planilha do Samuel, para escolher na tela (em ordem: superiores, federais, estaduais, trabalho). */
+export const TRIBUNAIS_CONHECIDOS: readonly string[] = [
+  "STF", "STJ", "TST", "TSE", "STM", "CNJ",
+  ...Array.from({ length: 6 }, (_, i) => `TRF${i + 1}`),
+  "TJAC", "TJAL", "TJAM", "TJAP", "TJBA", "TJCE", "TJDFT", "TJES", "TJGO", "TJMA", "TJMG", "TJMS", "TJMT", "TJPA", "TJPB", "TJPE",
+  "TJPI", "TJPR", "TJRJ", "TJRN", "TJRO", "TJRR", "TJRS", "TJSC", "TJSE", "TJSP", "TJTO",
+  ...Array.from({ length: 24 }, (_, i) => `TRT${i + 1}`),
+];
+
+/**
+ * A lista como vai para as Configurações: tribunais no formato da publicação, sem repetir; cidades sem espaço sobrando
+ * (sem cidade, o campo sai); em ordem de dia.
+ */
+export function normalizarDiasDosTribunais(lista: readonly DiaDoTribunal[]): DiaDoTribunal[] {
+  return lista
+    .map((linha): DiaDoTribunal => {
+      const tribunais = [...new Set(linha.tribunais.map(chaveDoTribunal).filter(Boolean))];
+      const cidades = [...new Set((linha.cidades ?? []).map((cidade) => cidade.trim()).filter(Boolean))];
+      return {
+        dia: linha.dia,
+        tribunais: tribunais.includes(TODOS_OS_TRIBUNAIS) ? [TODOS_OS_TRIBUNAIS] : tribunais,
+        expediente: linha.expediente,
+        motivo: linha.motivo.trim(),
+        ...(cidades.length ? { cidades } : {}),
+      };
+    })
+    .filter((linha) => linha.tribunais.length > 0)
+    .sort((a, b) => a.dia.localeCompare(b.dia) || Number(a.expediente) - Number(b.expediente));
+}
+
+/**
+ * Uma linha em texto, para o histórico das Configurações. Exemplo: "08/12/2026 · Dia da Justiça · sem expediente ·
+ * TRT2 · só em Guarulhos, Diadema".
+ */
+export function descricaoDoDiaDoTribunal(linha: DiaDoTribunal): string {
+  const tribunais = linha.tribunais.includes(TODOS_OS_TRIBUNAIS) ? "todos os tribunais" : linha.tribunais.join(", ");
+  return [
+    dataBr(linha.dia),
+    linha.motivo,
+    linha.expediente ? "com expediente" : "sem expediente",
+    tribunais,
+    ...(linha.cidades?.length ? [`só em ${linha.cidades.join(", ")}`] : []),
+  ].join(" · ");
+}
+
 /** Sem acento, maiúsculas, só letras e números. "TRT-02" e "TRT2" viram "TRT2"; "TJDF" vira "TJDFT". */
-function chaveDoTribunal(texto: string | null | undefined): string {
+export function chaveDoTribunal(texto: string | null | undefined): string {
   const chave = semAcento(String(texto ?? ""))
     .replace(/[^A-Z0-9]/g, "")
     .replace(/^(TRT|TRF)0+(?=\d)/, "$1");
@@ -120,7 +175,8 @@ function orgaoNaCidade(orgao: string, cidade: string): boolean {
 
 /**
  * O que a lista diz deste processo: dias sem expediente (com o nome para o calendário) e dias com expediente. Em cada
- * dia, a linha da cidade do órgão ganha da linha do tribunal inteiro.
+ * dia vale a linha mais específica: a da cidade do órgão, depois a do tribunal, depois a de todos os tribunais. Duas
+ * linhas do mesmo nível que se contradizem: vale "com expediente" (a fatal fica mais cedo, do lado seguro).
  */
 export function expedienteDoTribunal(
   publicacao: { tribunal?: string | null; djen_orgao?: string | null },
@@ -128,25 +184,35 @@ export function expedienteDoTribunal(
 ): { semExpediente: Record<string, string>; comExpediente: string[] } {
   const tribunal = chaveDoTribunal(publicacao.tribunal);
   const orgao = String(publicacao.djen_orgao ?? "");
-  const porDia = new Map<string, { geral?: DiaDoTribunal; daCidade?: DiaDoTribunal }>();
-  if (tribunal) {
-    for (const linha of dias) {
-      if (!linha.tribunais.some((nome) => chaveDoTribunal(nome) === tribunal)) continue;
-      const doDia = porDia.get(linha.dia) ?? {};
-      if (!linha.cidades?.length) doDia.geral = linha;
-      else if (orgao && linha.cidades.some((cidade) => orgaoNaCidade(orgao, cidade))) doDia.daCidade = linha;
-      porDia.set(linha.dia, doDia);
+  const porDia = new Map<string, { linha: DiaDoTribunal; nivel: number }>();
+  for (const linha of dias) {
+    const chaves = linha.tribunais.map(chaveDoTribunal);
+    const doTribunal = Boolean(tribunal) && chaves.includes(tribunal);
+    if (!doTribunal && !chaves.includes(TODOS_OS_TRIBUNAIS)) continue;
+    let nivel = doTribunal ? 2 : 1;
+    if (linha.cidades?.length) {
+      if (!orgao || !linha.cidades.some((cidade) => orgaoNaCidade(orgao, cidade))) continue;
+      nivel += 2;
     }
+    const atual = porDia.get(linha.dia);
+    if (!atual || nivel > atual.nivel || (nivel === atual.nivel && linha.expediente && !atual.linha.expediente)) porDia.set(linha.dia, { linha, nivel });
   }
   const semExpediente: Record<string, string> = {};
   const comExpediente: string[] = [];
-  for (const [dia, { geral, daCidade }] of porDia) {
-    const vale = daCidade ?? geral;
-    if (!vale) continue;
-    if (vale.expediente) comExpediente.push(dia);
-    else semExpediente[dia] = `${vale.motivo}: sem expediente no ${tribunal}`;
+  for (const [dia, { linha }] of porDia) {
+    if (linha.expediente) comExpediente.push(dia);
+    else semExpediente[dia] = tribunal ? `${linha.motivo}: sem expediente no ${tribunal}` : `${linha.motivo}: sem expediente`;
   }
   return { semExpediente, comExpediente: comExpediente.sort() };
+}
+
+/**
+ * O calendário da contagem do prazo no tribunal da publicação: dia útil fora do recesso (`criarCalendarioDePrazo`),
+ * menos os dias sem expediente do tribunal. Em dias úteis, a contagem pula esses dias; em dias corridos, a fatal que
+ * vence num deles passa para o próximo dia com expediente. Também é o início do prazo (1º dia útil após a publicação).
+ */
+export function calendarioDoPrazoNoTribunal(feriados: Iterable<string>, semExpediente: Record<string, string>): (iso: string) => boolean {
+  return criarCalendarioDePrazo([...feriados, ...Object.keys(semExpediente)]);
 }
 
 function diaSeguinte(iso: string): string {
@@ -173,6 +239,24 @@ export function fatalComExpediente(fatal: string, semExpediente: Record<string, 
     if (!semExpediente[dia] && ehDiaDePrazo(dia)) return dia;
   }
   return fatal;
+}
+
+/**
+ * A data de publicação que vale no tribunal. A Kurier põe o dia útil seguinte à disponibilização sem olhar o
+ * tribunal: no Dia da Justiça de 2026, tudo o que foi disponibilizado em 04/12 veio com 07/12. Num dia sem expediente
+ * do tribunal (`expedienteDoTribunal`), a publicação passa para o próximo dia útil com expediente: 07/12 no TJSP → 09/12;
+ * no TRT-2, que fecha só em 07/12, → 08/12 (em Guarulhos, que fecha também em 08/12, → 09/12). Pedido de 07/12/2026.
+ *
+ * `ehDiaUtil` é o calendário do expediente (fim de semana e feriados), sem o recesso: a publicação sai no recesso
+ * (18/12 no TJPR → 21/12); o que o recesso suspende é a contagem.
+ */
+export function publicacaoComExpediente(
+  dataPublicacao: string,
+  publicacao: { tribunal?: string | null; djen_orgao?: string | null },
+  dias: readonly DiaDoTribunal[],
+  ehDiaUtil: (iso: string) => boolean
+): string {
+  return fatalComExpediente(dataPublicacao, expedienteDoTribunal(publicacao, dias).semExpediente, ehDiaUtil);
 }
 
 /**

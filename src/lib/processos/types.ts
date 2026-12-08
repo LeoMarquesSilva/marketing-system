@@ -1,5 +1,5 @@
 import type { MemoriaTrabalhista } from "./calculo-trabalhista";
-import type { MemoriaDoCalculo } from "./rec-credito";
+import type { MemoriaDoCalculo, ResumoDosTitulos } from "./rec-credito";
 import type { Valores } from "./campos";
 
 export const POLOS = [
@@ -201,6 +201,8 @@ export interface ProcessoDetalhe {
    * e a memória do cálculo (o número do VIOS fica em `valores`).
    */
   valorAcaoTjsp: MemoriaDoCalculo | null;
+  /** Os títulos lançados na Rec. Crédito em três números (face, ajuizamento, atualizado), para a memória do cálculo. */
+  titulosRecCredito: ResumoDosTitulos | null;
   /**
    * Processo trabalhista: valor da causa e risco do adicional atualizados pela regra da Justiça do Trabalho (ADC 58/59
    * e Lei 14.905/2024), com a memória. Nos trabalhistas, `valorAcaoTjsp` fica nulo (a regra do TJSP não se aplica).

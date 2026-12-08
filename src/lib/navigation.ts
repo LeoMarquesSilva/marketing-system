@@ -658,8 +658,11 @@ export const NAV_FRONTS: NavFront[] = [
         pages: [
           { href: "/operacoes-legais/processos", label: "Processos" },
           { href: "/operacoes-legais/processos/saneamento", label: "Saneamento" },
+          { href: "/operacoes-legais/processos/entrada", label: "Entrada de clientes" },
           { href: "/operacoes-legais/processos/carteira", label: "Carteira Rec. Crédito" },
+          { href: "/operacoes-legais/processos/match-enderecos", label: "Match de endereços" },
           { href: "/operacoes-legais/processos/trabalhista", label: "Carteira Trabalhista" },
+          { href: "/operacoes-legais/processos/relatorios", label: "Relatórios" },
           { href: "/operacoes-legais/processos/robo", label: "Robô de autos" },
           { href: "/operacoes-legais/processos/cadastros", label: "Cadastros" },
         ],
@@ -673,7 +676,7 @@ export const NAV_FRONTS: NavFront[] = [
         shortLabel: "Pauta",
         icon: CalendarCheck,
         pages: [
-          { href: "/operacoes-legais/pauta", label: "Pauta" },
+          { href: "/operacoes-legais/pauta", label: "Pauta de Compromissos" },
           { href: "/operacoes-legais/pauta/distribuicao", label: "Distribuição das Pautas" },
           { href: "/operacoes-legais/pauta/tribunal", label: "Check Conferências" },
         ],

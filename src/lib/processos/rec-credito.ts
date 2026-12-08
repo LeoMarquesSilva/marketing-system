@@ -1,6 +1,7 @@
 import { ProcessosError } from "./errors";
 import type { AcordoNaCarteira } from "./acordos";
-import { IndiceAusente, atualizarCredito, atualizarTitulo, duracaoDoProcesso, percentualRecuperado, type CreditoAtualizado, type TabelaTjsp } from "./calculo-tjsp";
+import { CLASSES_CREDITO, SITUACOES_CREDITO, TIPOS_INSOLVENCIA } from "./campos";
+import { IndiceAusente, atualizarCredito, atualizarTitulo, duracaoDoProcesso, percentualRecuperado, type CreditoAtualizado, type TabelaTjsp, type TituloParaCalculo } from "./calculo-tjsp";
 
 /**
  * Saneamento da Recuperação de Crédito: títulos executados, tentativas de citação, pedidos de execução e
@@ -249,7 +250,7 @@ export function formatarData(iso: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
-function contaSegura(tabela: TabelaTjsp, titulos: Titulo[], dataFinal: string, rotulo: string, avisos: string[]): CreditoAtualizado | null {
+function contaSegura(tabela: TabelaTjsp, titulos: TituloParaCalculo[], dataFinal: string, rotulo: string, avisos: string[]): CreditoAtualizado | null {
   if (!titulos.length) return null;
   try {
     return atualizarCredito(tabela, titulos, dataFinal);
@@ -273,7 +274,7 @@ function limitarAosIndices(data: string, indicesAte: string | null): string {
  * O crédito atualizado no ajuizamento (títulos trazidos ao dia da distribuição, como a equipe faz ao
  * receber a demanda) e na data final (encerramento, ou hoje para processo ativo).
  */
-export function calcularCredito(tabela: TabelaTjsp, titulos: Titulo[], dataAjuizamento: string | null, dataFinal: string, indicesAte: string | null): CalculoDoCredito {
+export function calcularCredito(tabela: TabelaTjsp, titulos: TituloParaCalculo[], dataAjuizamento: string | null, dataFinal: string, indicesAte: string | null): CalculoDoCredito {
   const avisos: string[] = [];
   if (titulos.length && !dataAjuizamento) avisos.push("Sem a data da distribuição no cadastro: o valor no ajuizamento não foi calculado.");
   const ajuizamento = dataAjuizamento ? contaSegura(tabela, titulos, dataAjuizamento, "No ajuizamento", avisos) : null;
@@ -315,15 +316,77 @@ export interface DadosDoProcessoNaCarteira {
   valorAcao: number | null;
   valorOriginalCadastro: number | null;
   proximosPassos: string | null;
+  /** Encargos informados na ficha (vazios: os padrões pela ação), para o valor da causa atualizado. */
+  honorariosPercentual?: number | null;
+  multaPercentual?: number | null;
+  /** O devedor em recuperação judicial, extrajudicial ou falência (null: não está). */
+  rj?: CreditoNaRj | null;
+}
+
+/**
+ * O crédito do NOSSO cliente na recuperação judicial ou falência do devedor, como está na lista do administrador
+ * ou na habilitação. O total da lista não interessa; o valor não se atualiza (vale até o pedido).
+ */
+export interface CreditoNaRj {
+  tipo: string;
+  valor: number | null;
+  classe: string | null;
+  situacao: string | null;
+}
+
+function rotuloDaOpcao(opcoes: { valor: string; rotulo: string }[], valor: string | null): string | null {
+  if (!valor) return null;
+  return opcoes.find((item) => item.valor === valor)?.rotulo ?? valor;
+}
+
+function textoOuNulo(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() ? valor.trim() : null;
+}
+
+/** Os dados de insolvência do processo (proc_contencioso) viram o crédito na RJ; sem tipo, o devedor não está em RJ. */
+export function creditoNaRj(linha: Record<string, unknown> | null | undefined): CreditoNaRj | null {
+  const tipo = textoOuNulo(linha?.tipo_insolvencia);
+  if (!tipo) return null;
+  const valor = linha?.valor_credito == null || linha.valor_credito === "" ? null : Number(linha.valor_credito);
+  return {
+    tipo,
+    valor: valor != null && Number.isFinite(valor) ? valor : null,
+    classe: textoOuNulo(linha?.classe_credito),
+    situacao: textoOuNulo(linha?.situacao_credito),
+  };
+}
+
+/** "Recuperação judicial · Classe III: quirografário · Habilitado": o que acompanha o valor na carteira e no Excel. */
+export function descreverCreditoNaRj(rj: CreditoNaRj): string {
+  return [rotuloDaOpcao(TIPOS_INSOLVENCIA, rj.tipo), rotuloDaOpcao(CLASSES_CREDITO, rj.classe), rotuloDaOpcao(SITUACOES_CREDITO, rj.situacao)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Citação positiva do mesmo devedor em outro processo (o match de endereços). */
+export interface CitacaoEmOutroProcesso {
+  processoId: string;
+  cnj: string | null;
+  ci: string | null;
+  endereco: string | null;
+  data: string | null;
+  meio: string;
 }
 
 export interface LinhaCarteira extends DadosDoProcessoNaCarteira {
+  /** Processo ainda sem citação cujo devedor já foi citado em outro processo da carteira. */
+  citadoEmOutro?: CitacaoEmOutroProcesso[];
   encerrado: boolean;
   tiposCredito: string[];
   quantidadeTitulos: number;
   valorOriginal: number | null;
   valorNoAjuizamento: number | null;
   valorAtualizado: number | null;
+  /**
+   * O valor da causa atualizado pelo TJSP (a memória da ficha), para o processo sem títulos lançados: a carteira
+   * mostra este no lugar do crédito pelos títulos. Nulo com títulos, sem índices, sem causa ou sem distribuição.
+   */
+  valorDaCausaAtualizado: number | null;
   citacao: SituacaoCitacao;
   enderecosTentados: string[];
   tentativasCitacao: number;
@@ -336,6 +399,8 @@ export interface LinhaCarteira extends DadosDoProcessoNaCarteira {
   avisos: string[];
   autos: AtualizacaoDosAutos;
   acordo: AcordoNaCarteira | null;
+  /** Recursos e incidentes ligados a este processo, que saem da lista (o valor não conta duas vezes). */
+  vinculados?: { id: string; cnj: string | null; tipo: string; objeto: string | null }[];
 }
 
 /** O que o pedido mais recente ao robô está fazendo agora, quando ainda não terminou ou falhou. */
@@ -422,8 +487,8 @@ export function linhaDaCarteira(
   hoje: string,
   indicesAte: string | null,
   autos: AtualizacaoDosAutos = SEM_ATUALIZACAO,
-  /** O acordo em destaque e o que já foi recebido pelos acordos (parcelas pagas). */
-  acordos: { destaque: AcordoNaCarteira | null; recebido: number } = { destaque: null, recebido: 0 }
+  /** O acordo em destaque e o que já foi recebido pelos acordos (parcelas pagas, também uma a uma para a conta da causa). */
+  acordos: { destaque: AcordoNaCarteira | null; recebido: number; levantamentos?: Lancamentos } = { destaque: null, recebido: 0 }
 ): LinhaCarteira {
   const encerrado = processoEncerrado(dados);
   const dataFinal = encerrado && dados.dataEncerramento ? dados.dataEncerramento : hoje;
@@ -444,6 +509,12 @@ export function linhaDaCarteira(
     .sort((a, b) => (a.pedidoEm ?? "").localeCompare(b.pedidoEm ?? ""))
     .map((pedido) => ({ tipo: pedido.tipo, situacao: pedido.situacao, data: pedido.pedidoEm, resultado: pedido.resultado }));
 
+  // Sem títulos lançados, o valor da causa atualizado (a mesma conta da ficha) faz as vezes do crédito atualizado.
+  const causa =
+    tabela && !itens.titulos.length
+      ? memoriaDoValorDaAcao(tabela, dados.valorAcao, dados.dataDistribuicao, [...itens.lancamentos, ...(acordos.levantamentos ?? [])], dataFinal, indicesAte, encargosDoProcesso(dados.acao, dados.honorariosPercentual, dados.multaPercentual))
+      : null;
+
   return {
     ...dados,
     encerrado,
@@ -452,6 +523,7 @@ export function linhaDaCarteira(
     valorOriginal: itens.titulos.length ? Math.round(somaTitulos * 100) / 100 : dados.valorOriginalCadastro,
     valorNoAjuizamento: calculo.ajuizamento?.total ?? null,
     valorAtualizado: base,
+    valorDaCausaAtualizado: causa?.total ?? null,
     citacao: situacaoDaCitacao(itens.citacoes),
     enderecosTentados: enderecos,
     tentativasCitacao: itens.citacoes.length,
@@ -609,4 +681,80 @@ export function memoriaDoValorDaAcao(
   }
   const encargosSomados = linhas.filter((item) => item.tipo === "multa" || item.tipo === "honorarios" || item.tipo === "guia").reduce((total, item) => total + item.total, 0);
   return { ate, linhas, total: Math.round((baseDosEncargos + encargosSomados) * 100) / 100, avisos, encargos };
+}
+
+/** Os títulos do processo em três números: valor de face, no ajuizamento e atualizado (para a memória). */
+export interface ResumoDosTitulos {
+  quantidade: number;
+  original: number;
+  noAjuizamento: number | null;
+  atualizado: number | null;
+  /** Até quando foi a conta do atualizado. */
+  ate: string | null;
+}
+
+export function resumoDosTitulos(titulos: TituloParaCalculo[], calculo: CalculoDoCredito): ResumoDosTitulos | null {
+  if (!titulos.length) return null;
+  return {
+    quantidade: titulos.length,
+    original: calculo.atual?.original ?? Math.round(titulos.reduce((soma, titulo) => soma + titulo.valor, 0) * 100) / 100,
+    noAjuizamento: calculo.ajuizamento?.total ?? null,
+    atualizado: calculo.atual?.total ?? null,
+    ate: calculo.atual?.dataFinal ?? null,
+  };
+}
+
+/** Uma linha do quadro "Valores do processo" da memória do cálculo. */
+export interface ValorDaMemoria {
+  rotulo: string;
+  valor: number | null;
+  nota: string | null;
+  destaque?: boolean;
+}
+
+/** Campos de valor do cadastro que entram no quadro quando preenchidos, na ordem em que aparecem. */
+const DEMAIS_VALORES: [string, string][] = [
+  ["valor_envolvido", "Valor envolvido"],
+  ["valor_risco", "Valor de risco"],
+  ["valor_provisionado", "Valor provisionado"],
+  ["valor_acordo", "Valor do acordo"],
+  ["honorarios_sucumbencia", "Honorários de sucumbência"],
+  ["beneficio_economico", "Benefício econômico"],
+];
+
+const numeroOuNulo = (valor: unknown): number | null => {
+  if (valor === null || valor === undefined || valor === "") return null;
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : null;
+};
+
+/**
+ * Todos os valores do processo juntos, para a memória do cálculo: o atualizado (desta memória), a causa, o do VIOS,
+ * os títulos (face, ajuizamento, atualizado), o dinheiro que entrou e saiu, e os demais campos de valor preenchidos.
+ */
+export function valoresDaMemoria(valores: Record<string, unknown>, memoria: MemoriaDoCalculo, titulos: ResumoDosTitulos | null): ValorDaMemoria[] {
+  const soma = (tipo: LinhaDaMemoria["tipo"]) => Math.round(memoria.linhas.filter((linha) => linha.tipo === tipo).reduce((total, linha) => total + linha.valor, 0) * 100) / 100;
+  const lista: ValorDaMemoria[] = [
+    { rotulo: "Valor atualizado (TJSP)", valor: memoria.total, nota: `valor da causa atualizado até ${formatarData(memoria.ate)}, com encargos e guias, menos o recebido`, destaque: true },
+    { rotulo: "Valor da causa", valor: numeroOuNulo(valores.valor_acao), nota: "o da petição inicial, sem atualização" },
+    { rotulo: "Valor atualizado no VIOS", valor: numeroOuNulo(valores.valor_acao_atualizado), nota: "para comparar" },
+  ];
+  if (titulos) {
+    lista.push(
+      { rotulo: "Títulos (valor de face)", valor: titulos.original, nota: `${titulos.quantidade} título${titulos.quantidade === 1 ? "" : "s"} lançado${titulos.quantidade === 1 ? "" : "s"}, sem correção` },
+      { rotulo: "Títulos no ajuizamento", valor: titulos.noAjuizamento, nota: valores.data_distribuicao ? `atualizados até a distribuição (${formatarData(String(valores.data_distribuicao))})` : "sem a data da distribuição" },
+      { rotulo: "Títulos atualizados", valor: titulos.atualizado, nota: titulos.ate ? `pela Tabela do TJSP até ${formatarData(titulos.ate)}` : "sem cálculo (falta índice ou data)" }
+    );
+  } else {
+    lista.push({ rotulo: "Valor original do crédito", valor: numeroOuNulo(valores.valor_original), nota: "do cadastro (sem títulos lançados)" });
+  }
+  const guias = soma("guia");
+  const recebido = soma("levantamento");
+  if (guias > 0) lista.push({ rotulo: "Guias pagas", valor: guias, nota: "valor pago, sem correção" });
+  if (recebido > 0) lista.push({ rotulo: "Recebido", valor: recebido, nota: "levantamentos e parcelas pagas de acordos, sem correção" });
+  for (const [chave, rotulo] of DEMAIS_VALORES) {
+    const valor = numeroOuNulo(valores[chave]);
+    if (valor !== null && valor !== 0) lista.push({ rotulo, valor, nota: null });
+  }
+  return lista;
 }

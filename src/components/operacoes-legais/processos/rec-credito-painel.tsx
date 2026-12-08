@@ -92,7 +92,11 @@ const TOM_PEDIDO: Record<string, TomSelo> = { deferido: "sucesso", indeferido: "
 const rotulo = (lista: readonly { valor: string; rotulo: string }[], valor: string) => lista.find((item) => item.valor === valor)?.rotulo ?? valor;
 const data = (iso: string | null) => (iso ? formatarData(iso) : "sem data");
 
-type Edicao = { tipo: TipoItem; id: string | null; formulario: Formulario } | { tipo: TipoItem; id: string; excluir: true; descricao: string };
+type Edicao =
+  | { tipo: TipoItem; id: string | null; formulario: Formulario }
+  | { tipo: TipoItem; id: string; excluir: true; descricao: string }
+  /** "Excluir todos" de um bloco (os títulos): a confirmação diz quantos e a soma. */
+  | { tipo: TipoItem; id: null; excluir: true; descricao: string; todos: number };
 
 /** Saneamento da Recuperação de Crédito na ficha: títulos e cálculo, citações, pedidos e dinheiro. */
 export function PainelRecCredito({
@@ -141,7 +145,11 @@ export function PainelRecCredito({
     try {
       let resposta: { recCredito: RecCreditoDoProcesso };
       let mensagem: string;
-      if ("excluir" in edicao) {
+      if ("excluir" in edicao && "todos" in edicao) {
+        const resultado = await processosApi.del<{ recCredito: RecCreditoDoProcesso; excluidos: number }>(`/${processoId}/rec-credito?tipo=${edicao.tipo}`);
+        resposta = resultado;
+        mensagem = `${resultado.excluidos} ${resultado.excluidos === 1 ? "item excluído" : "itens excluídos"}.`;
+      } else if ("excluir" in edicao) {
         resposta = await processosApi.del(`/rec-credito/${edicao.tipo}/${edicao.id}`);
         mensagem = `${ROTULO_DO_ITEM[edicao.tipo]} excluído.`;
       } else {
@@ -219,12 +227,6 @@ export function PainelRecCredito({
       />
 
       <div className="grid gap-x-6 gap-y-4 border-b border-[#e6eef0] p-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Celula rotulo="Valor original">
-          <p className="text-sm font-semibold tabular-nums">{calculo.atual ? formatarReal(calculo.atual.original) : dados.titulos.length ? formatarReal(dados.titulos.reduce((soma, titulo) => soma + titulo.valor, 0)) : "—"}</p>
-        </Celula>
-        <Celula rotulo={`No ajuizamento${dados.dataAjuizamento ? ` (${formatarData(dados.dataAjuizamento)})` : ""}`}>
-          <p className="text-sm font-semibold tabular-nums">{calculo.ajuizamento ? formatarReal(calculo.ajuizamento.total) : "—"}</p>
-        </Celula>
         <Celula rotulo={`Atualizado (${formatarData(calculo.atual?.dataFinal ?? dados.dataFinal)})`}>
           <p className="text-sm font-semibold tabular-nums text-[#10293a]">{calculo.atual ? formatarReal(calculo.atual.total) : "—"}</p>
           {calculo.atual ? (
@@ -232,6 +234,12 @@ export function PainelRecCredito({
               corrigido {formatarReal(calculo.atual.corrigido)} + juros {formatarReal(calculo.atual.juros)}
             </p>
           ) : null}
+        </Celula>
+        <Celula rotulo="Valor original">
+          <p className="text-sm font-semibold tabular-nums">{calculo.atual ? formatarReal(calculo.atual.original) : dados.titulos.length ? formatarReal(dados.titulos.reduce((soma, titulo) => soma + titulo.valor, 0)) : "—"}</p>
+        </Celula>
+        <Celula rotulo={`No ajuizamento${dados.dataAjuizamento ? ` (${formatarData(dados.dataAjuizamento)})` : ""}`}>
+          <p className="text-sm font-semibold tabular-nums">{calculo.ajuizamento ? formatarReal(calculo.ajuizamento.total) : "—"}</p>
         </Celula>
         <Celula rotulo="Recuperado · saving">
           <p className="text-sm font-semibold tabular-nums">
@@ -250,7 +258,28 @@ export function PainelRecCredito({
         ) : null}
       </div>
 
-      <Secao titulo={`Títulos (${dados.titulos.length})`} acao={incluir("titulo")}>
+      <Secao
+        titulo={`Títulos (${dados.titulos.length})`}
+        acao={
+          <div className="flex flex-wrap gap-2">
+            {dados.titulos.length > 1 ? (
+              <Button
+                size="sm"
+                variant="outline"
+                className="text-red-700 hover:text-red-800"
+                onClick={() => {
+                  setErroDialogo("");
+                  const soma = dados.titulos.reduce((total, titulo) => total + titulo.valor, 0);
+                  setEdicao({ tipo: "titulo", id: null, excluir: true, todos: dados.titulos.length, descricao: `Os ${dados.titulos.length} títulos do processo, somando ${formatarReal(soma)} pelo valor de face` });
+                }}
+              >
+                <Trash2 /> Excluir todos
+              </Button>
+            ) : null}
+            {incluir("titulo")}
+          </div>
+        }
+      >
         {dados.titulos.length ? (
           <ul className="divide-y divide-[#e6eef0] rounded-md border border-[#e6eef0]">
             {dados.titulos.map((titulo, indice) => {
@@ -360,15 +389,19 @@ export function PainelRecCredito({
             ocupado={salvando}
             icone={Trash2}
             tom="perigo"
-            titulo={`Excluir ${ROTULO_DO_ITEM[edicao.tipo].toLowerCase()}`}
-            descricao={`${edicao.descricao}. A exclusão fica no histórico do processo.`}
+            titulo={"todos" in edicao ? `Excluir todos os ${edicao.tipo === "titulo" ? "títulos" : "itens"}?` : `Excluir ${ROTULO_DO_ITEM[edicao.tipo].toLowerCase()}`}
+            descricao={
+              "todos" in edicao
+                ? `${edicao.descricao}. O cálculo do crédito volta a zero até você lançar de novo. Cada título excluído fica no histórico do processo.`
+                : `${edicao.descricao}. A exclusão fica no histórico do processo.`
+            }
             rodape={
               <>
                 <Button variant="outline" onClick={() => setEdicao(null)} disabled={salvando}>
                   Cancelar
                 </Button>
                 <Button variant="destructive" onClick={() => void salvar()} disabled={salvando}>
-                  {salvando ? <LoaderCircle className="animate-spin" /> : null} Excluir
+                  {salvando ? <LoaderCircle className="animate-spin" /> : null} {"todos" in edicao ? `Excluir os ${edicao.todos}` : "Excluir"}
                 </Button>
               </>
             }

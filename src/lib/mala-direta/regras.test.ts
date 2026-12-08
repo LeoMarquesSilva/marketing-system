@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   alertasDoItem,
+  avisosDoModelo,
+  modeloExigeAnexo,
   cnjConfere,
+  cnjsDoTexto,
   cnjsRepetidos,
   ehDoResponsavel,
+  juntarPorProcesso,
+  listaPorExtenso,
+  separarNomes,
   hojeEmBrasilia,
   linhasDaBase,
   nomeDaPastaDoLote,
@@ -16,6 +22,8 @@ import {
   textoDosAnexos,
   valoresDoItem,
   chaveDeNome,
+  motivoDeNaoIrAoRobo,
+  type ProcessoParaORobo,
 } from "./regras";
 import type { Item } from "./tipos";
 
@@ -52,6 +60,8 @@ function item(campos: Partial<Item> = {}): Item {
     protocoloEm: null,
     protocoloPor: null,
     protocoloErro: null,
+    protocoloModo: null,
+    peticaoIdJusbr: null,
     temRecibo: false,
     jusbr: null,
     ...campos,
@@ -62,6 +72,15 @@ describe("CNJ", () => {
   it("confere o dígito verificador", () => {
     expect(cnjConfere(CNJ.replace(/\D/g, ""))).toBe(true);
     expect(cnjConfere(CNJ_ERRADO.replace(/\D/g, ""))).toBe(false);
+  });
+});
+
+describe("cnjsDoTexto", () => {
+  it("acha os CNJs com ou sem máscara no meio do texto, sem repetir", () => {
+    const texto = `0010236-32.2021.5.03.0142 - Grupo Recicla
+10006589220245020613; 1000658-92.2024.5.02.0613, CI 123`;
+    expect(cnjsDoTexto(texto)).toEqual(["0010236-32.2021.5.03.0142", CNJ]);
+    expect(cnjsDoTexto("sem número")).toEqual([]);
   });
 });
 
@@ -127,6 +146,65 @@ describe("responsáveis", () => {
     expect(p.map((x) => x.responsavel)).toEqual(["B", "A"]);
     expect(p[1]).toMatchObject({ total: 1, respondidos: 1, recebe: 1 });
   });
+  it("processo de dois advogados (pastas do mesmo CNJ): é dos dois e conta para os dois", () => {
+    const dosDois = item({ advogadoResponsavel: "Renato Rossetti / Fernanda Voltarelli", decisao: "pendente" });
+    expect(separarNomes(dosDois.advogadoResponsavel)).toEqual(["Renato Rossetti", "Fernanda Voltarelli"]);
+    expect(ehDoResponsavel(dosDois, new Set([chaveDeNome("FERNANDA VOLTARELLI")]))).toBe(true);
+    expect(ehDoResponsavel(dosDois, new Set([chaveDeNome("Renato Rossetti")]))).toBe(true);
+    expect(ehDoResponsavel(dosDois, new Set([chaveDeNome("Renato")]))).toBe(false);
+    const p = progressoPorResponsavel([dosDois, item({ advogadoResponsavel: "Renato Rossetti" }), item({ advogadoResponsavel: null })]);
+    expect(p.find((x) => x.responsavel === "Renato Rossetti")).toMatchObject({ total: 2, respondidos: 1 });
+    expect(p.find((x) => x.responsavel === "Fernanda Voltarelli")).toMatchObject({ total: 1, respondidos: 0 });
+    expect(p.find((x) => x.responsavel === "Sem responsável no VIOS")).toMatchObject({ total: 1 });
+  });
+});
+
+describe("um processo por CNJ (as pastas do mesmo número juntas)", () => {
+  const pasta = (ci: string, campos: Record<string, string | null> = {}) => ({
+    ci,
+    cnj: "0010236-32.2021.5.03.0142",
+    cliente: "LATASA DISTRIBUIDORA LTDA",
+    area: "Trabalhista",
+    advogadoResponsavel: "Renato Rossetti Vallim de Castro",
+    situacao: "Encerrado - Ex-Cliente",
+    acao: "Reclamação Trabalhista",
+    faseProcessual: "Arquivado Definitivamente",
+    sistemaTribunal: "pje",
+    ...campos,
+  });
+  it("o caso da Recicla: 2 CIs do mesmo CNJ viram um processo, com os 2 clientes e os 2 advogados", () => {
+    const processos = juntarPorProcesso([
+      pasta("32668", { cliente: "Latasa Garimpeiro Urbano Minas Comercio de Metais Ltda", advogadoResponsavel: "Fernanda Voltarelli Arnoni", acao: "Recurso ordinário", sistemaTribunal: null }),
+      pasta("32667"),
+    ]);
+    expect(processos).toHaveLength(1);
+    expect(processos[0]).toMatchObject({
+      ci: "32667, 32668",
+      cnj: "0010236-32.2021.5.03.0142",
+      cliente: "LATASA DISTRIBUIDORA LTDA / Latasa Garimpeiro Urbano Minas Comercio de Metais Ltda",
+      clientePeca: "LATASA DISTRIBUIDORA LTDA e Latasa Garimpeiro Urbano Minas Comercio de Metais Ltda",
+      advogadoResponsavel: "Renato Rossetti Vallim de Castro / Fernanda Voltarelli Arnoni",
+      situacao: "Encerrado - Ex-Cliente",
+      acao: "Reclamação Trabalhista / Recurso ordinário",
+      sistemaTribunal: "pje",
+      pastas: 2,
+    });
+  });
+  it("mesmo cliente e advogado nas 2 pastas: não repete; CNJ com e sem máscara é o mesmo processo", () => {
+    const [p] = juntarPorProcesso([pasta("10"), pasta("9", { cnj: "00102363220215030142", cliente: "Latasa Distribuidora Ltda" })]);
+    expect(p).toMatchObject({ ci: "9, 10", cliente: "Latasa Distribuidora Ltda", clientePeca: "Latasa Distribuidora Ltda", advogadoResponsavel: "Renato Rossetti Vallim de Castro", pastas: 2 });
+  });
+  it("sem CNJ completo, cada pasta é um processo; CNJs diferentes não se juntam", () => {
+    const processos = juntarPorProcesso([pasta("1", { cnj: null }), pasta("2", { cnj: "123" }), pasta("3"), pasta("4", { cnj: CNJ })]);
+    expect(processos.map((p) => p.ci)).toEqual(["1", "2", "3", "4"]);
+    expect(processos.every((p) => p.pastas === 1)).toBe(true);
+  });
+  it("clientes por extenso na peça", () => {
+    expect(listaPorExtenso([])).toBe("");
+    expect(listaPorExtenso(["A"])).toBe("A");
+    expect(listaPorExtenso(["A", "B"])).toBe("A e B");
+    expect(listaPorExtenso(["A", "B", "C"])).toBe("A, B e C");
+  });
 });
 
 describe("base validada", () => {
@@ -142,5 +220,64 @@ describe("hojeEmBrasilia", () => {
   it("vira o dia às 3h UTC", () => {
     expect(hojeEmBrasilia(Date.parse("2026-12-03T02:59:00Z"))).toBe("2026-12-02");
     expect(hojeEmBrasilia(Date.parse("2026-12-03T03:00:00Z"))).toBe("2026-12-03");
+  });
+});
+
+describe("motivoDeNaoIrAoRobo", () => {
+  const pronto: ProcessoParaORobo = { decisao: "recebe", cnj: "0010236-32.2021.5.03.0142", rota: "jusbr", temPeca: true, protocoloStatus: "aguardando", jusbrSituacao: "pode" };
+  it("processo pronto pode ir; erro e rascunho também voltam ao robô", () => {
+    expect(motivoDeNaoIrAoRobo(pronto)).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "erro" })).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "rascunho" })).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: null })).toBeNull();
+  });
+  it("não vai: não recebe, sem peça, rota manual, já com o robô ou protocolado", () => {
+    expect(motivoDeNaoIrAoRobo({ ...pronto, decisao: "nao_recebe" })).toMatch(/não recebe/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, temPeca: false })).toMatch(/peça/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, rota: "manual" })).toMatch(/manual/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, rota: "eproc" })).toMatch(/eproc/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "fila" })).toMatch(/fila/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "protocolada" })).toMatch(/protocolada/);
+  });
+  it("eproc, STJ e processo sem Peticionar ficam à mão", () => {
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "eproc" })).toMatch(/eproc/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "stj" })).toMatch(/STJ/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "nao_permite" })).toMatch(/não deixa/);
+  });
+});
+
+describe("conferência do texto do modelo", () => {
+  // O texto da Reiteração de Renúncia cadastrada em 04/12 (o cliente e os anexos de outra petição, escritos à mão).
+  const REITERACAO_04_12 =
+    "Processo nº.\nGustavo Bismarchi Motta e Ricardo Viscardi Pires, na qualidade de ex procurador de Anselmo Rogerio Sacramento e Everel Do Brasil Ltda, nos autos do processo em epígrafe, vêm, respeitosamente, à presença de Vossa Excelência, requerer a Renúncia de Poderes, devidamente comunicada conforme descrito em documentos anexos (DOC1, DOC2, DOC3).";
+
+  it("a Reiteração de 04/12: sem CLIENTE, empresa e DOC1–3 escritos à mão", () => {
+    const avisos = avisosDoModelo({ campos: ["N_CNJ"], anexoObrigatorio: false }, REITERACAO_04_12);
+    expect(avisos).toHaveLength(3);
+    expect(avisos[0]).toMatch(/não usa o campo CLIENTE/i);
+    expect(avisos[1]).toContain('"…de Anselmo Rogerio Sacramento e Everel Do Brasil Ltda"');
+    expect(avisos[2]).toContain("DOC1, DOC2, DOC3");
+  });
+
+  it("os modelos certos (Substabelecimento e Renúncia) não têm aviso", () => {
+    const subs = "Gustavo Bismarchi Motta e Ricardo Viscardi Pires, patronos constituídos por «CLIENTE», nos autos do processo em epígrafe…\nOAB/SP 275.477";
+    expect(avisosDoModelo({ campos: ["N_CNJ", "CLIENTE"], anexoObrigatorio: true }, subs)).toEqual([]);
+    const renuncia = "na qualidade de ex procurador de «CLIENTE», … conforme descrito em documentos anexos («ANEXOS»).";
+    expect(avisosDoModelo({ campos: ["N_CNJ", "CLIENTE", "ANEXOS"], anexoObrigatorio: true }, renuncia)).toEqual([]);
+  });
+
+  it("processo escrito à mão e ANEXOS num modelo de anexo opcional", () => {
+    const avisos = avisosDoModelo({ campos: ["N_CNJ", "CLIENTE", "ANEXOS"], anexoObrigatorio: false }, "nos autos 0010236-32.2021.5.03.0142 («ANEXOS»)");
+    expect(avisos).toEqual([expect.stringContaining("0010236-32.2021.5.03.0142"), expect.stringMatching(/vai pedir anexo/)]);
+  });
+
+  it("não confunde palavras comuns com empresa ou anexo", () => {
+    expect(avisosDoModelo({ campos: ["N_CNJ", "CLIENTE"], anexoObrigatorio: true }, "requer-me a juntada do documento; Sociedade de Advogados; OAB/SP")).toEqual([]);
+  });
+
+  it("o texto que cita {{ANEXOS}} sempre precisa de anexo", () => {
+    expect(modeloExigeAnexo({ campos: ["N_CNJ"], anexoObrigatorio: false })).toBe(false);
+    expect(modeloExigeAnexo({ campos: ["N_CNJ", "ANEXOS"], anexoObrigatorio: false })).toBe(true);
+    expect(modeloExigeAnexo({ campos: ["N_CNJ"], anexoObrigatorio: true })).toBe(true);
   });
 });

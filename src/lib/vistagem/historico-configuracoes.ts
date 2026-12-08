@@ -1,3 +1,4 @@
+import { descricaoDoDiaDoTribunal, type DiaDoTribunal } from "./dias-dos-tribunais";
 import { TIPOS_DE_DEMANDA, listaDeNomes, vistadoresDa, type MapaDeVistadores, type TipoDeDemanda } from "./vistadores";
 
 /**
@@ -65,10 +66,22 @@ function emTexto(chaveDaRegra: string, valor: unknown): string {
   return String(valor);
 }
 
+/** Dias por tribunal (Feriados): cada linha que entrou ou saiu, em texto (as que só mudaram saem e entram). */
+function diferencaDeDiasDosTribunais(antes: unknown, depois: unknown): Diferenca[] {
+  const textos = (valor: unknown) => (Array.isArray(valor) ? (valor as DiaDoTribunal[]).map(descricaoDoDiaDoTribunal) : []);
+  const eram = textos(antes);
+  const ficaram = textos(depois);
+  return [
+    ...eram.filter((texto) => !ficaram.includes(texto)).map((etiqueta): Diferenca => ({ tipo: "etiqueta", etiqueta, acao: "saiu" })),
+    ...ficaram.filter((texto) => !eram.includes(texto)).map((etiqueta): Diferenca => ({ tipo: "etiqueta", etiqueta, acao: "entrou" })),
+  ];
+}
+
 /** Diferenças de uma alteração; lista vazia quando a pessoa salvou sem mudar nada. */
 export function diferencasDaAlteracao(chaveDaRegra: string, antes: unknown, depois: unknown): Diferenca[] {
   if (chaveDaRegra === "vistadores") return diferencaDeVistadores((antes ?? {}) as MapaDeVistadores, (depois ?? {}) as MapaDeVistadores);
   if (chaveDaRegra === "etiquetasDeRisco") return diferencaDeEtiquetas(antes, depois);
+  if (chaveDaRegra === "diasDosTribunais") return diferencaDeDiasDosTribunais(antes, depois);
   const de = emTexto(chaveDaRegra, antes);
   const para = emTexto(chaveDaRegra, depois);
   return de === para ? [] : [{ tipo: "valor", antes: de, depois: para }];

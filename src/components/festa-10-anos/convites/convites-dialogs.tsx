@@ -42,12 +42,13 @@ import {
   type HeadcountPerson,
 } from "@/lib/festa-convite";
 import { getInitials } from "@/lib/ferias/filters";
-import { ClientFace, ConsultantBadge, GROUP_ICON, StageBadge, copyText, formatDay, messageFor } from "./convites-festa-client";
+import { ClientFace, ConsultantBadge, GROUP_ICON, IndividualBadge, StageBadge, copyText, formatDay, messageFor } from "./convites-festa-client";
+import { SwitchRow } from "@/components/rh/form-controls";
 
-const DIALOG = "flex max-h-[90dvh] flex-col gap-0 p-0";
-const HEADER = "border-b border-[#e6eef0] px-5 py-4 pr-12";
-const FOOTER = "flex flex-wrap items-center justify-end gap-2 border-t border-[#e6eef0] px-5 py-3";
-const LABEL = "text-xs font-semibold uppercase text-muted-foreground";
+export const DIALOG = "flex max-h-[90dvh] flex-col gap-0 p-0";
+export const HEADER = "border-b border-[#e6eef0] px-5 py-4 pr-12";
+export const FOOTER = "flex flex-wrap items-center justify-end gap-2 border-t border-[#e6eef0] px-5 py-3";
+export const LABEL = "text-xs font-semibold uppercase text-muted-foreground";
 
 const CHANNEL_LABEL = { whatsapp: "pelo WhatsApp", copia: "com a mensagem copiada", manual: "marcado à mão" } as const;
 
@@ -127,6 +128,7 @@ export function InviteDialog({
             <DialogTitle className="flex flex-wrap items-center gap-2 text-base">
               {invite.name}
               {invite.consultant && <ConsultantBadge />}
+              {!invite.consultant && !invite.plusOneAllowed && <IndividualBadge />}
               <StageBadge stage={stageOf(invite)} />
             </DialogTitle>
             <DialogDescription className="truncate text-sm">
@@ -172,6 +174,27 @@ export function InviteDialog({
             )}
           </section>
 
+          {board.manager && !board.preview && (
+            <section aria-label="Acompanhante" className="rounded-md border border-[#dce9eb] px-3 py-3">
+              <SwitchRow
+                icon={UserPlus}
+                checked={invite.plusOneAllowed}
+                onChange={(allowed) =>
+                  void onAct(
+                    { action: "set_plus_one_allowed", inviteId: invite.id, allowed },
+                    allowed ? `${invite.firstName} pode levar 1 acompanhante.` : `O convite de ${invite.firstName} ficou individual.`
+                  )
+                }
+                label="Pode levar 1 acompanhante"
+                hint={
+                  invite.plusOneAllowed
+                    ? "O convite pergunta pelo convidado e o lugar dele fica reservado."
+                    : "Convite individual: o convite e a mensagem pronta não falam em convidado."
+                }
+              />
+            </section>
+          )}
+
           <section aria-label="Resposta por fora" className="rounded-md border border-[#dce9eb] bg-[#f7fbfc] px-3 py-3">
             {answered ? (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -193,17 +216,24 @@ export function InviteDialog({
                 className="grid gap-2"
                 onSubmit={async (event) => {
                   event.preventDefault();
+                  const name = invite.plusOneAllowed ? companion.trim() : "";
                   const ok = await onAct(
-                    { action: "set_answer", inviteId: invite.id, attending: true, plusOneName: companion.trim() || null },
-                    `${invite.firstName} marcado como vai${companion.trim() ? ` com ${companion.trim()}` : ""}.`
+                    { action: "set_answer", inviteId: invite.id, attending: true, plusOneName: name || null },
+                    `${invite.firstName} marcado como vai${name ? ` com ${name}` : ""}.`
                   );
                   if (ok) setAnswering(false);
                 }}
               >
-                <label htmlFor="convite-acompanhante" className={LABEL}>
-                  Nome do convidado dele (deixe em branco se for sozinho)
-                </label>
-                <Input id="convite-acompanhante" value={companion} onChange={(event) => setCompanion(event.target.value)} placeholder="Nome e sobrenome" className="h-9 bg-white" autoFocus />
+                {invite.plusOneAllowed ? (
+                  <>
+                    <label htmlFor="convite-acompanhante" className={LABEL}>
+                      Nome do convidado dele (deixe em branco se for sozinho)
+                    </label>
+                    <Input id="convite-acompanhante" value={companion} onChange={(event) => setCompanion(event.target.value)} placeholder="Nome e sobrenome" className="h-9 bg-white" autoFocus />
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">Convite individual: confirma só ele.</p>
+                )}
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button type="button" variant="ghost" size="sm" onClick={() => setAnswering(false)}>
                     Cancelar

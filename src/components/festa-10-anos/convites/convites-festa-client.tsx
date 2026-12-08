@@ -22,6 +22,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  UserRound,
   UserRoundCog,
   UserRoundX,
   UserPlus,
@@ -54,8 +55,10 @@ import {
   type Headcount,
   type HeadcountCategory,
   type InviteStage,
+  type NewGuest,
 } from "@/lib/festa-convite";
 import { DeadlineDialog, FilterChip, HeadcountDialog, InviteDialog, SenderDialog, type HeadcountView } from "./convites-dialogs";
+import { AddGuestDialog } from "./convites-incluir-dialog";
 
 const API = "/api/festa-10-anos/convites";
 
@@ -105,6 +108,16 @@ export function ConsultantBadge() {
     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-800 ring-1 ring-inset ring-violet-200">
       <Handshake className="size-3" aria-hidden />
       Consultor
+    </span>
+  );
+}
+
+/** Cliente com convite individual (sem acompanhante). */
+export function IndividualBadge() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-inset ring-slate-200">
+      <UserRound className="size-3" aria-hidden />
+      Individual
     </span>
   );
 }
@@ -292,7 +305,7 @@ export function messageFor(invite: BoardInvite, board: ConvitesBoard): string {
     senderFirstName: sender,
     closesAt: board.closesAt,
     link: inviteUrl(invite.token),
-    plusOne: !invite.consultant,
+    plusOne: invite.plusOneAllowed,
   });
 }
 
@@ -526,6 +539,7 @@ export function ConvitesFestaClient() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ title: string; inviteIds: string[]; current: string | null; returnTo?: string } | null>(null);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [showWaiting, setShowWaiting] = useState(false);
   const [viewAs, setViewAs] = useState<string | null>(null);
@@ -572,6 +586,34 @@ export function ConvitesFestaClient() {
       setBusy(false);
     }
   }, [previewing]);
+
+  /** Inclui um convidado (só quem gerencia); o erro volta para a janela, que continua aberta. */
+  const addGuest = async (guest: NewGuest): Promise<string | null> => {
+    setBusy(true);
+    try {
+      const response = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "add_guest", guest }) });
+      const data = (await response.json().catch(() => null)) as (ConvitesBoard & { error?: string }) | null;
+      if (!response.ok || !data) return data?.error ?? "Não foi possível incluir o convidado. Tente de novo.";
+      setBoard(data);
+      syncMenu(data);
+      const sender = data.people.find((person) => person.userId === guest.senderUserId)?.firstName;
+      const answered = guest.answer ? (guest.answer.attending ? " e já marcado como vai" : " e já marcado como não vai") : "";
+      setNotice({
+        tone: "ok",
+        text: sender ? `${guest.name} incluído${answered}: já aparece para ${sender}.` : `${guest.name} incluído${answered}, ainda sem responsável.`,
+      });
+      setAddOpen(false);
+      // Abre o convite novo: link e mensagem prontos para copiar ou enviar.
+      const key = (text: string | null) => (text ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+      const created = data.invites.find((invite) => key(invite.name) === key(guest.name) && key(invite.company) === key(guest.company));
+      if (created) setOpenId(created.id);
+      return null;
+    } catch {
+      return "Não foi possível incluir o convidado. Tente de novo.";
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const flashCopied = (key: string) => {
     setCopied(key);
@@ -655,7 +697,9 @@ export function ConvitesFestaClient() {
     { key: "confirmado", label: "Vão", count: stageCount("confirmado") },
     { key: "recusado", label: "Não vão", count: stageCount("recusado") },
   ];
-  const toSend = counts.total - counts.sent;
+  // O mesmo que o filtro "Prontos para enviar" mostra: sem envio e sem resposta. Quem confirmou ou recusou por fora
+  // (WhatsApp, telefone) sem receber o link não entra, porque não há mais nada a enviar.
+  const toSend = stageCount("a_enviar", "sem_remetente");
   const waiting = scoped.filter((invite) => invite.sentAt && invite.attending === null).length;
   const senderOptions = board.people.filter((person) => invites.some((invite) => invite.senderUserId === person.userId));
   const toggle = (next: Filter) => setFilter((current) => (current === next ? "todos" : next));
@@ -681,6 +725,12 @@ export function ConvitesFestaClient() {
                 Ver o convite
               </a>
             </Button>
+            {board.manager && !board.preview && (
+              <Button size="sm" onClick={() => setAddOpen(true)}>
+                <UserPlus className="size-4" aria-hidden />
+                Incluir convidado
+              </Button>
+            )}
             {board.manager && (
               <Button variant="outline" size="sm" onClick={() => void exportExcel(board)}>
                 <Download className="size-4" aria-hidden />
@@ -874,6 +924,7 @@ export function ConvitesFestaClient() {
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <span className="text-sm font-medium text-foreground">{invite.name}</span>
                           {invite.consultant && <ConsultantBadge />}
+                          {!invite.consultant && !invite.plusOneAllowed && <IndividualBadge />}
                           {isWaitingData(invite) ? (
                             <WaitingBadge />
                           ) : stage === "a_enviar" && isReady(invite) ? (
@@ -976,6 +1027,9 @@ export function ConvitesFestaClient() {
             setPicker(null);
           }}
         />
+      )}
+      {addOpen && board.manager && (
+        <AddGuestDialog invites={board.invites} people={board.people} busy={busy} onClose={() => setAddOpen(false)} onSave={addGuest} />
       )}
       {deadlineOpen && (
         <DeadlineDialog

@@ -14,17 +14,28 @@ import { AcessoMalaDireta, Andamento, ROTA_MALA, SeloStatusLote, dataCurta, mala
 
 /**
  * A lista das malas diretas (a controladoria vê todas; o jurídico, as que pediu e as que têm processos seus) e a
- * Conferência jurídico (só as que esperam a resposta do usuário).
+ * Conferência jurídico (as que esperam a resposta do usuário; admin e controladoria veem a de todos os advogados).
  */
 export type VisaoLista = "todas" | "conferencia";
+
+interface ContextoDoCartao {
+  eu: string | null;
+  /** Admin ou controladoria: a conferência de todos os advogados, não só a dos processos do usuário. */
+  tudo: boolean;
+}
 
 interface Cartao {
   id: string;
   rotulo: string;
   icone: LucideIcon;
   dica: string;
-  filtro: (l: ResumoDoLote, eu: string | null) => boolean;
+  filtro: (l: ResumoDoLote, ctx: ContextoDoCartao) => boolean;
   tom?: "alerta" | "perigo";
+}
+
+/** Os processos que contam na Conferência jurídico: os do usuário, ou todos para admin e controladoria. */
+function daConferencia(l: ResumoDoLote, tudo: boolean): { total: number; pendente: number } {
+  return tudo ? { total: l.contagem.total, pendente: l.contagem.pendente } : l.meus;
 }
 
 const CARTOES: Record<VisaoLista, Cartao[]> = {
@@ -36,9 +47,22 @@ const CARTOES: Record<VisaoLista, Cartao[]> = {
     { id: "concluidas", rotulo: "Concluídas", icone: CircleCheck, dica: "Todos os protocolos feitos, com o comprovante no SharePoint", filtro: (l) => l.status === "concluido" || l.status === "cancelado" },
   ],
   conferencia: [
-    { id: "aResponder", rotulo: "A responder", icone: ClipboardCheck, dica: "Malas diretas com processos seus sem resposta", filtro: (l) => l.status === "conferencia" && l.meus.pendente > 0, tom: "alerta" },
-    { id: "respondidas", rotulo: "Já respondidas", icone: CircleCheck, dica: "Você respondeu todos os seus processos", filtro: (l) => l.meus.total > 0 && l.meus.pendente === 0 },
-    { id: "minhas", rotulo: "Pedidas por mim", icone: FileStack, dica: "As malas diretas que você pediu", filtro: (l, eu) => l.solicitanteId === eu },
+    {
+      id: "aResponder",
+      rotulo: "A responder",
+      icone: ClipboardCheck,
+      dica: "Malas diretas com processos sem resposta (os seus; admin e controladoria veem os de todos os advogados)",
+      filtro: (l, { tudo }) => l.status === "conferencia" && daConferencia(l, tudo).pendente > 0,
+      tom: "alerta",
+    },
+    {
+      id: "respondidas",
+      rotulo: "Já respondidas",
+      icone: CircleCheck,
+      dica: "Todos os processos já têm resposta",
+      filtro: (l, { tudo }) => l.status !== "cancelado" && daConferencia(l, tudo).total > 0 && daConferencia(l, tudo).pendente === 0,
+    },
+    { id: "minhas", rotulo: "Pedidas por mim", icone: FileStack, dica: "As malas diretas que você pediu", filtro: (l, { eu }) => l.solicitanteId === eu },
   ],
 };
 
@@ -83,28 +107,32 @@ function Lista({ visao }: { visao: VisaoLista }) {
   }, [carregar]);
 
   const cartoes = CARTOES[visao];
+  // Admin e controladoria veem a conferência de todos os advogados (e respondem por eles na mala direta).
+  const ctx = useMemo<ContextoDoCartao>(() => ({ eu, tudo: trata }), [eu, trata]);
   const base = useMemo(() => {
     const todos = lotes ?? [];
-    return visao === "conferencia" ? todos.filter((l) => l.meus.total > 0 || l.solicitanteId === eu) : todos;
-  }, [lotes, visao, eu]);
+    return visao === "conferencia" && !ctx.tudo ? todos.filter((l) => l.meus.total > 0 || l.solicitanteId === ctx.eu) : todos;
+  }, [lotes, visao, ctx]);
   const atual = cartoes.find((c) => c.id === cartao) ?? cartoes[0]!;
   const visiveis = useMemo(() => {
     const termos = semAcento(busca).split(/\s+/).filter(Boolean);
     return base
-      .filter((l) => atual.filtro(l, eu))
+      .filter((l) => atual.filtro(l, ctx))
       .filter((l) => {
         if (!termos.length) return true;
         const texto = semAcento(`${l.numero} ${l.grupoCliente} ${l.modeloNome} ${l.solicitanteNome ?? ""}`);
         return termos.every((t) => texto.includes(t));
       });
-  }, [base, atual, busca, eu]);
+  }, [base, atual, busca, ctx]);
 
   return (
     <div className="space-y-4">
       <BarraAba
         resumo={
           visao === "conferencia"
-            ? "Cada advogado diz, nos processos em que é o responsável no VIOS, se a mala direta vai ou não para o processo."
+            ? `Cada advogado diz, nos processos em que é o responsável no VIOS, se a mala direta vai ou não para o processo.${
+                trata ? " Como admin ou controladoria, você vê os processos de todos os advogados e pode responder por eles." : ""
+              }`
             : trata
               ? "O jurídico pede e confere; a controladoria gera as peças, valida, cria a pasta no SharePoint e protocola."
               : "As malas diretas que você pediu e as que têm processos seus."
@@ -125,7 +153,7 @@ function Lista({ visao }: { visao: VisaoLista }) {
 
       <Indicadores className={cartoes.length === 5 ? "lg:grid-cols-5" : "lg:grid-cols-3"}>
         {cartoes.map((c) => {
-          const n = base.filter((l) => c.filtro(l, eu)).length;
+          const n = base.filter((l) => c.filtro(l, ctx)).length;
           return (
             <Indicador key={c.id} icone={c.icone} rotulo={c.rotulo} valor={n} tom={n > 0 ? c.tom : undefined} ativo={c.id === atual.id} onClick={() => setCartao(c.id)} dica={c.dica} />
           );
@@ -140,14 +168,18 @@ function Lista({ visao }: { visao: VisaoLista }) {
           <span>Grupo cliente</span>
           <span>Modelo</span>
           <span>Conferência</span>
-          <span>{visao === "conferencia" ? "Seus processos" : "Peças · protocolo"}</span>
+          <span>{visao === "conferencia" ? (trata ? "Processos" : "Seus processos") : "Peças · protocolo"}</span>
           <span>Situação</span>
         </CabecalhoLista>
         {carregando && !lotes ? (
           <Carregando rotulo="Carregando as malas diretas" />
         ) : visiveis.length === 0 ? (
           <Vazio icone={FileStack} titulo={visao === "conferencia" ? "Nada esperando a sua resposta" : "Nenhuma mala direta aqui"}>
-            {visao === "conferencia" ? "Quando uma mala direta tiver processos em que você é o responsável, ela aparece aqui." : "Peça uma em Nova mala direta."}
+            {visao === "conferencia"
+              ? trata
+                ? "Nenhuma mala direta neste filtro."
+                : "Quando uma mala direta tiver processos em que você é o responsável, ela aparece aqui."
+              : "Peça uma em Nova mala direta."}
           </Vazio>
         ) : (
           <ul className="divide-y divide-[#e6eef0]">
@@ -156,7 +188,7 @@ function Lista({ visao }: { visao: VisaoLista }) {
               return (
                 <li key={l.id}>
                   <Link
-                    href={`${ROTA_MALA}/${l.id}${visao === "conferencia" ? "?meus=1" : ""}`}
+                    href={`${ROTA_MALA}/${l.id}${visao === "conferencia" && l.meus.total > 0 ? "?meus=1" : ""}`}
                     className={cn(linhaLista(), "grid gap-x-4 gap-y-2 lg:grid-cols-[4rem_minmax(0,1.6fr)_minmax(0,1fr)_10rem_12rem_10rem] lg:items-center")}
                   >
                     <span className="font-mono text-sm text-muted-foreground">#{l.numero}</span>
@@ -173,12 +205,12 @@ function Lista({ visao }: { visao: VisaoLista }) {
                     <Andamento feito={respondidos} total={l.contagem.total} rotulo="respondidos" />
                     {visao === "conferencia" ? (
                       <span className="text-sm">
-                        {l.meus.total === 0 ? (
+                        {daConferencia(l, trata).total === 0 ? (
                           <span className="text-muted-foreground">Nenhum seu</span>
-                        ) : l.meus.pendente > 0 ? (
-                          <Selo tom="alerta">{l.meus.pendente} a responder</Selo>
+                        ) : daConferencia(l, trata).pendente > 0 ? (
+                          <Selo tom="alerta">{daConferencia(l, trata).pendente} a responder</Selo>
                         ) : (
-                          <Selo tom="sucesso">{l.meus.total} respondidos</Selo>
+                          <Selo tom="sucesso">{daConferencia(l, trata).total} respondidos</Selo>
                         )}
                       </span>
                     ) : l.status === "validado" || l.status === "concluido" ? (

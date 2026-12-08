@@ -69,3 +69,21 @@ describe("etiquetas de risco configuráveis", () => {
     expect(temDemandaDeRisco(pasta("Carteira Urgentíssima"), ["Urgente"])).toBe(false);
   });
 });
+
+describe("feriados: dias sem expediente por tribunal (Configurações)", () => {
+  it("o padrão é a planilha do Samuel (07 e 08/12/2026, 18/12 no TJPR)", () => {
+    const dias = CONFIGURACOES_PADRAO.diasDosTribunais.map((linha) => linha.dia);
+    expect(new Set(dias)).toEqual(new Set(["2026-12-07", "2026-12-08", "2026-12-18"]));
+    expect(montarConfiguracoes([]).diasDosTribunais).toEqual(CONFIGURACOES_PADRAO.diasDosTribunais);
+  });
+
+  it("valor salvo inválido fica com o padrão; o válido é normalizado ao gravar", () => {
+    expect(lerValor("diasDosTribunais", [{ dia: "25/01/2027", tribunais: ["TJSP"], expediente: false, motivo: "Aniversário" }])).toEqual(
+      CONFIGURACOES_PADRAO.diasDosTribunais
+    );
+    expect(normalizarValor("diasDosTribunais", [{ dia: "2027-01-25", tribunais: ["tjsp", "TJSP"], expediente: false, motivo: " Aniversário de SP " }])).toEqual([
+      { dia: "2027-01-25", tribunais: ["TJSP"], expediente: false, motivo: "Aniversário de SP" },
+    ]);
+    expect(() => normalizarValor("diasDosTribunais", [{ dia: "2027-01-25", tribunais: [], expediente: false, motivo: "x" }])).toThrow();
+  });
+});

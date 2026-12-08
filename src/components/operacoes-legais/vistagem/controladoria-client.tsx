@@ -37,7 +37,8 @@ import { avisarContagensVistagem } from "@/hooks/use-vistagem-contagens";
 import { cn } from "@/lib/utils";
 import { camposDaPublicacao, combinaCampos } from "@/lib/vistagem/busca";
 import { clienteNoTexto, pastaSugerida, verificacoesSemPasta, type SituacaoVerificacao } from "@/lib/vistagem/controladoria";
-import { criarCalendarioDePrazo, feriadosNacionais, somarDiasUteis } from "@/lib/vistagem/dias-uteis";
+import { calendarioDoPrazoNoTribunal, expedienteDoTribunal } from "@/lib/vistagem/dias-dos-tribunais";
+import { feriadosNacionais, somarDiasUteis } from "@/lib/vistagem/dias-uteis";
 import {
   ESCRITORIOS,
   ESCRITORIO_EX_CLIENTE,
@@ -703,10 +704,14 @@ function DetalhePendencia({
   // A lista traz o teor resumido: o leitor precisa do texto inteiro.
   const [publicacao, setPublicacao] = useState<PublicacaoResumo>(resumo);
   const hoje = useMemo(() => hojeEmSaoPaulo(), []);
+  // O início do prazo pula também os dias sem expediente do tribunal (07 e 08/12/2026 no TJSP), como a vistagem.
   const contaPrazo = useMemo(() => {
     const ano = Number(hoje.slice(0, 4));
-    return criarCalendarioDePrazo([...feriadosNacionais(ano), ...feriadosNacionais(ano + 1)]);
-  }, [hoje]);
+    return calendarioDoPrazoNoTribunal(
+      [...feriadosNacionais(ano), ...feriadosNacionais(ano + 1)],
+      expedienteDoTribunal({ tribunal: publicacao.tribunal, djen_orgao: publicacao.djenOrgao }).semExpediente
+    );
+  }, [hoje, publicacao.tribunal, publicacao.djenOrgao]);
 
   useEffect(() => {
     if (!resumo.teorResumido) return;

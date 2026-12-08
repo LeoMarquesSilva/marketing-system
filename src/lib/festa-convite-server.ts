@@ -16,8 +16,11 @@ import {
   computeHeadcount,
   dietarySummary,
   isInviteToken,
+  newGuestProblem,
   parseDietaryChoice,
   type BoardAction,
+  type ClientGroupOption,
+  type NewGuest,
   type BoardInvite,
   type BoardPerson,
   type ConvitesBoard,
@@ -35,7 +38,7 @@ const SENT_CHANNELS: SentChannel[] = ["whatsapp", "copia", "manual"];
 /** Quem recebe o convite pelo link pessoal: clientes e consultores parceiros. */
 const INVITE_GUEST_TYPES = ["cliente", "parceiro"];
 const INVITE_SELECT =
-  "id, name, guest_type, email, phone, company, notes, invite_token, sender_user_id, sent_at, sent_channel, opened_at, open_count, confirmation_status, plus_one, plus_one_name, dietary_restrictions, dietary_info, show_company_logo, responded_at";
+  "id, name, guest_type, email, phone, company, notes, invite_token, sender_user_id, sent_at, sent_channel, opened_at, open_count, confirmation_status, plus_one, plus_one_name, dietary_restrictions, dietary_info, show_company_logo, responded_at, plus_one_allowed";
 
 interface InviteRow {
   id: string;
@@ -58,6 +61,7 @@ interface InviteRow {
   dietary_info: unknown;
   show_company_logo: boolean | null;
   responded_at: string | null;
+  plus_one_allowed: boolean | null;
 }
 
 function fail(message: string, status: number, code: string): never {
@@ -147,7 +151,7 @@ function toGuestView(row: InviteRow, closesAt: string | null, sample: boolean, l
     dietary: answered ? dietary.guest : null,
     plusOneDietary: answered ? dietary.plusOne : null,
     respondedAt: row.responded_at,
-    plusOneAllowed: row.guest_type !== "parceiro",
+    plusOneAllowed: row.plus_one_allowed === true,
     sample,
   };
 }
@@ -179,8 +183,8 @@ export async function saveGuestAnswer(token: string, answer: GuestAnswer): Promi
   if (token === CONVITE_SAMPLE_TOKEN) fail("Esta é uma página de demonstração: nada é gravado.", 409, "SAMPLE");
   const closesAt = await loadDeadline(db);
   const row = await findByToken(db, token);
-  // Consultor parceiro: convite individual, mesmo que a resposta venha com convidado.
-  if (row.guest_type === "parceiro") answer = { ...answer, plusOne: false, plusOneName: null, plusOneDietary: null };
+  // Convite individual (consultor parceiro ou cliente sem acompanhante): ignora convidado que venha na resposta.
+  if (row.plus_one_allowed !== true) answer = { ...answer, plusOne: false, plusOneName: null, plusOneDietary: null };
   if (!isOpen(closesAt)) {
     const when = closesAt ? ` em ${formatRsvpDeadline(closesAt)}` : "";
     fail(`O prazo para responder terminou${when}. Fale com o seu contato no escritório.`, 409, "CLOSED");
@@ -410,6 +414,7 @@ async function buildBoard(db: SupabaseClient, viewer: RsvpViewer, asUserId: stri
     dietary: row.dietary_restrictions,
     respondedAt: row.responded_at,
     consultant: row.guest_type === "parceiro",
+    plusOneAllowed: row.plus_one_allowed === true,
   }));
 
   return {
@@ -501,6 +506,35 @@ export function parseBoardAction(body: unknown): BoardAction | null {
       const name = attending === true && typeof input.plusOneName === "string" ? input.plusOneName.trim().replace(/\s+/g, " ").slice(0, 80) : "";
       return { action: "set_answer", inviteId, attending, plusOneName: name.length >= 2 ? name : null };
     }
+    case "add_guest": {
+      const raw = (input.guest ?? {}) as Record<string, unknown>;
+      const text = (value: unknown, max: number) =>
+        typeof value === "string" && value.trim() ? value.replace(/\s+/g, " ").trim().slice(0, max) : null;
+      const guestType = raw.guestType === "parceiro" ? "parceiro" : raw.guestType === "cliente" ? "cliente" : null;
+      const sender = raw.senderUserId === null || raw.senderUserId === undefined ? null : typeof raw.senderUserId === "string" && UUID.test(raw.senderUserId) ? raw.senderUserId : undefined;
+      if (!guestType || sender === undefined) return null;
+      const phone = text(raw.phone, 30);
+      const guest: NewGuest = {
+        guestType,
+        name: text(raw.name, 80) ?? "",
+        company: guestType === "cliente" ? text(raw.company, 120) : null,
+        phone: phone ? (classifyPhone(phone).display ?? phone) : null,
+        email: text(raw.email, 120)?.toLowerCase() ?? null,
+        role: text(raw.role, 80),
+        senderUserId: sender,
+        plusOneAllowed: typeof raw.plusOneAllowed === "boolean" ? raw.plusOneAllowed : guestType === "cliente",
+        showLogo: raw.showLogo !== false,
+        answer: null,
+        note: text(raw.note, 200),
+      };
+      const answer = (raw.answer ?? null) as Record<string, unknown> | null;
+      if (answer && typeof answer.attending === "boolean") {
+        guest.answer = { attending: answer.attending, plusOneName: answer.attending ? text(answer.plusOneName, 80) : null };
+      }
+      return { action: "add_guest", guest };
+    }
+    case "set_plus_one_allowed":
+      return inviteId && typeof input.allowed === "boolean" ? { action: "set_plus_one_allowed", inviteId, allowed: input.allowed } : null;
     case "set_deadline": {
       if (input.closesAt === null) return { action: "set_deadline", closesAt: null };
       const date = typeof input.closesAt === "string" ? new Date(input.closesAt) : null;
@@ -511,6 +545,109 @@ export function parseBoardAction(body: unknown): BoardAction | null {
   }
 }
 
+const normalizeName = (name: string) =>
+  name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Pessoa do cadastro de clientes que é este convidado (mesmo e-mail ou mesmo nome no grupo), para ligar o convite a ela. */
+async function cadastroMarker(db: SupabaseClient, guest: NewGuest): Promise<string | null> {
+  if (!guest.company) return null;
+  const { data: group } = await db.from("email_client_groups").select("id").ilike("name", guest.company).limit(1).maybeSingle();
+  if (!group) return null;
+  if (guest.email) {
+    const { data: contact } = await db.from("email_contacts").select("id").eq("client_group_id", group.id).ilike("email", guest.email).limit(1).maybeSingle();
+    if (contact) return `[event-guest-source:contact:${contact.id}]`;
+  }
+  const { data: people } = await db.from("email_people").select("id, name").eq("client_group_id", group.id);
+  const person = (people ?? []).find((row) => normalizeName((row.name as string | null) ?? "") === normalizeName(guest.name));
+  return person ? `[event-guest-source:person:${person.id}]` : null;
+}
+
+/** Inclui um convidado pela tela (só quem gerencia): confere duplicidade, liga ao cadastro e registra no histórico. */
+async function addGuest(db: SupabaseClient, viewer: RsvpViewer, guest: NewGuest): Promise<void> {
+  if (!isManager(viewer)) fail("Só quem gerencia os convites inclui convidados.", 403, "FORBIDDEN");
+  const problem = newGuestProblem(guest);
+  if (problem) fail(problem, 400, "INVALID");
+
+  const { data: existing, error: existingError } = await db.from("event_invites").select("name, company, phone").eq("event_id", EVENT_ID);
+  if (existingError) fail("Não foi possível conferir a lista de convidados.", 500, "QUERY_FAILED");
+  const name = normalizeName(guest.name);
+  const digits = (guest.phone ?? "").replace(/\D/g, "");
+  const twin = (existing ?? []).find(
+    (row) => normalizeName((row.name as string | null) ?? "") === name || (digits.length >= 10 && ((row.phone as string | null) ?? "").replace(/\D/g, "").endsWith(digits))
+  );
+  if (twin) {
+    fail(`${twin.name as string}${twin.company ? ` (${twin.company as string})` : ""} já está na lista com esse nome ou telefone.`, 409, "DUPLICATE");
+  }
+
+  let senderName: string | null = null;
+  if (guest.senderUserId) {
+    const { data: sender } = await db.from("users").select("id, name, is_active").eq("id", guest.senderUserId).maybeSingle();
+    if (!sender || sender.is_active === false) fail("Responsável não encontrado.", 400, "INVALID_SENDER");
+    senderName = (sender.name as string | null) ?? null;
+  }
+
+  const day = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const marker = await cadastroMarker(db, guest);
+  const answerNote = guest.answer
+    ? `${guest.answer.attending ? `Vai${guest.answer.plusOneName ? ` com ${guest.answer.plusOneName}` : ""}` : "Não vai"}: registrado por ${viewer.name || "alguém do escritório"} em ${day} (resposta fora do convite).`
+    : null;
+  const notes = [
+    `Incluído por ${viewer.name || "alguém do escritório"} em ${day} pela tela de convites${guest.plusOneAllowed ? ", com direito a acompanhante" : " (convite individual, sem acompanhante)"}.${guest.role ? ` Cargo: ${guest.role}.` : ""}`,
+    guest.note ? `Observação: ${guest.note}` : null,
+    answerNote,
+    marker,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const { data: created, error } = await db
+    .from("event_invites")
+    .insert({
+      event_id: EVENT_ID,
+      name: guest.name,
+      email: guest.email,
+      guest_type: guest.guestType,
+      company: guest.company,
+      phone: guest.phone,
+      notes,
+      invite_token: randomBytes(12).toString("base64url"),
+      sender_user_id: guest.senderUserId,
+      invite_status: "nao_enviado",
+      confirmation_status: guest.answer ? (guest.answer.attending ? "confirmado" : "recusado") : "sem_resposta",
+      responded_at: guest.answer ? new Date().toISOString() : null,
+      plus_one: guest.answer?.attending === true && Boolean(guest.answer.plusOneName),
+      plus_one_name: guest.answer?.attending ? guest.answer.plusOneName : null,
+      plus_one_allowed: guest.plusOneAllowed,
+      show_company_logo: guest.guestType === "cliente" && guest.showLogo,
+    })
+    .select("id")
+    .single();
+  if (error || !created) {
+    console.error(`[${LOG}] add_guest:`, error);
+    fail("Não foi possível incluir o convidado. Tente de novo.", 500, "SAVE_FAILED");
+  }
+  const kind = guest.guestType === "parceiro" ? "consultor parceiro" : `cliente, ${guest.company}`;
+  const { error: historyError } = await db.from("event_history").insert({
+    event_id: EVENT_ID,
+    action_type: "convidado",
+    action_label: `Convidado incluído: ${guest.name} (${kind})${senderName ? ` · remetente ${senderName}` : ""}`,
+    payload: { invite_id: created.id, guest_type: guest.guestType, company: guest.company, sender: senderName, via: "tela de convites" },
+    actor_user_id: viewer.profileId,
+  });
+  if (historyError) console.error(`[${LOG}] histórico add_guest:`, historyError);
+}
+
+/** Grupos do cadastro de clientes, com a logo do ICP, para escolher ao incluir um convidado (só quem gerencia). */
+export async function listClientGroups(): Promise<ClientGroupOption[]> {
+  const db = rsvpAdminClient();
+  const viewer = await resolveRsvpViewer(db);
+  if (!isManager(viewer)) fail("Só quem gerencia os convites vê os grupos.", 403, "FORBIDDEN");
+  const { data, error } = await db.from("email_client_groups").select("name").order("name");
+  if (error) fail("Não foi possível carregar os grupos.", 500, "QUERY_FAILED");
+  const names = [...new Set((data ?? []).map((row) => ((row.name as string | null) ?? "").trim()).filter(Boolean))];
+  const logos = await loadLogos(db, names);
+  return names.map((name) => ({ name, logoUrl: logos.get(name) ?? null }));
+}
+
 /** Ações da tela de envio; devolve a tela atualizada. */
 export async function applyBoardAction(action: BoardAction): Promise<ConvitesBoard> {
   const db = rsvpAdminClient();
@@ -518,7 +655,33 @@ export async function applyBoardAction(action: BoardAction): Promise<ConvitesBoa
   const now = new Date().toISOString();
   let error: { message: string } | null = null;
 
-  if (action.action === "mark_sent") {
+  if (action.action === "add_guest") {
+    await addGuest(db, viewer, action.guest);
+  } else if (action.action === "set_plus_one_allowed") {
+    if (!isManager(viewer)) fail("Só quem gerencia os convites libera ou tira o acompanhante.", 403, "FORBIDDEN");
+    const { data: current } = await db
+      .from("event_invites")
+      .select("id, name, notes, plus_one, plus_one_name")
+      .eq("id", action.inviteId)
+      .eq("event_id", EVENT_ID)
+      .in("guest_type", INVITE_GUEST_TYPES)
+      .maybeSingle();
+    if (!current) fail("Convite não encontrado.", 404, "NOT_FOUND");
+    if (!action.allowed && current.plus_one === true) {
+      fail(
+        `${current.name as string} já confirmou com ${(current.plus_one_name as string | null) ?? "um acompanhante"}. Para tirar, registre a resposta de novo, sem o acompanhante.`,
+        409,
+        "HAS_COMPANION"
+      );
+    }
+    const day = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+    const note = `Acompanhante ${action.allowed ? "liberado" : "retirado (convite individual)"} por ${viewer.name || "alguém do escritório"} em ${day}.`;
+    ({ error } = await db
+      .from("event_invites")
+      .update({ plus_one_allowed: action.allowed, notes: `${(current.notes as string | null) ?? ""}
+${note}`.trim(), updated_at: now })
+      .eq("id", current.id));
+  } else if (action.action === "mark_sent") {
     const invite = await ownInvite(db, viewer, action.inviteId);
     ({ error } = await db
       .from("event_invites")

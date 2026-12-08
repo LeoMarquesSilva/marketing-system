@@ -54,6 +54,10 @@ vi.mock("./server", async (original) => ({
   hojeEmSaoPaulo: () => "2026-11-09",
 }));
 vi.mock("./feriados", () => ({ carregarFeriados: async () => [] }));
+// As regras das Configurações (os dias por tribunal): o padrão do código.
+vi.mock("./configuracoes-server", async () => ({
+  lerConfiguracoes: async () => (await import("./configuracoes")).CONFIGURACOES_PADRAO,
+}));
 vi.mock("./sama", async (original) => {
   const uteis = (dias: number): RegraDePrazo => ({ dias, negativo: false, corridos: false });
   const tipo = (nome: string, regraPrazo: RegraDePrazo | null, criacao: [number, BaseDaData][] = []): TipoNaArvore => ({

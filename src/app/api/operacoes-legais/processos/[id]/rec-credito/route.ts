@@ -1,7 +1,7 @@
 import { ProcessosError } from "@/lib/processos/errors";
 import { comAcesso, lerJson } from "@/lib/processos/http";
 import { ehTipoItem } from "@/lib/processos/rec-credito";
-import { carregarRecCredito, incluirItem, tiposDeTitulo } from "@/lib/processos/rec-credito-server";
+import { carregarRecCredito, excluirTodos, incluirItem, tiposDeTitulo } from "@/lib/processos/rec-credito-server";
 
 export const dynamic = "force-dynamic";
 
@@ -24,5 +24,15 @@ export async function POST(request: Request, { params }: Contexto) {
     if (!ehTipoItem(corpo.tipo)) throw new ProcessosError("Tipo de item inválido.", 400);
     const dados = corpo.dados && typeof corpo.dados === "object" && !Array.isArray(corpo.dados) ? (corpo.dados as Record<string, unknown>) : {};
     return { recCredito: await incluirItem(id, corpo.tipo, dados, ator) };
+  });
+}
+
+/** DELETE ?tipo=titulo — exclui de uma vez todos os itens do tipo (a tela pede confirmação antes). */
+export async function DELETE(request: Request, { params }: Contexto) {
+  const { id } = await params;
+  return comAcesso(async (ator) => {
+    const tipo = new URL(request.url).searchParams.get("tipo");
+    if (!ehTipoItem(tipo)) throw new ProcessosError("Tipo de item inválido.", 400);
+    return excluirTodos(id, tipo, ator);
   });
 }

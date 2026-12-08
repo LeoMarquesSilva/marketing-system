@@ -176,13 +176,13 @@ async function mudar(pedido: PedidoAutos, patch: Record<string, unknown>): Promi
 
 /**
  * O resto de um processo enorme (o robô entregou um lote e sobraram `restantes` documentos): pedido novo no fim da
- * fila, no mesmo sistema, em nome de quem pediu e com a mesma liberação de segredo. O próximo download pula as peças
+ * fila, no mesmo sistema, em nome de quem pediu, com a mesma liberação de segredo e a mesma data inicial. O próximo download pula as peças
  * já entregues. Falha aqui não desfaz a entrega: fica no histórico para alguém pedir de novo.
  */
 async function pedirOResto(pedido: PedidoAutos, restantes: number): Promise<void> {
   const { data: origem } = await db()
     .from("proc_autos_pedidos")
-    .select("segredo_liberado, segredo_liberado_por, segredo_liberado_por_nome, segredo_liberado_em, pedido_por, pedido_por_nome")
+    .select("segredo_liberado, segredo_liberado_por, segredo_liberado_por_nome, segredo_liberado_em, pedido_por, pedido_por_nome, desde")
     .eq("id", pedido.id)
     .maybeSingle();
   const { error } = await db()

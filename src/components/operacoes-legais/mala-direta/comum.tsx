@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { LoaderCircle } from "lucide-react";
+import { AlertTriangle, LoaderCircle } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { canSeeMalaDiretaPath } from "@/lib/access-control";
 import { authFetch } from "@/lib/auth-fetch";
@@ -114,6 +114,7 @@ const TOM_PROTOCOLO: Record<StatusProtocolo, TomSelo> = {
   aguardando: "neutro",
   fila: "marca",
   protocolando: "marca",
+  rascunho: "alerta",
   protocolada: "sucesso",
   juntada: "sucesso",
   recusada: "perigo",
@@ -211,6 +212,24 @@ export function PdfPaginas({ bytes, rotulo, onErro }: { bytes: Uint8Array | null
             <img key={i} src={src} alt={`${rotulo} · página ${i + 1}`} className="block w-full rounded-sm bg-white shadow-[0_1px_4px_rgba(3,32,47,0.12)]" />
           ))
         : null}
+    </div>
+  );
+}
+
+/** O que sairia errado em toda peça do modelo (nome de parte, DOC1 ou processo escritos à mão no texto). */
+export function AvisosDoModelo({ avisos, className }: { avisos: string[]; className?: string }) {
+  if (!avisos.length) return null;
+  return (
+    <div role="status" className={`rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 ${className ?? ""}`}>
+      <p className="flex items-center gap-1.5 font-medium">
+        <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+        Confira o texto do modelo: sai igual em todas as peças
+      </p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+        {avisos.map((a) => (
+          <li key={a}>{a}</li>
+        ))}
+      </ul>
     </div>
   );
 }

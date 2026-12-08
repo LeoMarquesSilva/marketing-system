@@ -105,6 +105,8 @@ function lerResultados(entrada: unknown): ResultadoDoRobo[] {
  * Grava o que o robô viu. "erro" volta para a fila (depois da reserva) até 3 vezes; aí fica como "consulta falhou".
  * { robo, resultados: [{ id, situacao, sondagem }], catalogo? } — o catálogo de tipos de documento do portal vai ao
  * bucket (jusbr/tipos-documento.json), para o protocolo escolher o tipo da petição e dos anexos.
+ * `tribunais` (o mapa dos tribunais, uma vez por semana): o que cada tribunal pede na petição intercorrente, para a
+ * controladoria ver antes de protocolar; vai ao bucket (jusbr/tribunais.json).
  */
 export async function gravarSondagens(corpo: Record<string, unknown>): Promise<{ gravados: number }> {
   const robo = texto(corpo.robo, 80) || "robô";
@@ -136,6 +138,12 @@ export async function gravarSondagens(corpo: Record<string, unknown>): Promise<{
   if (Array.isArray(corpo.catalogo) && corpo.catalogo.length) {
     const json = JSON.stringify({ atualizadoEm: agora, robo, tipos: corpo.catalogo.slice(0, 3000) });
     if (json.length <= 2_000_000) await subirNoBucket("jusbr/tipos-documento.json", new TextEncoder().encode(json), "application/json");
+  }
+  const mapa = corpo.tribunais && typeof corpo.tribunais === "object" && !Array.isArray(corpo.tribunais) ? (corpo.tribunais as Record<string, unknown>) : null;
+  if (mapa && Array.isArray(mapa.tribunais) && mapa.tribunais.length) {
+    const json = JSON.stringify({ ...mapa, robo, recebidoEm: agora });
+    if (json.length > 4_500_000) throw new MalaDiretaError("O mapa dos tribunais passou de 4,5 MB.", 413);
+    await subirNoBucket("jusbr/tribunais.json", new TextEncoder().encode(json), "application/json");
   }
   return { gravados };
 }

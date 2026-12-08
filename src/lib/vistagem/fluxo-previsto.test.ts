@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { calendarioDoPrazoNoTribunal } from "./dias-dos-tribunais";
 import { criarCalendario, datasDoPrazo } from "./dias-uteis";
+import { fatalDosEmbargos } from "./prazo-legal";
 import {
   ESTAGIARIO_DA_PASTA,
   arvoreComResponsavelDaArea,
@@ -9,6 +11,8 @@ import {
   fluxoDoPrazo,
   fluxoParaOVios,
   fluxoPrevisto,
+  mudadaPelaRegraDoOrquestra,
+  prazoDosEmbargos,
   prazoApertado,
   prazoMarcadoCurto,
   prazoMarcadoLongo,
@@ -526,5 +530,117 @@ describe("Trabalhista: INSERIR PAUTA do fluxo com a Manoela (pedido de 25/11/202
       ...audiencia,
     ]);
     expect(comResponsaveisFixosNoFluxo([], [])).toEqual([]);
+  });
+});
+
+describe("regras do Orquestra no fluxo (pedidos de 07/12/2026)", () => {
+  // Escritório sem feriado em dezembro: 07 e 08/12 são dias de trabalho (no tribunal, não).
+  const escritorio = criarCalendario([]);
+  // AGRAVO DE INSTRUMENTO como no VIOS: o Embargos 19 nasce da data do Agravo (base pai), semanas depois do prazo dele.
+  const ARVORE_AGRAVO = new Map<number, TipoNaArvore>([
+    ...ARVORE,
+    [291, tipo("AGRAVO DE INSTRUMENTO", uteis(12), [[321, "atual"], [314, "pai"], [313, "pai"], [19, "pai"]])],
+  ]);
+  const agravo = montarFluxo("291", ARVORE_AGRAVO);
+  const AGENDAMENTO = { data: "2027-01-22", responsavel: "Gabriella Borim", revisor: "Fernanda Voltarelli" };
+  const porCaminho = (previstas: ReturnType<typeof fluxoPrevisto>, ...caminho: string[]) =>
+    previstas.find((tarefa) => tarefa.caminho.join(" > ") === caminho.join(" > "));
+
+  it("Embargos do Agravo pela publicação, no calendário do TJGO (5513636-32: 08/12 sem expediente)", () => {
+    const tjgo = calendarioDoPrazoNoTribunal([], { "2026-12-08": "Dia da Justiça" });
+    expect(fatalDosEmbargos("2026-12-03", "uteis", tjgo)).toBe("2026-12-11");
+    const embargos = prazoDosEmbargos({ dataPublicacao: "2026-12-03", contagem: "uteis", ehDiaDePrazo: tjgo }, "Cível");
+    expect(embargos).toEqual({ fatal: "2026-12-11" });
+    const previstas = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, { hoje: "2026-12-04", embargos });
+    // Como a Maria acertou à mão: Enviar 08/12, Revisar 09/12, Protocolar 10/12.
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")).toMatchObject({ data: "2026-12-08", ajustada: "embargos" });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "2. REVISAR")).toMatchObject({ data: "2026-12-09", ajustada: "embargos" });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR")).toMatchObject({ data: "2026-12-10", ajustada: "embargos" });
+    // O Revisar e o Protocolar do próprio Agravo não mudam.
+    expect(porCaminho(previstas, "2. REVISAR")).toMatchObject({ data: "2027-01-25" });
+    expect(porCaminho(previstas, "2. REVISAR")?.ajustada).toBeUndefined();
+    // O robô grava as três datas do Embargos no VIOS, mesmo sem o jurídico mexer no fluxo.
+    const paraOVios = fluxoParaOVios(previstas.filter(mudadaPelaRegraDoOrquestra));
+    expect(paraOVios).toEqual([
+      { caminho: ["EMBARGOS DE DECLARAÇÃO"], data: "2026-12-08" },
+      { caminho: ["EMBARGOS DE DECLARAÇÃO", "2. REVISAR"], data: "2026-12-09" },
+      { caminho: ["EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR"], data: "2026-12-10" },
+    ]);
+  });
+
+  it("no TJSP (07 e 08/12 sem expediente), 4009598-85: publicação 01/12 → fatal 10/12, Enviar 07/12", () => {
+    const tjsp = calendarioDoPrazoNoTribunal([], { "2026-12-07": "Ponto facultativo", "2026-12-08": "Dia da Justiça" });
+    const embargos = prazoDosEmbargos({ dataPublicacao: "2026-12-01", contagem: "uteis", ehDiaDePrazo: tjsp }, "Cível");
+    expect(embargos?.fatal).toBe("2026-12-10");
+    const previstas = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, { hoje: "2026-12-01", embargos });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")?.data).toBe("2026-12-07");
+  });
+
+  it("Embargos que já passou do Enviar: vai hoje, com o Protocolar 1 dia útil antes da fatal", () => {
+    const embargos = { fatal: "2026-12-11" };
+    const previstas = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, { hoje: "2026-12-10", embargos });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")?.data).toBe("2026-12-10");
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR")?.data).toBe("2026-12-10");
+  });
+
+  it("a data do Embargos escolhida pelo jurídico vale como está", () => {
+    const previstas = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, {
+      hoje: "2026-12-04",
+      embargos: { fatal: "2026-12-11" },
+      datas: [{ caminho: ["EMBARGOS DE DECLARAÇÃO"], data: "2026-12-07" }],
+    });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")).toMatchObject({ data: "2026-12-07", editada: true });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")?.ajustada).toBeUndefined();
+  });
+
+  it("na insolvência, o Embargos com o Protocolar 4 dias depois vai como o prazo curto (Enviar D-3)", () => {
+    const arvore = new Map<number, TipoNaArvore>([
+      ...ARVORE,
+      [487, { ...tipo("EMBARGOS DE DECLARAÇÃO", uteis(2), [[314, "pai"], [482, "pai"]]) }],
+      [482, { ...tipo("3. PROTOCOLAR", uteis(4)), prazo: "4 dias" }],
+      [600, tipo("AGRAVO DE INSTRUMENTO", uteis(12), [[314, "pai"], [313, "pai"], [487, "pai"]])],
+    ]);
+    const embargos = prazoDosEmbargos({ dataPublicacao: "2026-12-03", contagem: "uteis", ehDiaDePrazo: escritorio }, "Cível | Insolvência");
+    expect(embargos).toEqual({ fatal: "2026-12-10", adiaEnviar: 2 });
+    const previstas = fluxoPrevisto(AGENDAMENTO, montarFluxo("600", arvore), escritorio, { hoje: "2026-12-04", embargos });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")?.data).toBe("2026-12-07");
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR")?.data).toBe("2026-12-09");
+  });
+
+  it("Ciência do fluxo com uma pessoa só: o robô recebe a pessoa quando a regra dele daria outra", () => {
+    const previstas = fluxoPrevisto({ ...AGENDAMENTO, responsavel: "Laura Estagiária, Lucas Advogado" }, agravo, escritorio, {
+      hoje: "2026-12-04",
+      cienciaPara: "Lucas Advogado",
+    });
+    const ciencia = porCaminho(previstas, "1. CIÊNCIA DOS AGENDAMENTOS");
+    expect(ciencia).toMatchObject({ responsaveis: "Lucas Advogado", responsaveisDaRegra: ["Lucas Advogado"] });
+    expect(fluxoParaOVios(previstas)).toContainEqual({ caminho: ["1. CIÊNCIA DOS AGENDAMENTOS"], responsaveis: ["Lucas Advogado"] });
+    // A do Embargos também (o robô cancela a repetida; se ficar, fica com a mesma pessoa).
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "1. CIÊNCIA DOS AGENDAMENTOS")?.responsaveis).toBe("Lucas Advogado");
+    // Quando a regra do robô já dá a pessoa, não manda nada.
+    const mesma = fluxoPrevisto({ ...AGENDAMENTO, responsavel: "Lucas Advogado" }, agravo, escritorio, { hoje: "2026-12-04", cienciaPara: "Lucas Advogado" });
+    expect(porCaminho(mesma, "1. CIÊNCIA DOS AGENDAMENTOS")?.responsaveisDaRegra).toBeUndefined();
+  });
+
+  it("a escolha do jurídico na Ciência vale mais que a regra", () => {
+    const previstas = fluxoPrevisto({ ...AGENDAMENTO, responsavel: "Laura Estagiária, Lucas Advogado" }, agravo, escritorio, {
+      hoje: "2026-12-04",
+      cienciaPara: "Lucas Advogado",
+      datas: [{ caminho: ["1. CIÊNCIA DOS AGENDAMENTOS"], responsaveis: ["Outra Pessoa"] }],
+    });
+    expect(porCaminho(previstas, "1. CIÊNCIA DOS AGENDAMENTOS")).toMatchObject({ responsaveis: "Outra Pessoa", responsaveisEscolhidos: ["Outra Pessoa"] });
+    expect(porCaminho(previstas, "1. CIÊNCIA DOS AGENDAMENTOS")?.responsaveisDaRegra).toBeUndefined();
+  });
+
+  it("Ciência do fluxo lançada no domingo vai na segunda (1001226-48 e 5001724-94, validadas em 06/12)", () => {
+    const previstas = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, { hoje: "2026-12-06" });
+    expect(porCaminho(previstas, "1. CIÊNCIA DOS AGENDAMENTOS")).toMatchObject({ data: "2026-12-07", dataVios: "2026-12-06", ajustada: "dia_util" });
+    expect(previstas.filter(mudadaPelaRegraDoOrquestra).map((tarefa) => tarefa.caminho.join(" > "))).toContain("1. CIÊNCIA DOS AGENDAMENTOS");
+    // A escolhida pelo jurídico, mesmo num sábado, vale como está.
+    const escolhida = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, {
+      hoje: "2026-12-04",
+      datas: [{ caminho: ["1. CIÊNCIA DOS AGENDAMENTOS"], data: "2026-12-05" }],
+    });
+    expect(porCaminho(escolhida, "1. CIÊNCIA DOS AGENDAMENTOS")?.data).toBe("2026-12-05");
   });
 });

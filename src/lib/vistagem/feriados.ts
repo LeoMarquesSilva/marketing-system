@@ -65,3 +65,45 @@ export async function carregarFeriados(): Promise<string[]> {
 export async function carregarNomesDosFeriados(): Promise<Record<string, string>> {
   return (await carregarBase()).nomes;
 }
+
+export interface FeriadoDaControladoria {
+  /** AAAA-MM-DD */
+  dia: string;
+  fim: string | null;
+  nome: string;
+  /** Como está na planilha ("Sim", "Não"…). */
+  postergaPrazos: string | null;
+  /** Entra na conta (não é "Posterga prazos? Não", nem só comemorativo ou ponto facultativo que muitos fóruns não fecham). */
+  valeNoPrazo: boolean;
+}
+
+/**
+ * Para ver em Vistagem › Configurações › Feriados (só leitura): os feriados da planilha da Controladoria no SIOE dos
+ * anos cobertos e, nos anos que a planilha ainda não tem, os nacionais calculados (Carnaval e Corpus Christi inclusos).
+ */
+export async function feriadosParaVer(): Promise<{
+  anos: number[];
+  anosNoSioe: number[];
+  sioe: FeriadoDaControladoria[];
+  nacionais: { dia: string; nome: string }[];
+}> {
+  const { data, error } = await getSioeClient().from("sp_feriados").select("data, data_fim, nome, posterga_prazos").order("data");
+  if (error) throw new VistagemError(`Falha ao carregar os feriados do SIOE: ${error.message}`, 502);
+  const anos = anosCobertos();
+  const linhas = (data ?? []).filter((row) => anos.includes(Number(String(row.data).slice(0, 4))));
+  const anosNoSioe = [...new Set(linhas.map((row) => Number(String(row.data).slice(0, 4))))].sort();
+  const sioe = linhas.map(
+    (row): FeriadoDaControladoria => ({
+      dia: String(row.data).slice(0, 10),
+      fim: row.data_fim && String(row.data_fim).slice(0, 10) !== String(row.data).slice(0, 10) ? String(row.data_fim).slice(0, 10) : null,
+      nome: String(row.nome ?? "").trim() || "Feriado",
+      postergaPrazos: row.posterga_prazos ? String(row.posterga_prazos) : null,
+      valeNoPrazo: !/^\s*n[ãa]o/i.test(String(row.posterga_prazos ?? "")) && !NAO_SUSPENDE_PRAZO.test(String(row.nome ?? "")),
+    })
+  );
+  const nacionais = anos
+    .filter((ano) => !anosNoSioe.includes(ano))
+    .flatMap((ano) => Object.entries(nomesDosFeriadosNacionais(ano)).map(([dia, nome]) => ({ dia, nome })))
+    .sort((a, b) => a.dia.localeCompare(b.dia));
+  return { anos, anosNoSioe, sioe, nacionais };
+}

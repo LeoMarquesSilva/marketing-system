@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Download, FileText, FileUp, Loader2, Plus, Power, PowerOff, RefreshCw } from "lucide-react";
+import { Download, FileText, FileUp, Loader2, Paperclip, Plus, Power, PowerOff, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CAMPOS_DO_MODELO, TIPOS_DE_MODELO, rotuloDoTipo, type Modelo } from "@/lib/mala-direta/tipos";
 import { Seletor } from "../vistagem/seletor";
 import { Aviso, Campo, Carregando, Painel, PainelTopo, Secao, Selo, Vazio } from "../vistagem/ui";
-import { AcessoMalaDireta, enviarArquivo, malaApi, mensagemDeErro, quando } from "./comum";
+import { AcessoMalaDireta, AvisosDoModelo, enviarArquivo, malaApi, mensagemDeErro, quando } from "./comum";
 
 /** Os modelos .docx da Mala Direta: a controladoria cadastra, troca o arquivo e desativa. */
 export function ModelosMalaDireta() {
@@ -27,6 +27,7 @@ function Modelos() {
   const [nome, setNome] = useState("");
   const [tipo, setTipo] = useState("");
   const [arquivo, setArquivo] = useState<File | null>(null);
+  const [exigeAnexo, setExigeAnexo] = useState(true);
   const entrada = useRef<HTMLInputElement>(null);
   const trocar = useRef<HTMLInputElement>(null);
   const [trocando, setTrocando] = useState<string | null>(null);
@@ -51,11 +52,16 @@ function Modelos() {
     setAviso(null);
     try {
       const path = await enviarArquivo("modelo", arquivo);
-      const criado = await malaApi.post<Modelo>("/modelos", { nome: nome.trim(), tipo, path, arquivoNome: arquivo.name });
-      setAviso(`Modelo "${criado.nome}" cadastrado com os campos ${criado.campos.join(", ")}.`);
+      const criado = await malaApi.post<Modelo>("/modelos", { nome: nome.trim(), tipo, path, arquivoNome: arquivo.name, anexoObrigatorio: exigeAnexo });
+      setAviso(
+        `Modelo "${criado.nome}" cadastrado com os campos ${criado.campos.join(", ")}${criado.anexoObrigatorio ? "" : " (anexo opcional)"}.${
+          criado.avisos.length ? " Confira os avisos no modelo antes de usar." : ""
+        }`
+      );
       setNome("");
       setTipo("");
       setArquivo(null);
+      setExigeAnexo(true);
       if (entrada.current) entrada.current.value = "";
       await carregar();
     } catch (e) {
@@ -70,8 +76,8 @@ function Modelos() {
     setErro(null);
     setAviso(null);
     try {
-      await malaApi.patch(`/modelos/${modelo.id}`, corpo);
-      setAviso(sucesso);
+      const alterado = await malaApi.patch<Modelo>(`/modelos/${modelo.id}`, corpo);
+      setAviso(`${sucesso}${alterado.avisos.length ? " Confira os avisos no modelo antes de usar." : ""}`);
       await carregar();
     } catch (e) {
       setErro(mensagemDeErro(e));
@@ -131,6 +137,7 @@ function Modelos() {
                     <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                       {m.nome}
                       <Selo tom="marca">{rotuloDoTipo(m.tipo)}</Selo>
+                      {!m.anexoObrigatorio ? <Selo tom="neutro">Anexo opcional</Selo> : null}
                       {!m.ativo ? <Selo>Desativado</Selo> : null}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
@@ -143,6 +150,7 @@ function Modelos() {
                         </Selo>
                       ))}
                     </div>
+                    <AvisosDoModelo avisos={m.avisos} className="mt-2" />
                   </div>
                   <div className="flex flex-wrap items-center gap-1">
                     {ocupado === m.id || trocando === m.id ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
@@ -161,6 +169,18 @@ function Modelos() {
                     >
                       <FileUp />
                       Trocar arquivo
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      disabled={Boolean(ocupado)}
+                      title={m.anexoObrigatorio ? "Hoje a mala com este modelo só sai com anexo" : "Hoje a mala com este modelo pode sair sem anexo"}
+                      onClick={() =>
+                        void alterar(m, { anexoObrigatorio: !m.anexoObrigatorio }, m.anexoObrigatorio ? "Anexo opcional neste modelo." : "Este modelo passa a exigir anexo.")
+                      }
+                    >
+                      <Paperclip />
+                      {m.anexoObrigatorio ? "Deixar anexo opcional" : "Exigir anexo"}
                     </Button>
                     <Button variant="ghost" size="xs" disabled={Boolean(ocupado)} onClick={() => void alterar(m, { ativo: !m.ativo }, m.ativo ? "Modelo desativado." : "Modelo ativado.")}>
                       {m.ativo ? <PowerOff /> : <Power />}
@@ -187,6 +207,13 @@ function Modelos() {
             <Campo rotulo="Arquivo (.docx)">
               <Input ref={entrada} type="file" accept=".docx" onChange={(e) => setArquivo(e.target.files?.[0] ?? null)} />
             </Campo>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" checked={exigeAnexo} onChange={(e) => setExigeAnexo(e.target.checked)} className="mt-0.5 size-4 accent-[#347796]" />
+              <span>
+                Exige anexo
+                <span className="block text-xs text-muted-foreground">Desmarque se a peça pode ir sozinha (ex.: Reiteração de Renúncia).</span>
+              </span>
+            </label>
             <Button onClick={() => void criar()} disabled={!nome.trim() || !tipo || !arquivo || ocupado === "novo"}>
               {ocupado === "novo" ? <Loader2 className="animate-spin" /> : <Plus />}
               Cadastrar modelo
@@ -208,3 +235,4 @@ function Modelos() {
     </div>
   );
 }
+

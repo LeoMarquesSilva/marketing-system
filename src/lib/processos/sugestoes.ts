@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Confianca, ContatoSugerido, EnderecoSugerido, PessoaSugerida, SugestaoNova, TipoSugestao, ValorSugestao } from "./autos-types";
-import { campoPorChave, coagirValor, estaPreenchido, formatarValor, textoDoValor, type Valores } from "./campos";
+import { CLASSES_CREDITO, SITUACOES_CREDITO, TIPOS_INSOLVENCIA, campoPorChave, coagirValor, estaPreenchido, formatarValor, textoDoValor, type Valores } from "./campos";
 import { ultimoAndamentoDaSintese } from "./sintese-leitura";
 import { ESQUEMA_ACORDOS, instrucoesAcordos, juntarAcordos, leituraAcordosVazia } from "./acordos-leitura";
 import { ESQUEMA_REC_CREDITO, instrucoesRecCredito, juntarRecCredito, leituraRecCreditoVazia } from "./rec-credito-leitura";
@@ -36,6 +36,13 @@ export const CAMPOS_DA_LEITURA = [
   "data_encerramento",
   "outros_numeros",
   "magistrado",
+  // Recuperação judicial ou falência do devedor: só o crédito do cliente do escritório.
+  "tipo_insolvencia",
+  "administrador_judicial",
+  "classe_credito",
+  "valor_credito",
+  "situacao_credito",
+  "data_deferimento",
 ] as const;
 
 
@@ -314,7 +321,7 @@ function chaveDoEndereco(endereco: { endereco: string }): string {
 const SEM_PESO_NO_ENDERECO = new Set(["RUA", "AVENIDA", "RODOVIA", "ESTRADA", "TRAVESSA", "ALAMEDA", "PRACA", "BAIRRO", "NUMERO", "SALA", "CONJUNTO", "APARTAMENTO", "BLOCO", "CENTRO", "LADO", "SAIDA", "PARA"]);
 
 /** Palavras do logradouro e números do endereço, para reconhecer o mesmo lugar escrito de outro jeito. */
-function marcasDoEndereco(endereco: string): { palavras: Set<string>; numeros: Set<string> } {
+export function marcasDoEndereco(endereco: string): { palavras: Set<string>; numeros: Set<string> } {
   const texto = semAcento(endereco).toUpperCase().replace(/(\d)\.(\d)/g, "$1$2");
   return {
     palavras: new Set((texto.match(/[A-Z]{4,}/g) ?? []).filter((palavra) => !SEM_PESO_NO_ENDERECO.has(palavra))),
@@ -326,7 +333,7 @@ function marcasDoEndereco(endereco: string): { palavras: Set<string>; numeros: S
  * O mesmo endereço, ainda que com outra grafia ("Av. Joaquim Ramos, nº 3.177" e "R JOAQUIM RAMOS 3177"):
  * texto igual ou contido, ou o mesmo número (ou o mesmo "km") com duas palavras do logradouro em comum.
  */
-function mesmoEndereco(a: { endereco: string }, b: { endereco: string }): boolean {
+export function mesmoEndereco(a: { endereco: string }, b: { endereco: string }): boolean {
   const [x, y] = [chaveDoEndereco(a), chaveDoEndereco(b)];
   if (x === y || (x.length >= 12 && y.includes(x)) || (y.length >= 12 && x.includes(y))) return true;
   const [ma, mb] = [marcasDoEndereco(a.endereco), marcasDoEndereco(b.endereco)];
@@ -428,6 +435,13 @@ export function instrucoesDaLeitura(): string {
     "- data_encerramento: data em que ESTE processo terminou (trânsito em julgado da decisão que o extinguiu, ou baixa definitiva). Processo em andamento não tem. Num cumprimento de sentença, execução ou recurso, o trânsito em julgado da ação de origem NÃO é o encerramento deste processo: não devolva.",
     "- outros_numeros: número de OUTRO processo ligado a este (o processo de origem de um recurso, a execução ou o cumprimento de sentença vinculado, um incidente, a recuperação judicial do devedor), um por item, no formato 0000000-00.0000.0.00.0000. Nunca o número deste próprio processo.",
     MAGISTRADO_NA_LEITURA,
+    "Recuperação judicial ou falência DO DEVEDOR (só quando o pedaço diz que o devedor está nela: notícia nos autos, decisão de deferimento ou decretação, suspensão da execução, habilitação ou lista de credores):",
+    `- tipo_insolvencia: ${TIPOS_INSOLVENCIA.map((item) => item.valor).join(" | ")}.`,
+    "- administrador_judicial: o nome do administrador judicial nomeado (pessoa ou empresa).",
+    `- classe_credito: a classe do crédito DO CLIENTE DO ESCRITÓRIO (o credor deste processo) na lista de credores ou na habilitação: ${CLASSES_CREDITO.map((item) => item.valor).join(" | ")}.`,
+    "- valor_credito: só o valor do crédito DO CLIENTE DO ESCRITÓRIO, como listado pelo devedor ou pelo administrador judicial, ou como habilitado/retificado por decisão (o mais recente). Nunca o total da lista nem o crédito de outro credor.",
+    `- situacao_credito: ${SITUACOES_CREDITO.map((item) => item.valor).join(" | ")}. A situação mais recente do crédito do cliente do escritório.`,
+    "- data_deferimento: data da decisão que deferiu o processamento da recuperação ou decretou a falência do devedor.",
     "- Formatos: datas em AAAA-MM-DD; valores em reais com ponto decimal e sem separador de milhar (12345.67).",
     "",
     "pessoas:",
@@ -1086,4 +1100,14 @@ export function entradaDaPessoa(pessoa: PessoaSugerida, partes: Parte[]): ParteE
     enderecos: pessoa.enderecos.map(enderecoDaIa),
     contatos: pessoa.contatos.map(contatoDaIa),
   };
+}
+
+/**
+ * O "Salvar todos" das sugestões de partes e contatos: deixa de fora as que apontam para uma parte que saiu do
+ * processo (essas a pessoa decide uma a uma) e grava as partes novas antes do resto (documento, endereço, contato).
+ */
+export function sugestoesDePartesEmLote<T extends { tipo: TipoSugestao; parteId: string | null }>(lista: T[], partesDoProcesso: string[]): T[] {
+  const existentes = new Set(partesDoProcesso);
+  const validas = lista.filter((sugestao) => sugestao.tipo === "parte_nova" || (sugestao.parteId !== null && existentes.has(sugestao.parteId)));
+  return [...validas.filter((sugestao) => sugestao.tipo === "parte_nova"), ...validas.filter((sugestao) => sugestao.tipo !== "parte_nova")];
 }

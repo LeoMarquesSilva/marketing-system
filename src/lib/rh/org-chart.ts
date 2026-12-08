@@ -40,6 +40,32 @@ export type OrgChartData = {
   pending: OrgPendingEmployee[];
 };
 
+/** Pessoa que pede ajuste no organograma (aviso do RH): entrou sem posição ou saiu e continua posicionada. */
+export type OrgChartAdjustment = {
+  employeeId: string;
+  name: string;
+  change: "entrou" | "saiu";
+};
+
+/** Texto do aviso: cita quem entrou e quem saiu (até 3 nomes por grupo). */
+export function describeOrgChartAdjustments(people: OrgChartAdjustment[]): string {
+  const names = (list: OrgChartAdjustment[]) => {
+    const shown = list.slice(0, 3).map((person) => person.name);
+    const rest = list.length - shown.length;
+    if (rest > 0) return `${shown.join(", ")} e mais ${rest}`;
+    return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} e ${shown[shown.length - 1]}` : (shown[0] ?? "");
+  };
+  const entered = people.filter((person) => person.change === "entrou");
+  const left = people.filter((person) => person.change === "saiu");
+  const parts = [
+    entered.length
+      ? `${names(entered)} ${entered.length === 1 ? "entrou e ainda não tem" : "entraram e ainda não têm"} lugar no organograma.`
+      : null,
+    left.length ? `${names(left)} ${left.length === 1 ? "saiu e continua" : "saíram e continuam"} no organograma.` : null,
+  ];
+  return parts.filter(Boolean).join(" ");
+}
+
 export type OrgTeamDef = {
   key: string;
   label: string;

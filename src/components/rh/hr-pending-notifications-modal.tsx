@@ -25,7 +25,7 @@ import { FichaColaboradorDialog } from "@/components/rh/ficha-colaborador-dialog
  */
 export function HrPendingNotificationsModal() {
   const router = useRouter();
-  const { canReceive, notifications, orgChartAdjustments, refetch } = useHrPendingNotifications();
+  const { canReceive, notifications, orgChartAdjustments, orgChartPeople, refetch } = useHrPendingNotifications();
   const [dismissed, setDismissed] = useState(false);
   const [editEmployeeId, setEditEmployeeId] = useState<string | null>(null);
 
@@ -65,6 +65,7 @@ export function HrPendingNotificationsModal() {
             <HrNotificationsList
               notifications={notifications}
               orgChartAdjustments={orgChartAdjustments}
+              orgChartPeople={orgChartPeople}
               onAction={setEditEmployeeId}
               onNavigate={() => setDismissed(true)}
               onChanged={() => void refetch()}

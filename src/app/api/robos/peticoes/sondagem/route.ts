@@ -4,7 +4,7 @@ import { exigirRobo, gravarSondagens } from "@/lib/mala-direta/robo-server";
 
 export const dynamic = "force-dynamic";
 
-/** O robô do Jus.br devolve o que viu de cada processo. Corpo: { robo, resultados: [{ id, situacao, sondagem }], catalogo? }. */
+/** O robô do Jus.br devolve o que viu de cada processo. Corpo: { robo, resultados: [{ id, situacao, sondagem }], catalogo?, tribunais? }. */
 export async function POST(request: Request) {
   try {
     exigirRobo(request);

@@ -7,12 +7,13 @@ import { AlertCircle, ChevronLeft, ChevronRight, Download, ExternalLink, FileTex
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MALA_DIRETA_MODELOS_PATH } from "@/lib/access-control";
-import type { GrupoDoSioe, PastaDoGrupo } from "@/lib/mala-direta/lotes-server";
+import type { GrupoDoSioe, PastaDoGrupo, ProcessoForaDaMala } from "@/lib/mala-direta/lotes-server";
+import { cnjsDoTexto, modeloExigeAnexo, separarNomes } from "@/lib/mala-direta/regras";
 import { LIMITE_ARQUIVO_MB, ROTULO_ROTA, rotuloDoTipo, type Modelo } from "@/lib/mala-direta/tipos";
 import { cn } from "@/lib/utils";
 import { Seletor, SeletorBusca } from "../vistagem/seletor";
 import { Aviso, Selo } from "../vistagem/ui";
-import { AcessoMalaDireta, PdfPaginas, ROTA_MALA, abrirPdf, baixar, enviarArquivo, malaApi, mensagemDeErro } from "./comum";
+import { AcessoMalaDireta, AvisosDoModelo, PdfPaginas, ROTA_MALA, abrirPdf, baixar, enviarArquivo, malaApi, mensagemDeErro } from "./comum";
 
 /**
  * Nova mala direta (o pedido do jurídico), no formato da tela de Certificados: à esquerda o modelo, o grupo cliente,
@@ -65,10 +66,13 @@ function Nova() {
   const [grupo, setGrupo] = useState("");
   const [suspensos, setSuspensos] = useState(false);
   const [arquivados, setArquivados] = useState(false);
+  const [exClientes, setExClientes] = useState(false);
+  const [processosTexto, setProcessosTexto] = useState("");
   const [anexos, setAnexos] = useState<AnexoNaTela[]>([]);
   const [observacao, setObservacao] = useState("");
 
   const [pastas, setPastas] = useState<PastaDoGrupo[] | null>(null);
+  const [fora, setFora] = useState<ProcessoForaDaMala[]>([]);
   const [lendoPastas, setLendoPastas] = useState(false);
   const [erroPastas, setErroPastas] = useState<string | null>(null);
   const [indice, setIndice] = useState(0);
@@ -94,34 +98,49 @@ function Nova() {
       .catch((e) => setErroListas(mensagemDeErro(e)));
   }, []);
 
-  const situacoes = useMemo(() => ["Ativo", ...(suspensos ? ["Suspenso"] : []), ...(arquivados ? ["Arquivado Provisoriamente"] : [])], [suspensos, arquivados]);
+  const situacoes = useMemo(
+    () => ["Ativo", ...(suspensos ? ["Suspenso"] : []), ...(arquivados ? ["Arquivado Provisoriamente"] : []), ...(exClientes ? ["Encerrado - Ex-Cliente"] : [])],
+    [suspensos, arquivados, exClientes]
+  );
   const grupoAtual = grupos?.find((g) => g.grupo === grupo) ?? null;
+  // "Só estes processos": os CNJs colados (a chave em texto evita reler o SIOE a cada letra que não muda a lista).
+  const chaveCnjs = useMemo(() => cnjsDoTexto(processosTexto).join(" "), [processosTexto]);
+  const cnjs = useMemo(() => (chaveCnjs ? chaveCnjs.split(" ") : []), [chaveCnjs]);
 
-  // As pastas do grupo (só leitura no SIOE), a cada troca de grupo ou de situações.
+  // As pastas do grupo (só leitura no SIOE), a cada troca de grupo, de situações ou dos processos escolhidos.
   useEffect(() => {
     if (!grupo) {
       setPastas(null);
+      setFora([]);
       return;
     }
     let cancelado = false;
     setLendoPastas(true);
     setErroPastas(null);
-    malaApi
-      .post<{ pastas: PastaDoGrupo[] }>("/grupos", { grupo, situacoes })
-      .then((r) => {
-        if (cancelado) return;
-        setPastas(r.pastas);
-        setIndice(0);
-      })
-      .catch((e) => !cancelado && setErroPastas(mensagemDeErro(e)))
-      .finally(() => !cancelado && setLendoPastas(false));
+    const timer = setTimeout(() => {
+      malaApi
+        .post<{ pastas: PastaDoGrupo[]; fora: ProcessoForaDaMala[] }>("/grupos", { grupo, situacoes, cnjs })
+        .then((r) => {
+          if (cancelado) return;
+          setPastas(r.pastas);
+          setFora(r.fora ?? []);
+          setIndice(0);
+        })
+        .catch((e) => !cancelado && setErroPastas(mensagemDeErro(e)))
+        .finally(() => !cancelado && setLendoPastas(false));
+    }, 300);
     return () => {
       cancelado = true;
+      clearTimeout(timer);
     };
-  }, [grupo, situacoes]);
+  }, [grupo, situacoes, cnjs]);
 
   const pastaAtual = pastas?.[indice] ?? null;
   const anexosProntos = anexos.filter((a) => a.path);
+  // O modelo diz se a mala precisa de anexo (a Reiteração de Renúncia vai sem). Sem anexo, a prévia não inventa DOC1.
+  const modeloEscolhido = modelos?.find((m) => m.id === modeloId);
+  const exigeAnexo = modeloEscolhido ? modeloExigeAnexo(modeloEscolhido) : true;
+  const anexosDaPrevia = exigeAnexo ? Math.max(1, anexosProntos.length) : anexosProntos.length;
 
   // Prévia da peça da pasta escolhida (o modelo preenchido e convertido em PDF pelo SharePoint).
   useEffect(() => {
@@ -133,7 +152,7 @@ function Nova() {
     setGerandoPrevia(true);
     const timer = setTimeout(async () => {
       try {
-        const { bytes } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: Math.max(1, anexosProntos.length), pasta: pastaAtual ?? {} });
+        const { bytes } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: anexosDaPrevia, pasta: pastaAtual ?? {} });
         if (token !== tokenPrevia.current) return;
         setPrevia(bytes);
         setErroPrevia(null);
@@ -146,11 +165,11 @@ function Nova() {
       }
     }, 350);
     return () => clearTimeout(timer);
-  }, [modeloId, grupo, pastaAtual, anexosProntos.length]);
+  }, [modeloId, grupo, pastaAtual, anexosDaPrevia]);
 
   async function baixarDocx() {
     try {
-      const { bytes, tipo } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: Math.max(1, anexosProntos.length), pasta: pastaAtual ?? {}, formato: "docx" });
+      const { bytes, tipo } = await malaApi.arquivo("/previa", { modeloId, grupoCliente: grupo, anexos: anexosDaPrevia, pasta: pastaAtual ?? {}, formato: "docx" });
       baixar(bytes, tipo, `${pastaAtual?.cnj ?? "previa"}.docx`);
     } catch (e) {
       setErroPrevia({ mensagem: mensagemDeErro(e), semConversor: false });
@@ -180,9 +199,15 @@ function Nova() {
 
   const porResponsavel = useMemo(() => {
     const mapa = new Map<string, number>();
-    for (const p of pastas ?? []) mapa.set(p.advogadoResponsavel ?? "Sem responsável no VIOS", (mapa.get(p.advogadoResponsavel ?? "Sem responsável no VIOS") ?? 0) + 1);
+    // Processo com pastas de dois advogados conta para os dois (qualquer um responde na conferência).
+    for (const p of pastas ?? []) {
+      const nomes = separarNomes(p.advogadoResponsavel);
+      for (const nome of nomes.length ? nomes : ["Sem responsável no VIOS"]) mapa.set(nome, (mapa.get(nome) ?? 0) + 1);
+    }
     return [...mapa].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "pt-BR"));
   }, [pastas]);
+  // Cada item é um processo; as pastas (CIs) do mesmo CNJ vêm juntas nele.
+  const totalDePastas = useMemo(() => (pastas ?? []).reduce((soma, p) => soma + (p.pastas ?? 1), 0), [pastas]);
   const porRota = useMemo(() => {
     const mapa = new Map<string, number>();
     for (const p of pastas ?? []) mapa.set(p.rota, (mapa.get(p.rota) ?? 0) + 1);
@@ -192,8 +217,9 @@ function Nova() {
   const pendencias = [
     !modeloId && "Escolha o modelo da petição.",
     !grupo && "Escolha o grupo cliente.",
-    grupo && pastas && pastas.length === 0 && "O grupo não tem pastas nas situações escolhidas.",
-    anexosProntos.length === 0 && "Anexe o documento que acompanha a petição.",
+    processosTexto.trim() && cnjs.length === 0 && "Nenhum número de processo (CNJ) em Só estes processos.",
+    grupo && pastas && pastas.length === 0 && (cnjs.length ? "Nenhum dos processos informados entra: veja o motivo em Processos que entram." : "O grupo não tem pastas nas situações escolhidas."),
+    exigeAnexo && anexosProntos.length === 0 && "Anexe o documento que acompanha a petição.",
     anexos.some((a) => !a.path && !a.erro) && "Espere os anexos terminarem de subir.",
     anexos.some((a) => a.erro) && "Tire da lista os anexos com erro.",
   ].filter((p): p is string => Boolean(p));
@@ -207,6 +233,7 @@ function Nova() {
         modeloId,
         grupoCliente: grupo,
         situacoes,
+        cnjs,
         observacao,
         anexos: anexosProntos.map((a) => ({ path: a.path, nome: a.nome, tamanho: a.tamanho })),
       });
@@ -248,6 +275,14 @@ function Nova() {
               opcoes={(modelos ?? []).map((m) => ({ valor: m.id, rotulo: m.nome, descricao: rotuloDoTipo(m.tipo) }))}
             />
           )}
+          {modeloEscolhido?.avisos.length ? (
+            <div className="mt-3 space-y-1">
+              <AvisosDoModelo avisos={modeloEscolhido.avisos} />
+              <p className="text-xs text-muted-foreground">
+                {trata ? "Corrija o .docx em Modelos (Trocar arquivo) antes de pedir." : "Avise a controladoria antes de pedir: o modelo precisa ser corrigido."}
+              </p>
+            </div>
+          ) : null}
         </Bloco>
 
         <Bloco titulo="Grupo cliente" descricao="O Orquestra traz todas as pastas do grupo no VIOS (pela base do SIOE, atualizada todo dia).">
@@ -262,7 +297,14 @@ function Nova() {
                 valor: g.grupo,
                 rotulo: g.grupo,
                 contagem: g.ativo,
-                descricao: [`${g.ativo} ativas`, g.suspenso ? `${g.suspenso} suspensas` : null, g.arquivadoProvisoriamente ? `${g.arquivadoProvisoriamente} arquiv. provisoriamente` : null].filter(Boolean).join(" · "),
+                descricao: [
+                  `${g.ativo} ativas`,
+                  g.suspenso ? `${g.suspenso} suspensas` : null,
+                  g.arquivadoProvisoriamente ? `${g.arquivadoProvisoriamente} arquiv. provisoriamente` : null,
+                  g.exCliente ? `${g.exCliente} ex-cliente` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
               }))}
             />
             <fieldset className="space-y-2">
@@ -279,13 +321,31 @@ function Nova() {
                 <input type="checkbox" checked={arquivados} onChange={(e) => setArquivados(e.target.checked)} className="size-4 accent-[#347796]" />
                 Arquivadas provisoriamente{grupoAtual ? ` (${grupoAtual.arquivadoProvisoriamente})` : ""}
               </label>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={exClientes} onChange={(e) => setExClientes(e.target.checked)} className="size-4 accent-[#347796]" />
+                Encerradas (ex-cliente){grupoAtual ? ` (${grupoAtual.exCliente})` : ""}
+                <span className="text-xs text-muted-foreground">— as do cliente que saiu, para a renúncia</span>
+              </label>
             </fieldset>
+            <div className="space-y-1.5">
+              <label htmlFor="so-estes-processos" className="text-xs font-medium text-muted-foreground">
+                Só estes processos (opcional)
+              </label>
+              <Textarea
+                id="so-estes-processos"
+                value={processosTexto}
+                onChange={(e) => setProcessosTexto(e.target.value)}
+                rows={3}
+                placeholder="Cole os números (CNJ), um por linha ou como vierem da planilha. Em branco, entram todas as pastas do grupo nas situações marcadas."
+              />
+              {cnjs.length ? <p className="text-xs text-muted-foreground">{cnjs.length} processo(s) informado(s): entram só as pastas deles, nas situações marcadas.</p> : null}
+            </div>
           </div>
         </Bloco>
 
         <Bloco
-          titulo="Anexos da petição"
-          descricao={`O documento que acompanha a petição (substabelecimento, notificação da renúncia…), em PDF, até ${LIMITE_ARQUIVO_MB} MB cada. No texto da peça, viram DOC1, DOC2…`}
+          titulo={exigeAnexo ? "Anexos da petição" : "Anexos da petição (opcional)"}
+          descricao={`${exigeAnexo ? "O documento que acompanha a petição" : "Este modelo não exige anexo; se houver documento para juntar"} (substabelecimento, notificação da renúncia…), em PDF, até ${LIMITE_ARQUIVO_MB} MB cada. No texto da peça, viram DOC1, DOC2…`}
           acao={
             <Button variant="outline" size="sm" onClick={() => entradaArquivo.current?.click()}>
               <FileUp />
@@ -338,7 +398,7 @@ function Nova() {
           <Bloco
             titulo="Processos que entram"
             descricao="Cada advogado responsável no VIOS vai dizer, na Conferência jurídico, quais recebem a mala direta."
-            acao={pastas ? <Selo tom="marca">{pastas.length} pastas</Selo> : null}
+            acao={pastas ? <Selo tom="marca" titulo={totalDePastas > pastas.length ? `${totalDePastas} pastas no VIOS: as do mesmo CNJ viram um processo só` : undefined}>{pastas.length} {pastas.length === 1 ? "processo" : "processos"}</Selo> : null}
           >
             {lendoPastas && !pastas ? (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -348,6 +408,17 @@ function Nova() {
               <Aviso tom="erro">{erroPastas}</Aviso>
             ) : pastas ? (
               <div className="space-y-4">
+                {fora.length ? (
+                  <Aviso tom="alerta" titulo={`${fora.length} processo(s) informado(s) não entra(m)`}>
+                    <ul className="space-y-1">
+                      {fora.map((f) => (
+                        <li key={f.cnj}>
+                          <span className="font-mono">{f.cnj}</span>: {f.motivo}
+                        </li>
+                      ))}
+                    </ul>
+                  </Aviso>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   {(["jusbr", "eproc", "manual"] as const).map((rota) =>
                     porRota.get(rota) ? (
@@ -380,13 +451,13 @@ function Nova() {
             </div>
             {pastas && pastas.length > 0 ? (
               <div className="flex min-w-0 items-center gap-1">
-                <Button variant="ghost" size="icon-sm" aria-label="Pasta anterior" onClick={() => setIndice((i) => (i - 1 + pastas.length) % pastas.length)}>
+                <Button variant="ghost" size="icon-sm" aria-label="Processo anterior" onClick={() => setIndice((i) => (i - 1 + pastas.length) % pastas.length)}>
                   <ChevronLeft />
                 </Button>
                 <span className="max-w-72 truncate text-sm text-muted-foreground" title={`${pastaAtual?.cnj ?? ""} · ${pastaAtual?.cliente ?? ""}`}>
                   {indice + 1}/{pastas.length} · {pastaAtual?.cnj ?? `CI ${pastaAtual?.ci}`}
                 </span>
-                <Button variant="ghost" size="icon-sm" aria-label="Próxima pasta" onClick={() => setIndice((i) => (i + 1) % pastas.length)}>
+                <Button variant="ghost" size="icon-sm" aria-label="Próximo processo" onClick={() => setIndice((i) => (i + 1) % pastas.length)}>
                   <ChevronRight />
                 </Button>
               </div>

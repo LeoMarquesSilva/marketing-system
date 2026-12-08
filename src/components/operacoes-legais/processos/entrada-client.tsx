@@ -1,0 +1,865 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  ArrowLeft,
+  Bot,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ClipboardList,
+  Download,
+  FileSearch,
+  FileSpreadsheet,
+  FolderInput,
+  FolderSearch,
+  Landmark,
+  LoaderCircle,
+  Send,
+  Shapes,
+  Sparkles,
+  Upload,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { EntradaDetalhe, EntradaResumo, EnvioDaLinha, ItemDaEntrada, PreviaDaEntrada } from "@/lib/processos/entrada-server";
+import type { PrazoDoProcesso } from "@/lib/processos/prazos-server";
+import { cn } from "@/lib/utils";
+import { DialogoAcao } from "../vistagem/dialogo-acao";
+import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
+import { Aviso, BarraAba, Busca, Campo, CabecalhoLista, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, campoClasse, type TomSelo } from "../vistagem/ui";
+import { AcessoProcessos } from "./acesso-processos";
+import { PainelPrazos, dataBr } from "./prazos-painel";
+import { formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
+
+/**
+ * Entrada de cliente novo (ou carteira transferida): a lista de processos do cliente vira cadastro, cada processo
+ * ganha a área (a regra sugere, a equipe confirma), a capa, os autos e a leitura de entrada (contrário, bloqueio,
+ * defesas, renúncia e prazos em curso). Os prazos aceitos vão ao robô de agendamento junto com a abertura da pasta.
+ */
+
+const BASE = "/operacoes-legais/processos/entrada";
+
+const SITUACAO_LINHA: Record<ItemDaEntrada["situacao"], { rotulo: string; tom: TomSelo }> = {
+  a_conferir: { rotulo: "A conferir", tom: "neutro" },
+  conferido: { rotulo: "Conferido", tom: "sucesso" },
+  pendencia: { rotulo: "Pendência", tom: "alerta" },
+};
+const ENVIO: Record<string, { rotulo: string; tom: TomSelo }> = {
+  fila: { rotulo: "Na fila do robô", tom: "alerta" },
+  feito: { rotulo: "Pasta aberta", tom: "sucesso" },
+  erro: { rotulo: "Erro no envio", tom: "perigo" },
+  pendente: { rotulo: "Com o cadastro (Central)", tom: "marca" },
+};
+const COR: Record<string, string> = { Vermelho: "bg-red-500", Preto: "bg-[#10293a]", Azul: "bg-blue-500", Verde: "bg-emerald-500", Amarelo: "bg-amber-400", Laranja: "bg-orange-500", Roxo: "bg-purple-500" };
+
+const prazosAbertos = (prazos: PrazoDoProcesso[]) => prazos.filter((prazo) => prazo.situacao === "sugerido" || prazo.situacao === "aceito");
+const valido = (item: ItemDaEntrada) => Boolean(item.processoId && item.cnj && item.repetidaDe === null);
+
+export function EntradasClient() {
+  return (
+    <AcessoProcessos>
+      <Entradas />
+    </AcessoProcessos>
+  );
+}
+
+export function EntradaClient({ id }: { id: string }) {
+  return (
+    <AcessoProcessos>
+      <Entrada id={id} />
+    </AcessoProcessos>
+  );
+}
+
+/* ------------------------------------------------------------------ lista */
+
+function Entradas() {
+  const [entradas, setEntradas] = useState<EntradaResumo[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [nova, setNova] = useState(false);
+
+  useEffect(() => {
+    let ativo = true;
+    processosApi.get<{ entradas: EntradaResumo[] }>("/entrada").then(
+      (resposta) => {
+        if (ativo) setEntradas(resposta.entradas);
+      },
+      (falha: unknown) => {
+        if (ativo) setErro(mensagemDeErro(falha));
+      }
+    );
+    return () => {
+      ativo = false;
+    };
+  }, []);
+
+  if (!entradas && !erro) return <Carregando rotulo="Carregando as entradas" />;
+
+  return (
+    <div className="space-y-4">
+      {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+      {nova ? <NovaEntrada onFechar={() => setNova(false)} /> : null}
+      <Painel>
+        <PainelTopo titulo="Entradas de cliente" descricao="Cada lista de processos recebida de um cliente novo (ou de uma carteira transferida), com o saneamento de entrada.">
+          {!nova ? (
+            <Button size="sm" onClick={() => setNova(true)}>
+              <Upload /> Nova entrada
+            </Button>
+          ) : null}
+        </PainelTopo>
+        {!entradas?.length ? (
+          <Vazio icone={FolderInput} titulo="Nenhuma entrada ainda">
+            Suba a lista de processos do cliente (xlsx ou csv) em Nova entrada.
+          </Vazio>
+        ) : (
+          <ul className="divide-y divide-[#e6eef0]">
+            {entradas.map((entrada) => (
+              <li key={entrada.id}>
+                <Link href={`${BASE}/${entrada.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-[#f4f7f8]">
+                  <FileSpreadsheet className="size-5 shrink-0 text-[#347796]" aria-hidden />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-[#10293a]">{entrada.nome}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[entrada.grupoCliente, entrada.arquivoNome, entrada.criadoPorNome ? `por ${entrada.criadoPorNome}` : null, formatarDataHora(entrada.criadoEm)].filter(Boolean).join(" · ")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    <Selo tom="marca">
+                      {entrada.itens} linha{entrada.itens === 1 ? "" : "s"}
+                    </Selo>
+                    {Object.entries(entrada.porSituacao).map(([situacao, n]) => (
+                      <Selo key={situacao} tom={SITUACAO_LINHA[situacao as ItemDaEntrada["situacao"]]?.tom ?? "neutro"}>
+                        {SITUACAO_LINHA[situacao as ItemDaEntrada["situacao"]]?.rotulo ?? situacao}: {n}
+                      </Selo>
+                    ))}
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Painel>
+    </div>
+  );
+}
+
+/** Subir a lista: a prévia mostra o que foi lido antes de criar a entrada. */
+function NovaEntrada({ onFechar }: { onFechar: () => void }) {
+  const router = useRouter();
+  const arquivoRef = useRef<HTMLInputElement>(null);
+  const [arquivo, setArquivo] = useState<File | null>(null);
+  const [nome, setNome] = useState("");
+  const [grupo, setGrupo] = useState("");
+  const [cliente, setCliente] = useState("");
+  const [palavras, setPalavras] = useState("");
+  const [aba, setAba] = useState("");
+  const [previa, setPrevia] = useState<PreviaDaEntrada | null>(null);
+  const [ocupado, setOcupado] = useState<"" | "previa" | "criar">("");
+  const [erro, setErro] = useState("");
+
+  const campos = () => ({ arquivo, aba, cliente, palavras });
+
+  async function verPrevia(arquivoEscolhido = arquivo, abaEscolhida = aba) {
+    if (!arquivoEscolhido) return;
+    setOcupado("previa");
+    setErro("");
+    try {
+      const resposta = await processosApi.enviarFormulario<{ previa: PreviaDaEntrada }>("/entrada", { ...campos(), arquivo: arquivoEscolhido, aba: abaEscolhida, previa: "1" });
+      setPrevia(resposta.previa);
+      setAba(resposta.previa.aba);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    } finally {
+      setOcupado("");
+    }
+  }
+
+  async function criar() {
+    if (!arquivo) return;
+    setOcupado("criar");
+    setErro("");
+    try {
+      const resposta = await processosApi.enviarFormulario<{ criada: { id: string } }>("/entrada", { ...campos(), nome, grupo });
+      router.push(`${BASE}/${resposta.criada.id}`);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+      setOcupado("");
+    }
+  }
+
+  const totais = previa?.totais;
+
+  return (
+    <Painel>
+      <PainelTopo titulo="Nova entrada de cliente" descricao="A lista do cliente: o sistema acha as colunas (processo, autor, réu, valor, observação), corrige o CNJ pelo dígito verificador, marca os repetidos e guarda a cor de cada linha.">
+        <Button size="sm" variant="ghost" onClick={onFechar} disabled={Boolean(ocupado)}>
+          Fechar
+        </Button>
+      </PainelTopo>
+      <div className="space-y-4 p-4">
+        <div className="grid gap-3 md:grid-cols-2">
+          <Campo rotulo="Nome da entrada" dica="Ex.: Cliente — transferência 12/2026">
+            <Input value={nome} onChange={(evento) => setNome(evento.target.value)} />
+          </Campo>
+          <Campo rotulo="Grupo do cliente" dica="Como no VIOS; entra no recorte de todas as áreas.">
+            <Input value={grupo} onChange={(evento) => setGrupo(evento.target.value)} />
+          </Campo>
+          <Campo rotulo="Cliente (nome como no VIOS)" dica="Vai para a abertura da pasta.">
+            <Input value={cliente} onChange={(evento) => setCliente(evento.target.value)} />
+          </Campo>
+          <Campo rotulo="Como o cliente aparece nas partes" dica="Palavras separadas por vírgula; acham o polo do cliente (autor ou réu).">
+            <Input value={palavras} onChange={(evento) => setPalavras(evento.target.value)} placeholder="Ex.: nome curto, sigla" />
+          </Campo>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={arquivoRef}
+            type="file"
+            accept=".xlsx,.xlsm,.xls,.csv"
+            className="hidden"
+            onChange={(evento) => {
+              const escolhido = evento.target.files?.[0] ?? null;
+              setArquivo(escolhido);
+              setPrevia(null);
+              setAba("");
+              if (escolhido) void verPrevia(escolhido, "");
+              evento.target.value = "";
+            }}
+          />
+          <Button variant="outline" onClick={() => arquivoRef.current?.click()} disabled={Boolean(ocupado)}>
+            {ocupado === "previa" ? <LoaderCircle className="animate-spin" /> : <Upload />} {arquivo ? "Trocar a lista" : "Escolher a lista do cliente"}
+          </Button>
+          {arquivo ? <span className="text-sm text-muted-foreground">{arquivo.name}</span> : null}
+          {previa && previa.abas.length > 1 ? (
+            <select className={cn(campoClasse, "w-auto")} value={aba} onChange={(evento) => void verPrevia(arquivo, evento.target.value)} aria-label="Aba da planilha">
+              {previa.abas.map((nomeAba) => (
+                <option key={nomeAba} value={nomeAba}>
+                  {nomeAba}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {arquivo && previa ? (
+            <Button variant="outline" size="sm" onClick={() => void verPrevia()} disabled={Boolean(ocupado)}>
+              Refazer a prévia
+            </Button>
+          ) : null}
+        </div>
+        {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+        {previa && totais ? (
+          <div className="space-y-3">
+            <Indicadores>
+              <Indicador icone={ClipboardList} rotulo="Processos" valor={totais.processos}>
+                {totais.linhas} linhas · {totais.repetidas} repetida{totais.repetidas === 1 ? "" : "s"}
+              </Indicador>
+              <Indicador icone={FolderSearch} rotulo="Já no cadastro" valor={totais.jaCadastrados}>
+                {totais.comPasta} com pasta no VIOS
+              </Indicador>
+              <Indicador icone={Shapes} rotulo="Polo do cliente" valor={`${totais.ativo} / ${totais.passivo}`}>
+                ativo / passivo · {totais.semPolo} a conferir
+              </Indicador>
+              <Indicador icone={FileSearch} rotulo="Números com problema" valor={totais.invalidas} tom={totais.invalidas ? "alerta" : "sucesso"}>
+                {totais.corrigidas} corrigido{totais.corrigidas === 1 ? "" : "s"} pelo dígito
+              </Indicador>
+            </Indicadores>
+            <p className="text-xs text-muted-foreground">
+              Colunas achadas: {Object.entries(previa.colunas).map(([chave, coluna]) => `${chave} → ${String(coluna)}`).join(" · ") || "nenhuma"}
+              {Object.keys(totais.porCor ?? {}).length ? ` · cores: ${Object.entries(totais.porCor).map(([cor, n]) => `${cor} ${n}`).join(", ")}` : ""}
+            </p>
+            {previa.avisos.map((aviso) => (
+              <Aviso key={aviso} tom="alerta">
+                {aviso}
+              </Aviso>
+            ))}
+            <div className="max-h-80 overflow-auto rounded-md border border-[#e6eef0]">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-[#f4f7f8] text-muted-foreground">
+                  <tr>
+                    <th className="px-2 py-1.5">Linha</th>
+                    <th className="px-2 py-1.5">Processo</th>
+                    <th className="px-2 py-1.5">Autor</th>
+                    <th className="px-2 py-1.5">Réu</th>
+                    <th className="px-2 py-1.5">Polo</th>
+                    <th className="px-2 py-1.5">Observação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {previa.amostra.slice(0, 60).map((linha) => (
+                    <tr key={linha.linha} className="border-t border-[#e6eef0]">
+                      <td className="px-2 py-1 tabular-nums">{linha.linha}</td>
+                      <td className="px-2 py-1 tabular-nums">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className={cn("size-2 rounded-full", COR[linha.cor] ?? "bg-slate-300")} title={linha.cor} />
+                          {linha.cnj ?? linha.numeroOriginal ?? "—"}
+                        </span>
+                      </td>
+                      <td className="max-w-48 truncate px-2 py-1">{linha.autor}</td>
+                      <td className="max-w-48 truncate px-2 py-1">{linha.reu}</td>
+                      <td className="px-2 py-1">{linha.polo === "ativo" ? "Ativo" : linha.polo === "passivo" ? "Passivo" : "—"}</td>
+                      <td className="px-2 py-1">
+                        {linha.repetidaDe !== null ? `Repetido (linha ${linha.repetidaDe})` : linha.problema ? "Número inválido" : linha.cnjCorrigido ? "Corrigido pelo dígito" : linha.jaCadastrado ? `Já no cadastro${linha.jaCadastrado.ci ? ` (CI ${linha.jaCadastrado.ci})` : ""}` : ""}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex justify-end">
+              <Button onClick={() => void criar()} disabled={Boolean(ocupado) || !nome.trim()} title={!nome.trim() ? "Dê um nome à entrada" : undefined}>
+                {ocupado === "criar" ? <LoaderCircle className="animate-spin" /> : <Check />} Criar a entrada com {totais.processos} processo{totais.processos === 1 ? "" : "s"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </Painel>
+  );
+}
+
+/* ---------------------------------------------------------------- detalhe */
+
+type Etapa = "" | "capas" | "classificar" | "autos" | "ler" | "area" | "enviar" | "excel";
+
+function Entrada({ id }: { id: string }) {
+  const [entrada, setEntrada] = useState<EntradaDetalhe | null>(null);
+  const [erro, setErro] = useState("");
+  const [feito, setFeito] = useState("");
+  const [etapa, setEtapa] = useState<Etapa>("");
+  const [progresso, setProgresso] = useState("");
+  const [selecao, setSelecao] = useState<Set<string>>(new Set());
+  const [aberto, setAberto] = useState<string | null>(null);
+  const [busca, setBusca] = useState("");
+  const [area, setArea] = useState("");
+  const [situacao, setSituacao] = useState("");
+  const [cor, setCor] = useState("");
+  const [filtroPrazo, setFiltroPrazo] = useState("");
+  const [envio, setEnvio] = useState(false);
+  const [areaEscolhida, setAreaEscolhida] = useState("");
+
+  const carregar = useCallback(async () => {
+    try {
+      const resposta = await processosApi.get<{ entrada: EntradaDetalhe }>(`/entrada/${id}`);
+      setEntrada(resposta.entrada);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void carregar();
+  }, [carregar]);
+
+  const itens = useMemo(() => entrada?.itens ?? [], [entrada]);
+  const validos = useMemo(() => itens.filter(valido), [itens]);
+
+  const filtrados = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+    const digitos = busca.replace(/\D/g, "");
+    return itens.filter((item) => {
+      if (area && (item.area ?? "Sem área") !== area) return false;
+      if (situacao && item.situacao !== situacao) return false;
+      if (cor && item.cor !== cor) return false;
+      const abertos = prazosAbertos(item.prazos);
+      if (filtroPrazo === "sugerido" && !abertos.some((prazo) => prazo.situacao === "sugerido")) return false;
+      if (filtroPrazo === "aceito" && !abertos.some((prazo) => prazo.situacao === "aceito")) return false;
+      if (filtroPrazo === "sem" && abertos.length) return false;
+      if (!termo) return true;
+      if (digitos.length >= 4 && (item.cnj ?? item.numeroOriginal ?? "").replace(/\D/g, "").includes(digitos)) return true;
+      return [item.dadosOriginais.autor, item.dadosOriginais.reu, item.classe].some((valor) => typeof valor === "string" && valor.toLowerCase().includes(termo));
+    });
+  }, [itens, busca, area, situacao, cor, filtroPrazo]);
+
+  async function rodar(acao: Etapa, corpo: Record<string, unknown>, repetir?: (resultado: Record<string, unknown>) => boolean, mensagem?: (resultado: Record<string, unknown>) => string) {
+    setEtapa(acao);
+    setErro("");
+    setFeito("");
+    try {
+      let resultado: Record<string, unknown> = {};
+      for (let rodada = 1; rodada <= 40; rodada += 1) {
+        resultado = (await processosApi.post<{ resultado: Record<string, unknown> }>(`/entrada/${id}`, { acao, ...corpo })).resultado;
+        if (!repetir?.(resultado)) break;
+        setProgresso(`Rodada ${rodada}: faltam ${String(resultado.restantes)}…`);
+      }
+      setFeito(mensagem?.(resultado) ?? "Feito.");
+      await carregar();
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    } finally {
+      setEtapa("");
+      setProgresso("");
+    }
+  }
+
+  const escolhidos = () => (selecao.size ? [...selecao] : null);
+
+  async function enviar(tipoAcao: string) {
+    setEtapa("enviar");
+    setErro("");
+    setFeito("");
+    try {
+      const { resultado } = await processosApi.post<{ resultado: { item: string; situacao: string; erro: string | null }[] }>(`/entrada/${id}`, { acao: "enviar", itens: [...selecao], tipoAcao: tipoAcao || null });
+      const erros = resultado.filter((linha) => linha.situacao === "erro");
+      const ok = resultado.length - erros.length;
+      setFeito(`${ok} linha${ok === 1 ? "" : "s"} mandada${ok === 1 ? "" : "s"} ao robô de agendamento (abertura da pasta + prazos aceitos).`);
+      if (erros.length) {
+        const porLinha = new Map(itens.map((item) => [item.id, item]));
+        setErro(erros.map((linha) => `Linha ${porLinha.get(linha.item)?.linha ?? "?"}: ${linha.erro}`).join(" · "));
+      }
+      setEnvio(false);
+      setSelecao(new Set());
+      await carregar();
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    } finally {
+      setEtapa("");
+    }
+  }
+
+  async function baixar() {
+    setEtapa("excel");
+    setErro("");
+    try {
+      await processosApi.baixarEntrada(id);
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    } finally {
+      setEtapa("");
+    }
+  }
+
+  if (!entrada && !erro) return <Carregando rotulo="Carregando a entrada" />;
+  if (!entrada) return <Aviso tom="erro">{erro}</Aviso>;
+
+  const porArea = new Map<string, number>();
+  for (const item of validos) porArea.set(item.area ?? "Sem área", (porArea.get(item.area ?? "Sem área") ?? 0) + 1);
+  const confirmadas = validos.filter((item) => item.areaConfirmadaEm).length;
+  const comAutos = validos.filter((item) => item.autos.documentos > 0).length;
+  const sugeridos = validos.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "sugerido").length, 0);
+  const aceitos = validos.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "aceito").length, 0);
+  const vencidos = validos.filter((item) => prazosAbertos(item.prazos).some((prazo) => prazo.calculo?.faixa === "vencido" || prazo.calculo?.faixa === "ate_5_dias")).length;
+  const enviados = validos.filter((item) => item.envio).length;
+  const cores = [...new Set(itens.map((item) => item.cor).filter(Boolean))];
+  const ocupado = Boolean(etapa);
+  const opcoesArea: OpcaoSeletor[] = [...porArea.entries()].sort((a, b) => b[1] - a[1]).map(([valor, contagem]) => ({ valor, rotulo: valor, contagem }));
+  const todasSelecionadas = filtrados.length > 0 && filtrados.every((item) => selecao.has(item.id));
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button asChild variant="ghost" size="sm">
+          <Link href={BASE}>
+            <ArrowLeft /> Entradas
+          </Link>
+        </Button>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold text-[#10293a]">{entrada.nome}</h1>
+          <p className="truncate text-xs text-muted-foreground">
+            {[entrada.cliente ? `Cliente: ${entrada.cliente}` : "Cliente não informado (precisa para abrir a pasta)", entrada.grupoCliente, entrada.arquivoNome, entrada.criadoPorNome ? `por ${entrada.criadoPorNome}` : null].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void baixar()} disabled={ocupado}>
+          {etapa === "excel" ? <LoaderCircle className="animate-spin" /> : <Download />} Excel da entrada
+        </Button>
+      </div>
+
+      <Indicadores>
+        <Indicador icone={ClipboardList} rotulo="Processos" valor={validos.length}>
+          {[...porArea.entries()].map(([nome, n]) => `${nome}: ${n}`).join(" · ")}
+        </Indicador>
+        <Indicador icone={Shapes} rotulo="Áreas confirmadas" valor={`${confirmadas}/${validos.length}`} tom={confirmadas === validos.length ? "sucesso" : "neutro"}>
+          a regra sugere, a equipe confirma
+        </Indicador>
+        <Indicador icone={CalendarClock} rotulo="Prazos a decidir" valor={sugeridos} tom={sugeridos ? "alerta" : "neutro"}>
+          {aceitos} aceito{aceitos === 1 ? "" : "s"} · {vencidos} vencido{vencidos === 1 ? "" : "s"} ou em até 5 dias
+        </Indicador>
+        <Indicador icone={Bot} rotulo="Com o robô" valor={enviados}>
+          {comAutos} com autos
+        </Indicador>
+      </Indicadores>
+
+      <Painel>
+        <PainelTopo titulo="Etapas" descricao="Na ordem: capa (classe e assuntos pelo DataJud, que refinam a área), autos, leitura de entrada pela IA, conferência das áreas e dos prazos, e o envio ao robô de agendamento.">
+          {progresso ? <span className="text-xs text-muted-foreground">{progresso}</span> : null}
+        </PainelTopo>
+        <div className="flex flex-wrap gap-2 p-4">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={ocupado}
+            onClick={() =>
+              void rodar(
+                "capas",
+                {},
+                (resultado) => Number(resultado.restantes) > 0,
+                (resultado) => `Capas completas. ${String(resultado.semDataJud ?? 0)} sem resposta do DataJud.`
+              )
+            }
+          >
+            {etapa === "capas" ? <LoaderCircle className="animate-spin" /> : <Landmark />} 1. Completar capas
+          </Button>
+          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => void rodar("classificar", {}, undefined, (resultado) => `Áreas reclassificadas: ${String(resultado.alteradas)} mudaram (as confirmadas ficam).`)}>
+            {etapa === "classificar" ? <LoaderCircle className="animate-spin" /> : <Shapes />} Reaplicar a regra de área
+          </Button>
+          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => void rodar("autos", { itens: escolhidos() }, undefined, () => "Autos pedidos ao robô. Acompanhe em Robô de autos.")}>
+            {etapa === "autos" ? <LoaderCircle className="animate-spin" /> : <FolderSearch />} 2. Pedir autos{selecao.size ? ` (${selecao.size})` : ""}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={ocupado}
+            onClick={() =>
+              void rodar(
+                "ler",
+                { itens: escolhidos() },
+                (resultado) => Number(resultado.restantes) > 0,
+                (resultado) =>
+                  `Leitura feita: ${String(resultado.lidas)} processo(s), ${String(resultado.prazos)} prazo(s) sugerido(s), ${String(resultado.sugestoes)} sugestão(ões) de campos.${Array.isArray(resultado.falhas) && resultado.falhas.length ? ` Falhas: ${resultado.falhas.join("; ")}` : ""}`
+              )
+            }
+          >
+            {etapa === "ler" ? <LoaderCircle className="animate-spin" /> : <Sparkles />} 3. Ler os autos (IA){selecao.size ? ` (${selecao.size})` : ""}
+          </Button>
+          <div className="flex items-center gap-1">
+            <select className={cn(campoClasse, "h-8 w-auto text-xs")} value={areaEscolhida} onChange={(evento) => setAreaEscolhida(evento.target.value)} aria-label="Área para confirmar">
+              <option value="">A sugerida de cada linha</option>
+              {entrada.areas.map((nome) => (
+                <option key={nome} value={nome}>
+                  {nome}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={ocupado || !selecao.size}
+              onClick={() => void rodar("area", { itens: [...selecao], area: areaEscolhida || null }, undefined, (resultado) => `${String(resultado.confirmadas)} área(s) confirmada(s).`).then(() => setSelecao(new Set()))}
+            >
+              {etapa === "area" ? <LoaderCircle className="animate-spin" /> : <Check />} 4. Confirmar área ({selecao.size})
+            </Button>
+          </div>
+          <Button size="sm" disabled={ocupado || !selecao.size} onClick={() => setEnvio(true)}>
+            <Send /> 5. Mandar ao robô ({selecao.size})
+          </Button>
+        </div>
+      </Painel>
+
+      {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
+      {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+
+      <BarraAba
+        resumo={
+          <span>
+            <strong className="font-semibold text-foreground tabular-nums">{filtrados.length}</strong> linha{filtrados.length === 1 ? "" : "s"}
+            {selecao.size ? ` · ${selecao.size} escolhida${selecao.size === 1 ? "" : "s"}` : ""}
+          </span>
+        }
+      >
+        <Busca value={busca} onChange={(evento) => setBusca(evento.target.value)} placeholder="CNJ, parte ou classe" aria-label="Buscar na entrada" />
+        <SeletorBusca valor={area} onChange={setArea} opcoes={opcoesArea} todos={{ rotulo: "Todas as áreas" }} rotulo="Área" className="sm:w-56" />
+        <select className={cn(campoClasse, "sm:w-40")} value={situacao} onChange={(evento) => setSituacao(evento.target.value)} aria-label="Situação">
+          <option value="">Qualquer situação</option>
+          {Object.entries(SITUACAO_LINHA).map(([valor, { rotulo }]) => (
+            <option key={valor} value={valor}>
+              {rotulo}
+            </option>
+          ))}
+        </select>
+        <select className={cn(campoClasse, "sm:w-44")} value={filtroPrazo} onChange={(evento) => setFiltroPrazo(evento.target.value)} aria-label="Prazo">
+          <option value="">Com ou sem prazo</option>
+          <option value="sugerido">Prazo a decidir</option>
+          <option value="aceito">Prazo aceito</option>
+          <option value="sem">Sem prazo em curso</option>
+        </select>
+        {cores.length > 1 ? (
+          <select className={cn(campoClasse, "sm:w-36")} value={cor} onChange={(evento) => setCor(evento.target.value)} aria-label="Cor na lista do cliente">
+            <option value="">Qualquer cor</option>
+            {cores.map((nome) => (
+              <option key={nome} value={nome}>
+                {nome} na lista
+              </option>
+            ))}
+          </select>
+        ) : null}
+      </BarraAba>
+
+      <Painel>
+        <CabecalhoLista className="hidden lg:grid lg:grid-cols-[1.5rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)_9rem] lg:items-center lg:gap-3">
+          <input
+            type="checkbox"
+            className="size-4 accent-[#347796]"
+            checked={todasSelecionadas}
+            onChange={() => setSelecao(todasSelecionadas ? new Set() : new Set(filtrados.filter(valido).map((item) => item.id)))}
+            aria-label="Escolher todas as linhas filtradas"
+          />
+          <span>Processo</span>
+          <span>Área</span>
+          <span>Prazos</span>
+          <span>Situação</span>
+        </CabecalhoLista>
+        {!filtrados.length ? (
+          <Vazio icone={FolderSearch} titulo="Nenhuma linha com esses filtros" />
+        ) : (
+          <ul className="divide-y divide-[#e6eef0]">
+            {filtrados.map((item) => (
+              <LinhaDaEntrada
+                key={item.id}
+                item={item}
+                areas={entrada.areas}
+                escolhida={selecao.has(item.id)}
+                aberta={aberto === item.id}
+                onEscolher={() =>
+                  setSelecao((atual) => {
+                    const proxima = new Set(atual);
+                    if (proxima.has(item.id)) proxima.delete(item.id);
+                    else proxima.add(item.id);
+                    return proxima;
+                  })
+                }
+                onAbrir={() => setAberto((atual) => (atual === item.id ? null : item.id))}
+                onAlterar={async (corpo) => {
+                  setErro("");
+                  try {
+                    await processosApi.post(`/entrada/${id}`, corpo);
+                    await carregar();
+                  } catch (falha) {
+                    setErro(mensagemDeErro(falha));
+                  }
+                }}
+                onFeito={setFeito}
+                onPrazos={(prazos) => setEntrada((atual) => (atual ? { ...atual, itens: atual.itens.map((linha) => (linha.id === item.id ? { ...linha, prazos } : linha)) } : atual))}
+              />
+            ))}
+          </ul>
+        )}
+      </Painel>
+
+      <DialogoEnvio aberto={envio} ocupado={etapa === "enviar"} itens={itens.filter((item) => selecao.has(item.id))} onFechar={() => setEnvio(false)} onEnviar={(tipoAcao) => void enviar(tipoAcao)} />
+    </div>
+  );
+}
+
+function LinhaDaEntrada({
+  item,
+  areas,
+  escolhida,
+  aberta,
+  onEscolher,
+  onAbrir,
+  onAlterar,
+  onFeito,
+  onPrazos,
+}: {
+  item: ItemDaEntrada;
+  areas: string[];
+  escolhida: boolean;
+  aberta: boolean;
+  onEscolher: () => void;
+  onAbrir: () => void;
+  onAlterar: (corpo: Record<string, unknown>) => Promise<void>;
+  onFeito: (mensagem: string) => void;
+  onPrazos: (prazos: PrazoDoProcesso[]) => void;
+}) {
+  const [pendencia, setPendencia] = useState(item.pendencia ?? "");
+  const abertos = prazosAbertos(item.prazos);
+  const sugeridos = abertos.filter((prazo) => prazo.situacao === "sugerido").length;
+  const proximo = abertos.filter((prazo) => prazo.dataFatal).sort((a, b) => String(a.dataFatal).localeCompare(String(b.dataFatal)))[0];
+  const envio = item.envio as (EnvioDaLinha & Record<string, unknown>) | null;
+  const selo = envio ? ENVIO[envio.situacao] : null;
+  const partes = [item.dadosOriginais.autor, item.dadosOriginais.reu].filter((valor): valor is string => typeof valor === "string" && Boolean(valor)).join(" × ");
+  const pode = valido(item);
+
+  return (
+    <li className={cn(escolhida && "bg-[#f2fbfb]")}>
+      <div className="grid gap-2 px-4 py-3 lg:grid-cols-[1.5rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)_9rem] lg:items-center lg:gap-3">
+        <input type="checkbox" className="size-4 accent-[#347796]" checked={escolhida} disabled={!pode} onChange={onEscolher} aria-label={`Escolher a linha ${item.linha}`} />
+        <button type="button" className="flex min-w-0 items-start gap-2 text-left" onClick={onAbrir} aria-expanded={aberta}>
+          {aberta ? <ChevronDown className="mt-0.5 size-4 shrink-0" /> : <ChevronRight className="mt-0.5 size-4 shrink-0" />}
+          <span className="min-w-0">
+            <span className="flex items-center gap-1.5 text-sm font-semibold tabular-nums text-[#10293a]">
+              <span className={cn("size-2 shrink-0 rounded-full", COR[item.cor] ?? "bg-slate-300")} title={`${item.cor} na lista do cliente`} />
+              {item.cnj ?? item.numeroOriginal ?? "Sem número"}
+            </span>
+            <span className="block truncate text-xs text-muted-foreground">
+              Linha {item.linha}
+              {item.processo?.ci ? ` · CI ${item.processo.ci}` : ""}
+              {item.polo ? ` · cliente no polo ${item.polo}` : ""} · {partes || "partes não informadas"}
+            </span>
+          </span>
+        </button>
+        <div className="min-w-0">
+          {item.area ? (
+            <Selo tom={item.areaConfirmadaEm ? "sucesso" : "ia"} titulo={item.areaMotivo ?? undefined}>
+              {item.area}
+              {item.areaConfirmadaEm ? "" : " (sugerida)"}
+            </Selo>
+          ) : (
+            <Selo tom="neutro">Sem área</Selo>
+          )}
+          <p className="truncate text-xs text-muted-foreground" title={item.classe ?? undefined}>
+            {item.classe ?? "Classe: completar a capa"}
+          </p>
+        </div>
+        <div className="min-w-0 text-xs">
+          {abertos.length ? (
+            <>
+              <p className="font-medium text-[#10293a]">
+                {abertos.length} em curso{sugeridos ? ` · ${sugeridos} a decidir` : ""}
+              </p>
+              {proximo ? <p className="text-muted-foreground">Fatal {dataBr(proximo.dataFatal)}</p> : null}
+            </>
+          ) : (
+            <span className="text-muted-foreground">{item.autos.documentos ? "Sem prazo em curso" : item.autos.pedidoAberto ? "Autos pedidos" : "Sem autos"}</span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1">
+          <Selo tom={SITUACAO_LINHA[item.situacao].tom}>{SITUACAO_LINHA[item.situacao].rotulo}</Selo>
+          {selo ? (
+            <Selo tom={selo.tom} titulo={envio?.erro ? String(envio.erro) : undefined}>
+              {selo.rotulo}
+            </Selo>
+          ) : null}
+        </div>
+      </div>
+
+      {aberta ? (
+        <div className="space-y-4 border-t border-[#e6eef0] bg-[#fafcfc] px-4 py-4">
+          <div className="grid gap-4 lg:grid-cols-3">
+            <div className="space-y-2 text-sm">
+              <p className="font-medium text-[#10293a]">Área</p>
+              <p className="text-xs text-muted-foreground">{item.areaMotivo ?? "Sem motivo registrado."}</p>
+              {item.areaConfirmadaEm ? (
+                <p className="text-xs text-muted-foreground">
+                  Confirmada por {item.areaConfirmadaPorNome ?? "—"} em {formatarDataHora(item.areaConfirmadaEm)}
+                </p>
+              ) : null}
+              {pode ? (
+                <select
+                  className={campoClasse}
+                  value=""
+                  onChange={(evento) => {
+                    if (evento.target.value) void onAlterar({ acao: "area", itens: [item.id], area: evento.target.value === "__sugerida" ? null : evento.target.value });
+                  }}
+                  aria-label="Confirmar a área desta linha"
+                >
+                  <option value="">Confirmar ou trocar a área…</option>
+                  {item.area ? <option value="__sugerida">Confirmar {item.area}</option> : null}
+                  {areas
+                    .filter((nome) => nome !== item.area)
+                    .map((nome) => (
+                      <option key={nome} value={nome}>
+                        Trocar para {nome}
+                      </option>
+                    ))}
+                </select>
+              ) : null}
+            </div>
+            <div className="space-y-2 text-sm">
+              <p className="font-medium text-[#10293a]">Polo do cliente e conferência</p>
+              <select className={campoClasse} value={item.polo ?? ""} onChange={(evento) => void onAlterar({ acao: "item", item: item.id, polo: evento.target.value || null })} aria-label="Polo do cliente">
+                <option value="">Polo a conferir</option>
+                <option value="ativo">Ativo (o cliente é autor / credor)</option>
+                <option value="passivo">Passivo (o cliente é réu / devedor)</option>
+              </select>
+              <select className={campoClasse} value={item.situacao} onChange={(evento) => void onAlterar({ acao: "item", item: item.id, situacao: evento.target.value })} aria-label="Situação da linha">
+                {Object.entries(SITUACAO_LINHA).map(([valor, { rotulo }]) => (
+                  <option key={valor} value={valor}>
+                    {rotulo}
+                  </option>
+                ))}
+              </select>
+              <div className="flex gap-2">
+                <Input value={pendencia} onChange={(evento) => setPendencia(evento.target.value)} placeholder="Pendência (o que falta)" />
+                <Button size="sm" variant="outline" disabled={pendencia === (item.pendencia ?? "")} onClick={() => void onAlterar({ acao: "item", item: item.id, pendencia, ...(pendencia.trim() ? { situacao: "pendencia" } : {}) })}>
+                  Salvar
+                </Button>
+              </div>
+            </div>
+            <div className="space-y-2 text-sm">
+              <p className="font-medium text-[#10293a]">Cadastro</p>
+              <ul className="space-y-0.5 text-xs text-muted-foreground">
+                <li>Ação: {item.processo?.acao ?? "— (precisa para abrir a pasta)"}</li>
+                <li>Órgão: {[item.processo?.orgao, item.processo?.cidade, item.processo?.uf].filter(Boolean).join(" · ") || "—"}</li>
+                <li>Último andamento: {item.processo?.ultimoAndamentoData ? `${dataBr(item.processo.ultimoAndamentoData)} — ` : ""}{item.processo?.ultimoAndamento ?? "—"}</li>
+                <li>Autos: {item.autos.documentos ? `${item.autos.documentos} documento(s)` : item.autos.pedidoAberto ? "pedidos ao robô" : "não baixados"}</li>
+                {typeof item.dadosOriginais.observacao === "string" && item.dadosOriginais.observacao ? <li>Observação do cliente: {item.dadosOriginais.observacao}</li> : null}
+                {envio?.pastaCi ? <li>Pasta aberta: CI {String(envio.pastaCi)}</li> : null}
+                {envio?.erro ? <li className="text-red-700">Robô: {String(envio.erro)}</li> : null}
+              </ul>
+              {item.processoId ? (
+                <Button asChild size="sm" variant="outline">
+                  <Link href={`/operacoes-legais/processos/${item.processoId}?de=entrada`}>Abrir a ficha (campos da entrada e sugestões)</Link>
+                </Button>
+              ) : null}
+            </div>
+          </div>
+          {item.processoId ? (
+            <div className="rounded-md border border-[#e6eef0] bg-white">
+              <PainelPrazos processoId={item.processoId} area={item.area} semMoldura onFeito={onFeito} onPrazos={onPrazos} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/** O envio ao robô: o que vai (abertura da pasta + prazos aceitos) e o que ainda impede cada linha. */
+function DialogoEnvio({
+  aberto,
+  ocupado,
+  itens,
+  onFechar,
+  onEnviar,
+}: {
+  aberto: boolean;
+  ocupado: boolean;
+  itens: ItemDaEntrada[];
+  onFechar: () => void;
+  onEnviar: (tipoAcao: string) => void;
+}) {
+  const [tipoAcao, setTipoAcao] = useState("");
+  const semArea = itens.filter((item) => !item.areaConfirmadaEm).length;
+  const semAcao = itens.filter((item) => !item.processo?.acao).length;
+  const jaFoi = itens.filter((item) => item.envio && ["fila", "feito"].includes(String((item.envio as Record<string, unknown>).situacao))).length;
+  const aceitos = itens.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "aceito").length, 0);
+  const sugeridos = itens.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "sugerido").length, 0);
+
+  return (
+    <DialogoAcao
+      aberto={aberto}
+      onFechar={onFechar}
+      ocupado={ocupado}
+      icone={Send}
+      titulo={`Mandar ${itens.length} linha${itens.length === 1 ? "" : "s"} ao robô de agendamento`}
+      descricao="Para cada processo, um pedido na Central de Solicitações com a abertura da pasta (área, cliente, ação) e os prazos aceitos como tarefas de Prazo, com a fatal e o fluxo. Não vem de publicação: nada é vinculado a publicação."
+      rodape={
+        <>
+          <Button variant="ghost" onClick={onFechar} disabled={ocupado}>
+            Cancelar
+          </Button>
+          <Button onClick={() => onEnviar(tipoAcao)} disabled={ocupado || !itens.length}>
+            {ocupado ? <LoaderCircle className="animate-spin" /> : <Send />} Mandar ao robô
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        <ul className="list-disc space-y-1 pl-5 text-[#10293a]">
+          <li>
+            {aceitos} prazo{aceitos === 1 ? "" : "s"} aceito{aceitos === 1 ? "" : "s"} vai{aceitos === 1 ? "" : "ão"} como agendamento.
+          </li>
+          {sugeridos ? <li className="text-amber-800">{sugeridos} prazo{sugeridos === 1 ? "" : "s"} ainda a decidir não vai{sugeridos === 1 ? "" : "ão"}: aceite antes, ou mande depois só o prazo.</li> : null}
+          {semArea ? <li className="text-red-700">{semArea} linha{semArea === 1 ? "" : "s"} sem área confirmada: volta{semArea === 1 ? "" : "m"} com erro.</li> : null}
+          {jaFoi ? <li className="text-muted-foreground">{jaFoi} já foi{jaFoi === 1 ? "" : "ram"} ao robô e fica{jaFoi === 1 ? "" : "m"} de fora.</li> : null}
+        </ul>
+        <Campo rotulo="Ação (lista do VIOS)" dica={semAcao ? `${semAcao} linha${semAcao === 1 ? "" : "s"} sem ação no cadastro: usa esta. As demais ficam com a do cadastro.` : "Todas as linhas já têm a ação no cadastro; deixe em branco."}>
+          <Input value={tipoAcao} onChange={(evento) => setTipoAcao(evento.target.value)} placeholder="Ex.: Execução de Título Extrajudicial" />
+        </Campo>
+      </div>
+    </DialogoAcao>
+  );
+}

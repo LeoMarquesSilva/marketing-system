@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Calculator, FileDown, LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CRITERIO_DA_MEMORIA, formatarData, formatarReal, type MemoriaDoCalculo } from "@/lib/processos/rec-credito";
+import { CRITERIO_DA_MEMORIA, formatarData, formatarReal, valoresDaMemoria, type MemoriaDoCalculo } from "@/lib/processos/rec-credito";
 import type { IdentificacaoDoProcesso } from "@/lib/processos/memoria-pdf";
 import type { ProcessoDetalhe } from "@/lib/processos/types";
 import { cn } from "@/lib/utils";
@@ -13,7 +13,7 @@ import { Aviso } from "../vistagem/ui";
 const percentual = (valor: number) => `${valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}%`;
 const fator = (valor: number) => valor.toLocaleString("pt-BR", { minimumFractionDigits: 6, maximumFractionDigits: 6 });
 
-/** CNJ, CI, cliente e devedor (marcado como tal; sem marca, as partes do polo passivo) para o topo do PDF. */
+/** CNJ, CI, cliente e devedor (marcado como tal; sem marca, as partes do polo passivo) e os valores do processo, para o topo da memória e do PDF. */
 export function identificacaoDoProcesso(processo: ProcessoDetalhe): IdentificacaoDoProcesso {
   const texto = (chave: string) => {
     const valor = processo.valores[chave];
@@ -21,7 +21,13 @@ export function identificacaoDoProcesso(processo: ProcessoDetalhe): Identificaca
   };
   const marcados = processo.partes.filter((parte) => parte.devedor);
   const devedores = marcados.length ? marcados : processo.partes.filter((parte) => parte.polo === "passivo" && parte.papel === "parte");
-  return { cnj: texto("cnj"), ci: texto("ci"), cliente: texto("cliente"), devedor: devedores.map((parte) => parte.nome).join("; ") || null };
+  return {
+    cnj: texto("cnj"),
+    ci: texto("ci"),
+    cliente: texto("cliente"),
+    devedor: devedores.map((parte) => parte.nome).join("; ") || null,
+    valores: processo.valorAcaoTjsp ? valoresDaMemoria(processo.valores, processo.valorAcaoTjsp, processo.titulosRecCredito) : [],
+  };
 }
 
 /**
@@ -89,6 +95,22 @@ export function ValorAtualizado({
             </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            {processo.valores?.length ? (
+              <section aria-label="Valores do processo">
+                <p className="text-xs font-semibold uppercase text-[#285f7a]">Valores do processo</p>
+                <dl className="mt-1.5 grid gap-x-6 gap-y-2.5 rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                  {processo.valores.map((item) => (
+                    <div key={item.rotulo} className="min-w-0">
+                      <dt className={cn("text-[11px] text-[#285f7a]", item.destaque && "font-semibold")}>{item.rotulo}</dt>
+                      <dd className={cn("text-sm tabular-nums", item.valor === null ? "text-muted-foreground" : "font-medium text-foreground", item.destaque && "font-semibold text-[#10293a]")}>
+                        {item.valor === null ? "—" : formatarReal(item.valor)}
+                      </dd>
+                      {item.nota ? <dd className="text-[11px] leading-snug text-muted-foreground">{item.nota}</dd> : null}
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ) : null}
             <div className="overflow-x-auto rounded-md border border-[#e6eef0]">
               <table className="w-full min-w-[44rem] text-sm">
                 <thead className="bg-[#f7fbfc] text-xs text-muted-foreground">

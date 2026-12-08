@@ -1,6 +1,6 @@
 import "server-only";
 
-import { acordoNaCarteira, recebidoEmAcordos } from "./acordos";
+import { acordoNaCarteira, levantamentosDosAcordos, recebidoEmAcordos } from "./acordos";
 import { acordosPorProcesso, carregarAcordos } from "./acordos-dados";
 import { ProcessosError } from "./errors";
 import { carregarTabelaTjsp, situacaoDosIndices } from "./indices-server";
@@ -8,10 +8,12 @@ import { chaveDaOpcao } from "./opcoes";
 import { incluirOpcao } from "./opcoes-server";
 import { registrarNoHistorico } from "./processos-server";
 import {
+  ROTULO_DO_ITEM,
   SEM_ATUALIZACAO,
   TABELA_DO_ITEM,
   atualizacaoDosAutos,
   calcularCredito,
+  creditoNaRj,
   colunasDoItem,
   descreverItem,
   linhaDaCarteira,
@@ -28,6 +30,10 @@ import {
   type Titulo,
 } from "./rec-credito";
 import { db, emLotes, falhou, type Ator } from "./server";
+import { citadoEmOutrosProcessos, montarMatch, type DevedorDoProcesso, type DevedorNoMatch, type ProcessoParaMatch } from "./match-devedores";
+import type { OrigemDado } from "./types";
+import { agruparNaCarteira } from "./vinculos";
+import { vinculosDaCarteira } from "./vinculos-server";
 
 type Linha = Record<string, unknown>;
 
@@ -114,6 +120,47 @@ async function itensPorProcesso(processos: string[] | null): Promise<Map<string,
   return mapa;
 }
 
+function paraMatch(linha: Linha, encerrado: boolean, citacoes: Citacao[]): ProcessoParaMatch {
+  return {
+    id: linha.id as string,
+    cnj: texto(linha.cnj),
+    ci: texto(linha.ci),
+    grupoCliente: texto(linha.grupo_cliente),
+    cliente: texto(linha.cliente),
+    encerrado,
+    devedores: devedoresDaLinha(linha).filter((devedor) => devedor.pessoaId),
+    citacoes,
+  };
+}
+
+const SELECAO_DO_MATCH =
+  "id, ci, cnj, grupo_cliente, cliente, area, situacao, data_encerramento, partes:proc_partes(polo, papel, devedor, pessoa:proc_pessoas(id, nome, documento, enderecos:proc_pessoa_enderecos(endereco, cidade, uf, cep, origem)))";
+
+/**
+ * Tela de match de endereços: os devedores da Rec. Crédito com mais de um processo, onde já foram citados e os endereços
+ * (cadastro e tentativas de citação de todos os processos deles). Sem o cálculo do TJSP: só partes e citações.
+ */
+export async function carregarMatch(): Promise<DevedorNoMatch[]> {
+  const processos: Linha[] = [];
+  for (let inicio = 0; ; inicio += 500) {
+    const { data, error } = await db().from("proc_processos").select(SELECAO_DO_MATCH).order("ci", { ascending: false }).range(inicio, inicio + 499);
+    if (error) falhou("carregar o match de endereços", error);
+    processos.push(...((data ?? []) as unknown as Linha[]));
+    if (!data || data.length < 500) break;
+  }
+  const doCredito = processos.filter((linha) => /recupera[cç][aã]o de cr[eé]dito/i.test(String(linha.area ?? "")));
+  const citacoes = new Map<string, Citacao[]>();
+  for (const linha of await lerTabela("citacao", doCredito.map((item) => item.id as string))) {
+    const id = linha.processo_id as string;
+    citacoes.set(id, [...(citacoes.get(id) ?? []), paraCitacao(linha)]);
+  }
+  return montarMatch(
+    doCredito.map((linha) =>
+      paraMatch(linha, processoEncerrado({ situacao: texto(linha.situacao), dataEncerramento: texto(linha.data_encerramento) }), citacoes.get(linha.id as string) ?? [])
+    )
+  );
+}
+
 /** Itens já lançados num processo (a leitura dos autos não propõe de novo o que já está na ficha). */
 export async function itensDoProcesso(processoId: string): Promise<ItensRecCredito> {
   return (await itensPorProcesso([processoId])).get(processoId) ?? { titulos: [], citacoes: [], pedidos: [], lancamentos: [] };
@@ -124,20 +171,40 @@ function hoje(): string {
 }
 
 const SELECAO_PROCESSO =
-  "id, ci, cnj, grupo_cliente, cliente, advogado_responsavel, acao, fase, situacao, area, data_distribuicao, data_cadastro, data_encerramento, valor_acao, credito:proc_credito(valor_original, proximos_passos), partes:proc_partes(polo, papel, devedor, pessoa:proc_pessoas(nome))";
+  "id, ci, cnj, grupo_cliente, cliente, advogado_responsavel, acao, fase, situacao, area, data_distribuicao, data_cadastro, data_encerramento, valor_acao, credito:proc_credito(valor_original, proximos_passos, honorarios_percentual, multa_percentual), contencioso:proc_contencioso(tipo_insolvencia, valor_credito, classe_credito, situacao_credito), partes:proc_partes(polo, papel, devedor, pessoa:proc_pessoas(id, nome, documento))";
+
+/**
+ * Devedor: quem está marcado como tal; sem marca, as partes do polo passivo (menos "O Juízo", que o VIOS põe como parte
+ * em carta precatória). Com a pessoa, o documento e os endereços, para o match entre processos.
+ */
+function devedoresDaLinha(linha: Linha): (DevedorDoProcesso & { nome: string })[] {
+  const partes = ((linha.partes as Linha[] | null) ?? []).map((parte) => {
+    const pessoa = (Array.isArray(parte.pessoa) ? parte.pessoa[0] : parte.pessoa) as Linha | null;
+    return {
+      polo: parte.polo as string,
+      papel: parte.papel as string,
+      devedor: parte.devedor === true,
+      pessoaId: (pessoa?.id as string | undefined) ?? "",
+      nome: (pessoa?.nome as string | undefined) ?? "",
+      documento: texto(pessoa?.documento),
+      enderecos: ((pessoa?.enderecos as Linha[] | null) ?? []).map((item) => ({
+        endereco: String(item.endereco ?? ""),
+        cidade: texto(item.cidade),
+        uf: texto(item.uf),
+        cep: texto(item.cep),
+        observacao: null,
+        origem: (item.origem as OrigemDado | null) ?? "manual",
+      })),
+    };
+  });
+  const marcados = partes.filter((parte) => parte.devedor && parte.nome);
+  const lista = marcados.length ? marcados : partes.filter((parte) => parte.papel === "parte" && parte.polo === "passivo" && parte.nome && !/^o ju[ií]zo\b/i.test(parte.nome));
+  return lista.map(({ pessoaId, nome, documento, enderecos }) => ({ pessoaId, nome, documento, enderecos }));
+}
 
 function dadosDoProcesso(linha: Linha): DadosDoProcessoNaCarteira {
   const credito = (Array.isArray(linha.credito) ? linha.credito[0] : linha.credito) as Linha | null;
-  const partes = ((linha.partes as Linha[] | null) ?? []).map((parte) => ({
-    polo: parte.polo as string,
-    papel: parte.papel as string,
-    devedor: parte.devedor === true,
-    nome: ((Array.isArray(parte.pessoa) ? parte.pessoa[0] : parte.pessoa) as Linha | null)?.nome as string | undefined,
-  }));
-  // Devedor: quem está marcado como tal; sem marca, as partes do polo passivo (menos "O Juízo", que o VIOS
-  // põe como parte em carta precatória).
-  const devedores = partes.filter((parte) => parte.devedor && parte.nome);
-  const lista = devedores.length ? devedores : partes.filter((parte) => parte.papel === "parte" && parte.polo === "passivo" && parte.nome && !/^o ju[ií]zo\b/i.test(parte.nome));
+  const lista = devedoresDaLinha(linha);
   return {
     id: linha.id as string,
     ci: texto(linha.ci),
@@ -155,6 +222,9 @@ function dadosDoProcesso(linha: Linha): DadosDoProcessoNaCarteira {
     valorAcao: numero(linha.valor_acao),
     valorOriginalCadastro: numero(credito?.valor_original),
     proximosPassos: texto(credito?.proximos_passos),
+    honorariosPercentual: numero(credito?.honorarios_percentual),
+    multaPercentual: numero(credito?.multa_percentual),
+    rj: creditoNaRj((Array.isArray(linha.contencioso) ? linha.contencioso[0] : linha.contencioso) as Linha | null),
   };
 }
 
@@ -179,23 +249,40 @@ export async function carregarCarteira(ids: string[] | null = null): Promise<{ l
   }
   const doCredito = processos.filter((linha) => /recupera[cç][aã]o de cr[eé]dito/i.test(String(linha.area ?? "")));
   const idsDoCredito = doCredito.map((linha) => linha.id as string);
-  const [itens, { tabela, indicesAte }, autos, acordos] = await Promise.all([
+  const [itens, { tabela, indicesAte }, autos, acordos, vinculos] = await Promise.all([
     itensPorProcesso(ids ? idsDoCredito : null),
     tabelaEIndices(),
     autosPorProcesso(idsDoCredito),
     acordosPorProcesso(idsDoCredito),
+    vinculosDaCarteira(idsDoCredito),
   ]);
   const dia = hoje();
   const vazio: ItensRecCredito = { titulos: [], citacoes: [], pedidos: [], lancamentos: [] };
-  return {
-    linhas: doCredito.map((linha) => {
+  const cnjs = new Map(doCredito.map((linha) => [linha.id as string, texto(linha.cnj)]));
+  const linhas = doCredito.map((linha) => {
       const id = linha.id as string;
       const doProcesso = acordos.get(id) ?? [];
       return linhaDaCarteira(dadosDoProcesso(linha), itens.get(id) ?? vazio, tabela, dia, indicesAte, autos.get(id) ?? SEM_ATUALIZACAO, {
         destaque: acordoNaCarteira(doProcesso, dia),
         recebido: recebidoEmAcordos(doProcesso),
+        levantamentos: levantamentosDosAcordos(doProcesso),
       });
-    }),
+    });
+  // O devedor já citado em outro processo da carteira: a pista para o processo que ainda não teve citação.
+  const devedores = montarMatch(
+    doCredito.map((linha, i) => paraMatch(linha, linhas[i].encerrado, itens.get(linha.id as string)?.citacoes ?? []))
+  );
+  for (const linha of linhas) {
+    if (linha.encerrado || linha.citacao === "positiva") continue;
+    const outras = citadoEmOutrosProcessos(devedores, linha.id);
+    if (outras.length) linha.citadoEmOutro = outras;
+  }
+  return {
+    // O recurso ou incidente cujo principal está na carteira sai da lista e vira "+1" na linha do principal.
+    linhas: agruparNaCarteira(
+      linhas,
+      vinculos.map((vinculo) => ({ ...vinculo, cnj: cnjs.get(vinculo.vinculadoId) ?? null }))
+    ),
     indicesAte,
   };
 }
@@ -311,6 +398,22 @@ export async function excluirItem(tipo: TipoItem, itemId: string, ator: Ator): P
   if (error) falhou("excluir o item", error);
   await registrarNoHistorico(atual.processo_id as string, ROTULO_HISTORICO, descreverItem(tipo, atual), "Excluído", ator);
   return carregarRecCredito(atual.processo_id as string);
+}
+
+/**
+ * Exclui de uma vez todos os itens de um tipo do processo (o "Excluir todos" dos títulos). Cada um fica no
+ * histórico, como na exclusão de um só; o resumo diz quantos e a soma.
+ */
+export async function excluirTodos(processoId: string, tipo: TipoItem, ator: Ator): Promise<{ recCredito: RecCreditoDoProcesso; excluidos: number }> {
+  const { data, error } = await db().from(TABELA_DO_ITEM[tipo]).select(SELECAO[tipo]).eq("processo_id", processoId);
+  if (error) falhou("carregar os itens", error);
+  const atuais = (data ?? []) as unknown as Linha[];
+  if (!atuais.length) return { recCredito: await carregarRecCredito(processoId), excluidos: 0 };
+  const { error: erroExclusao } = await db().from(TABELA_DO_ITEM[tipo]).delete().eq("processo_id", processoId).in("id", atuais.map((item) => item.id as string));
+  if (erroExclusao) falhou("excluir os itens", erroExclusao);
+  const lista = atuais.map((item) => descreverItem(tipo, item)).join("\n");
+  await registrarNoHistorico(processoId, ROTULO_HISTORICO, lista, `Excluídos de uma vez: ${atuais.length} (${ROTULO_DO_ITEM[tipo].toLowerCase()})`, ator);
+  return { recCredito: await carregarRecCredito(processoId), excluidos: atuais.length };
 }
 
 /**

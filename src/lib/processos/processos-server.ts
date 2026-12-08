@@ -1,6 +1,6 @@
 import "server-only";
 
-import { COLUNAS_CONTENCIOSO, COLUNAS_CREDITO, COLUNAS_PROCESSO, COLUNAS_TRABALHISTA, campoPorChave, coagirValor, textoDoValor, type ValorCampo, type Valores } from "./campos";
+import { COLUNAS_CONTENCIOSO, COLUNAS_CREDITO, COLUNAS_ENTRADA, COLUNAS_PROCESSO, COLUNAS_TRABALHISTA, campoPorChave, coagirValor, textoDoValor, type ValorCampo, type Valores } from "./campos";
 import { ProcessosError } from "./errors";
 import { chaveNome, usuarioPorSigla } from "@/lib/vistagem/agendamento";
 import { pessoasPorNome } from "@/lib/vistagem/pessoas-server";
@@ -12,7 +12,7 @@ import { ROTULOS_DO_SANEAMENTO, calcularPreenchimento } from "./preenchimento";
 import { ehTrabalhista } from "./trabalhista";
 import { levantamentosDosAcordos } from "./acordos";
 import { carregarAcordos } from "./acordos-dados";
-import { encargosDoProcesso, memoriaDoValorDaAcao } from "./rec-credito";
+import { calcularCredito, encargosDoProcesso, memoriaDoValorDaAcao, processoEncerrado, resumoDosTitulos } from "./rec-credito";
 import { db, emLotes, falhou, gravacaoSimulada, type Ator } from "./server";
 import type { Alteracao, Contato, Endereco, EnvioVios, OrigemAlteracao, Parte, ProcessoDetalhe, ProcessoResumo, StatusEnvio } from "./types";
 
@@ -21,7 +21,7 @@ const ENVIOS_ABERTOS: StatusEnvio[] = ["pendente", "enviado", "erro"];
 const SELECAO_PARTES =
   "id, polo, papel, vinculo, devedor, referente_a, origem, ordem, created_at, pessoa:proc_pessoas(id, nome, documento, oab, observacao, enderecos:proc_pessoa_enderecos(id, endereco, cidade, uf, cep, observacao, origem, created_at), contatos:proc_pessoa_contatos(id, tipo, valor, whatsapp, observacao, origem, created_at))";
 
-const SELECAO_PROCESSO = `id, ${COLUNAS_PROCESSO.join(", ")}, itens_nao_aplicaveis, sincronizado_em, vios_editado_em, credito:proc_credito(${COLUNAS_CREDITO.join(", ")}), trabalhista:proc_trabalhista(${COLUNAS_TRABALHISTA.join(", ")}), contencioso:proc_contencioso(${COLUNAS_CONTENCIOSO.join(", ")}), trab_pedidos:proc_trab_pedidos(count), partes:proc_partes(${SELECAO_PARTES})`;
+const SELECAO_PROCESSO = `id, ${COLUNAS_PROCESSO.join(", ")}, itens_nao_aplicaveis, sincronizado_em, vios_editado_em, credito:proc_credito(${COLUNAS_CREDITO.join(", ")}), trabalhista:proc_trabalhista(${COLUNAS_TRABALHISTA.join(", ")}), contencioso:proc_contencioso(${COLUNAS_CONTENCIOSO.join(", ")}), entrada:proc_entrada_dados(${COLUNAS_ENTRADA.join(", ")}), trab_pedidos:proc_trab_pedidos(count), partes:proc_partes(${SELECAO_PARTES})`;
 
 type Linha = Record<string, unknown>;
 
@@ -93,6 +93,8 @@ function valoresDaLinha(linha: Linha): Valores {
   for (const coluna of COLUNAS_TRABALHISTA) valores[coluna] = (trabalhista?.[coluna] as ValorCampo | undefined) ?? null;
   const contencioso = um(linha.contencioso as Linha | Linha[] | null);
   for (const coluna of COLUNAS_CONTENCIOSO) valores[coluna] = (contencioso?.[coluna] as ValorCampo | undefined) ?? null;
+  const entrada = um(linha.entrada as Linha | Linha[] | null);
+  for (const coluna of COLUNAS_ENTRADA) valores[coluna] = (entrada?.[coluna] as ValorCampo | undefined) ?? null;
   return valores;
 }
 
@@ -233,17 +235,27 @@ export async function detalharProcesso(id: string): Promise<ProcessoDetalhe> {
   const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   // Trabalhista: a regra da Justiça do Trabalho no lugar da do TJSP.
   const trabalhista = ehTrabalhista(valores.area);
-  const [{ fotos, nomesDaEquipe }, indices, lancamentos, acordos, atualizacaoTrabalhista] = await Promise.all([
+  const [{ fotos, nomesDaEquipe }, indices, lancamentos, acordos, atualizacaoTrabalhista, titulos] = await Promise.all([
     equipeDoProcesso(valores),
     trabalhista ? { tabela: null, indicesAte: null } : tabelaTjspEmCache().catch(() => ({ tabela: null, indicesAte: null })),
     db().from("proc_lancamentos").select("tipo, data, valor, descricao").eq("processo_id", id),
     carregarAcordos(id),
     trabalhista ? atualizacaoTrabalhistaDoProcesso(id, valores, hoje) : null,
+    trabalhista ? { data: [], error: null } : db().from("proc_titulos").select("valor, vencimento").eq("processo_id", id),
   ]);
   if (lancamentos.error) falhou("carregar as guias e os levantamentos", lancamentos.error);
+  if (titulos.error) falhou("carregar os títulos", titulos.error);
+  // Os títulos da Rec. Crédito na memória do cálculo: valor de face, no ajuizamento e atualizado (como no painel).
+  const titulosParaCalculo = ((titulos.data ?? []) as { valor: unknown; vencimento: unknown }[]).map((titulo) => ({ valor: Number(titulo.valor), vencimento: String(titulo.vencimento) }));
+  const dataFinalDosTitulos =
+    processoEncerrado({ situacao: texto(valores.situacao), dataEncerramento: texto(valores.data_encerramento) }) && texto(valores.data_encerramento) ? (texto(valores.data_encerramento) as string) : hoje;
+  const titulosRecCredito = indices.tabela
+    ? resumoDosTitulos(titulosParaCalculo, calcularCredito(indices.tabela, titulosParaCalculo, texto(valores.data_distribuicao), dataFinalDosTitulos, indices.indicesAte))
+    : resumoDosTitulos(titulosParaCalculo, { ajuizamento: null, atual: null, avisos: [] });
   return {
     id,
     atualizacaoTrabalhista,
+    titulosRecCredito,
     valorAcaoTjsp: memoriaDoValorDaAcao(
       indices.tabela,
       valores.valor_acao,
@@ -330,6 +342,7 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
   const patchCredito: Valores = {};
   const patchTrabalhista: Valores = {};
   const patchContencioso: Valores = {};
+  const patchEntrada: Valores = {};
   const mudancas: { campo: string; anterior: string; novo: string; vios: boolean }[] = [];
 
   const alterados: Record<string, ValorCampo> = {};
@@ -348,7 +361,7 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
     const anterior = textoDoValor(item, atuais[chave]);
     const novo = textoDoValor(item, valor);
     if (anterior === novo) continue;
-    const patch = { credito: patchCredito, trabalhista: patchTrabalhista, contencioso: patchContencioso, processo: patchProcesso }[item.tabela];
+    const patch = { credito: patchCredito, trabalhista: patchTrabalhista, contencioso: patchContencioso, entrada: patchEntrada, processo: patchProcesso }[item.tabela];
     patch[chave] = valor;
     mudancas.push({ campo: chave, anterior, novo, vios: item.origem === "vios" });
   }
@@ -369,6 +382,10 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
   if (Object.keys(patchContencioso).length) {
     const { error } = await db().from("proc_contencioso").upsert({ processo_id: id, ...patchContencioso }, { onConflict: "processo_id" });
     if (error) falhou("salvar os dados do contencioso", error);
+  }
+  if (Object.keys(patchEntrada).length) {
+    const { error } = await db().from("proc_entrada_dados").upsert({ processo_id: id, ...patchEntrada }, { onConflict: "processo_id" });
+    if (error) falhou("salvar os dados da entrada do cliente", error);
   }
   const { error: erroHistorico } = await db()
     .from("proc_alteracoes")

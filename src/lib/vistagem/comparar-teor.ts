@@ -8,6 +8,59 @@ export interface Trecho {
   texto: string;
   /** Não aparece no outro texto. */
   diferente: boolean;
+  /** Id do documento do PJe neste trecho ("Sentença Id. 1c116a7"), em minúsculas (`marcarIdsDoDocumento`). */
+  id?: string;
+}
+
+/**
+ * Id do documento do PJe citado no texto ("Id. 1c116a7", "Decisão ID ea1b5fa": 7 caracteres hexadecimais com pelo menos
+ * um dígito, como `extrairIdsDocumento`), com o tipo do documento antes quando houver (Sentença, Decisão, Despacho,
+ * Acórdão). Grupo 1: o Id.
+ */
+const ID_DO_DOCUMENTO =
+  /(?:(?:Senten[çc]a|Decis[ãa]o(?:\s+interlocut[óo]ria)?|Despacho|Ac[óo]rd[ãa]o|Certid[ãa]o|Ato\s+ordinat[óo]rio)\s*[-–:,]?\s*)?\bId\.?\s*:?\s*((?=[0-9a-f]*\d)[0-9a-f]{7})\b/gi;
+
+/** Ids de documento do PJe no texto, em minúsculas e sem repetir (para a tela; sem depender do servidor). */
+export function idsDoDocumento(texto: string): string[] {
+  return [...new Set([...texto.matchAll(ID_DO_DOCUMENTO)].map((achado) => achado[1].toLowerCase()))];
+}
+
+/**
+ * Separa nos trechos de cada parágrafo o Id do documento do PJe (com o tipo do documento antes, "Sentença Id. 1c116a7"),
+ * marcado em `id`, para a tela grifar (pedido de 07/12/2026, aba Duplicidades: conferir de relance se a cópia é do
+ * mesmo documento). O Id pode estar cortado entre trechos (um pintado, outro não): cada pedaço leva a marca. O resto
+ * fica como estava.
+ */
+export function marcarIdsDoDocumento(paragrafos: Trecho[][]): Trecho[][] {
+  return paragrafos.map((trechos) => {
+    const texto = trechos.map((trecho) => trecho.texto).join("");
+    const faixas = [...texto.matchAll(ID_DO_DOCUMENTO)].map((achado) => ({
+      inicio: achado.index ?? 0,
+      fim: (achado.index ?? 0) + achado[0].length,
+      id: achado[1].toLowerCase(),
+    }));
+    if (!faixas.length) return trechos;
+    const saida: Trecho[] = [];
+    let posicao = 0;
+    for (const trecho of trechos) {
+      const inicio = posicao;
+      const fim = posicao + trecho.texto.length;
+      posicao = fim;
+      const cortes = new Set([inicio, fim]);
+      for (const faixa of faixas) {
+        if (faixa.inicio > inicio && faixa.inicio < fim) cortes.add(faixa.inicio);
+        if (faixa.fim > inicio && faixa.fim < fim) cortes.add(faixa.fim);
+      }
+      const pontos = [...cortes].sort((a, b) => a - b);
+      for (let k = 0; k < pontos.length - 1; k++) {
+        const de = pontos[k];
+        const ate = pontos[k + 1];
+        const faixa = faixas.find((item) => de >= item.inicio && ate <= item.fim);
+        saida.push({ texto: trecho.texto.slice(de - inicio, ate - inicio), diferente: trecho.diferente, ...(faixa ? { id: faixa.id } : {}) });
+      }
+    }
+    return saida;
+  });
 }
 
 export interface ComparacaoTeor {

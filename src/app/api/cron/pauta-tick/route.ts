@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { avisarLembretes } from "@/lib/audiencias/avisos-server";
 import { rodarRotina } from "@/lib/audiencias/rotina-server";
+import { verificarRobos } from "@/lib/robos/saude-server";
 import { autorizadoNosEnvios } from "@/lib/vistagem/envios-auth";
 
 export const dynamic = "force-dynamic";
@@ -12,14 +13,22 @@ export const maxDuration = 300;
  * Quem chama: a Vercel (plano Hobby) uma vez por dia, às 8h, e o pg_cron do SAMA (job "orquestra-pauta") nos horários
  * dos avisos, 7h e 17h dos dias úteis, com a mesma chave derivada da rota dos envios. `?ping` só confere a chave.
  * `?lembretes` só manda os lembretes de 30 minutos antes (job "orquestra-pauta-lembretes", de 5 em 5 minutos): uma
- * consulta curta, sem DJEN, VIOS nem Outlook.
+ * consulta curta, sem DJEN, VIOS nem Outlook. Desde 04/12/2026 essa mesma rodada confere se os robôs do Easypanel
+ * estão no ar e avisa no WhatsApp de Operações Legais quem caiu ou voltou; `?robos` faz só essa conferência.
  */
 export async function GET(request: Request) {
   if (!autorizadoNosEnvios(request)) return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   const parametros = new URL(request.url).searchParams;
   if (parametros.has("ping")) return NextResponse.json({ success: true, ping: true });
   try {
-    if (parametros.has("lembretes")) return NextResponse.json({ success: true, lembretes: await avisarLembretes() });
+    if (parametros.has("robos")) return NextResponse.json({ success: true, robos: await verificarRobos() });
+    if (parametros.has("lembretes")) {
+      // Os dois correm juntos e um não derruba o outro: falha na conferência dos robôs não segura os lembretes.
+      const [lembretes, robos] = await Promise.allSettled([avisarLembretes(), verificarRobos()]);
+      if (robos.status === "rejected") console.error("[cron/pauta-tick] robôs:", robos.reason instanceof Error ? robos.reason.message : robos.reason);
+      if (lembretes.status === "rejected") throw lembretes.reason;
+      return NextResponse.json({ success: true, lembretes: lembretes.value, robos: robos.status === "fulfilled" ? robos.value : null });
+    }
     return NextResponse.json({ success: true, ...(await rodarRotina()), finishedAt: new Date().toISOString() });
   } catch (error) {
     console.error("[cron/pauta-tick]", error instanceof Error ? error.message : error);

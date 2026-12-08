@@ -87,6 +87,7 @@ export interface RegistroDataJud {
   nivelSigilo?: number | null;
   formato?: { nome?: string | null } | null;
   classe?: { nome?: string | null } | null;
+  assuntos?: { nome?: string | null }[] | null;
   orgaoJulgador?: { nome?: string | null; codigoMunicipioIBGE?: number | null } | null;
   dataHoraUltimaAtualizacao?: string | null;
   movimentos?: { codigo?: number | null; nome?: string | null; dataHora?: string | null; complementosTabelados?: { nome?: string | null }[] | null }[] | null;
@@ -184,6 +185,13 @@ export function registroAtual(registros: RegistroDataJud[]): RegistroDataJud | n
   const ultimoMovimento = (registro: RegistroDataJud) =>
     (registro.movimentos ?? []).reduce((maior, movimento) => (String(movimento.dataHora ?? "") > maior ? String(movimento.dataHora ?? "") : maior), "") || String(registro.dataHoraUltimaAtualizacao ?? "");
   return [...registros].sort((a, b) => ultimoMovimento(b).localeCompare(ultimoMovimento(a)))[0];
+}
+
+/** Classe e assuntos do registro mais recente (para a área sugerida na entrada de cliente). */
+export function classeEAssuntos(registros: RegistroDataJud[]): { classe: string | null; assuntos: string[] } {
+  const atual = registroAtual(registros);
+  const assuntos = (atual?.assuntos ?? []).map((item) => item?.nome?.trim()).filter((nome): nome is string => Boolean(nome));
+  return { classe: atual?.classe?.nome?.trim() || null, assuntos };
 }
 
 export function ultimoMovimento(registro: RegistroDataJud | null): { texto: string; data: string } | null {

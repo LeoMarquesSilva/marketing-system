@@ -5,6 +5,7 @@ import { RhHttpError, requireHrManager } from "@/lib/rh/qualifications/server";
 import {
   alignedTierFor,
   resolveOrgTarget,
+  type OrgChartAdjustment,
   type OrgChartData,
   type OrgMember,
   type OrgPendingEmployee,
@@ -64,6 +65,8 @@ async function readOrgChart(db: SupabaseClient): Promise<OrgChartData> {
       .from("hr_employees")
       .select("id, full_name, department, position, user_id")
       .eq("is_active", true)
+      // Robô do VIOS (ex.: Fênix) não é pessoa: não pede lugar no organograma.
+      .eq("is_automation", false)
       .order("full_name"),
   ]);
   if (membersResult.error) {
@@ -119,21 +122,26 @@ export async function loadOrgChartData(): Promise<OrgChartData> {
 }
 
 /**
- * Quantos ajustes o organograma precisa: colaborador ativo sem posição +
- * pessoa posicionada que ficou inativa. Usado pelo sino de notificações de RH;
- * devolve 0 para quem não tem acesso ao módulo.
+ * Quem pede ajuste no organograma: colaborador ativo sem posição (entrou) +
+ * pessoa posicionada que ficou inativa (saiu). Usado pelo sino de notificações
+ * de RH; devolve lista vazia para quem não tem acesso ao módulo.
  */
-export async function countOrgChartAdjustments(): Promise<number> {
+export async function listOrgChartAdjustments(): Promise<OrgChartAdjustment[]> {
   try {
     await requireHrManager();
   } catch {
-    return 0;
+    return [];
   }
   const { members, pending } = await readOrgChart(createOrgChartAdminClient());
-  const departed = new Set(
-    members.filter((m) => m.placement !== "hidden" && !m.isActive).map((m) => m.employeeId)
-  );
-  return pending.length + departed.size;
+  const departed = new Map<string, OrgChartAdjustment>();
+  for (const member of members) {
+    if (member.placement === "hidden" || member.isActive || departed.has(member.employeeId)) continue;
+    departed.set(member.employeeId, { employeeId: member.employeeId, name: member.employeeName, change: "saiu" });
+  }
+  return [
+    ...pending.map((employee): OrgChartAdjustment => ({ employeeId: employee.employeeId, name: employee.fullName, change: "entrou" })),
+    ...departed.values(),
+  ];
 }
 
 export type OrgMemberInput = {

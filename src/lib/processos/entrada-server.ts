@@ -1,0 +1,744 @@
+import "server-only";
+
+import * as XLSX from "xlsx";
+import { criarPedido, mandarAoRobo } from "@/lib/pastas/pedido-server";
+import type { RoboDoPedido } from "@/lib/pastas/tipos";
+import { ESCRITORIOS } from "@/lib/vistagem/triagem";
+import { pedirAtualizacoes } from "./autos-server";
+import { completarCapa } from "./capa-server";
+import {
+  areaDaEntrada,
+  coresDaFonte,
+  lerListaDeProcessos,
+  lerRegrasDeArea,
+  nomeDaCor,
+  palavrasDoCliente,
+  poloDoCliente,
+  type LeituraDaLista,
+  type LinhaDaLista,
+  type PoloCliente,
+  type RegraDeArea,
+} from "./entrada";
+import { ProcessosError } from "./errors";
+import { observacaoDaTarefa } from "./prazos";
+import { gravarEnvioDoPrazo, moverPrazosParaArea, prazosDosProcessos, type PrazoDoProcesso } from "./prazos-server";
+import { registrarNoHistorico } from "./processos-server";
+import { configuracaoDoSaneamento } from "./saneamento-config-server";
+import { db, emLotes, falhou, type Ator } from "./server";
+import { mascararCnj } from "./tribunais";
+
+type Linha = Record<string, unknown>;
+
+/* ------------------------------------------------------------------ leitura do arquivo */
+
+export interface ArquivoLido {
+  abas: string[];
+  aba: string;
+  leitura: LeituraDaLista;
+}
+
+/** Lê a lista do cliente (xlsx, xls ou csv): a aba pedida ou a primeira com número de processo. */
+export async function lerArquivoDaLista(arquivo: Uint8Array, aba?: string | null): Promise<ArquivoLido> {
+  let wb: XLSX.WorkBook;
+  try {
+    wb = XLSX.read(arquivo, { type: "array" });
+  } catch {
+    throw new ProcessosError("O arquivo não pôde ser lido como planilha (xlsx, xls ou csv).", 422);
+  }
+  const linhasDa = (nome: string) => XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[nome], { header: 1, raw: true, defval: null });
+  const candidatas = aba && wb.SheetNames.includes(aba) ? [aba] : wb.SheetNames;
+  for (const nome of candidatas) {
+    const leitura = lerListaDeProcessos(linhasDa(nome), await coresDaFonte(arquivo, nome));
+    if (leitura.itens.length || candidatas.length === 1) {
+      // A cor só tem sentido de verdade com o .xlsx; a leitura sem cor fica "Preto".
+      return { abas: wb.SheetNames, aba: nome, leitura };
+    }
+  }
+  return { abas: wb.SheetNames, aba: candidatas[0] ?? "", leitura: lerListaDeProcessos([]) };
+}
+
+/* ------------------------------------------------------------------ configuração (regras de área) */
+
+export async function regrasDeAreaDaEntrada(): Promise<RegraDeArea[]> {
+  const { data, error } = await db().from("proc_configuracoes").select("valor").eq("chave", "entrada").maybeSingle();
+  if (error) console.error("[processos] regras da entrada:", error.message);
+  return lerRegrasDeArea((data?.valor as Linha | null)?.regras_area);
+}
+
+/* ------------------------------------------------------------------ prévia */
+
+export interface CadastroExistente {
+  id: string;
+  ci: string | null;
+  area: string | null;
+  grupo: string | null;
+}
+
+async function cadastrosPorCnj(digitos: string[]): Promise<Map<string, CadastroExistente>> {
+  const mapa = new Map<string, CadastroExistente>();
+  for (const lote of emLotes(digitos, 200)) {
+    const { data, error } = await db().from("proc_processos").select("id, ci, area, grupo_cliente, cnj_digitos").in("cnj_digitos", lote);
+    if (error) falhou("procurar os processos já cadastrados", error);
+    for (const linha of (data ?? []) as Linha[]) {
+      const chave = String(linha.cnj_digitos);
+      // Mais de um cadastro com o mesmo número: fica o que tem pasta (CI).
+      if (mapa.has(chave) && !linha.ci) continue;
+      mapa.set(chave, { id: String(linha.id), ci: (linha.ci as string | null) ?? null, area: (linha.area as string | null) ?? null, grupo: (linha.grupo_cliente as string | null) ?? null });
+    }
+  }
+  return mapa;
+}
+
+export interface PreviaDaEntrada {
+  abas: string[];
+  aba: string;
+  colunas: LeituraDaLista["colunas"];
+  totais: LeituraDaLista["totais"] & { jaCadastrados: number; comPasta: number; ativo: number; passivo: number; semPolo: number };
+  avisos: string[];
+  /** As primeiras linhas, para a pessoa conferir a leitura. */
+  amostra: (Pick<LinhaDaLista, "linha" | "numeroOriginal" | "cnj" | "cnjCorrigido" | "autor" | "reu" | "valorCausa" | "repetidaDe" | "problema"> & { cor: string; polo: PoloCliente | null; jaCadastrado: CadastroExistente | null })[];
+}
+
+export async function previaDaEntrada(arquivo: Uint8Array, opcoes: { aba?: string | null; cliente?: string | null; palavras?: string[] | null }): Promise<PreviaDaEntrada> {
+  const { abas, aba, leitura } = await lerArquivoDaLista(arquivo, opcoes.aba);
+  const existentes = await cadastrosPorCnj([...new Set(leitura.itens.map((item) => item.cnj).filter((cnj): cnj is string => Boolean(cnj)))]);
+  const palavras = opcoes.palavras?.length ? opcoes.palavras : opcoes.cliente ? palavrasDoCliente(opcoes.cliente).slice(0, 1) : [];
+  const polo = (item: LinhaDaLista) => (palavras.length ? poloDoCliente(palavras, item.autor, item.reu) : null);
+  const unicos = leitura.itens.filter((item) => item.cnj && item.repetidaDe === null);
+  return {
+    abas,
+    aba,
+    colunas: leitura.colunas,
+    totais: {
+      ...leitura.totais,
+      jaCadastrados: unicos.filter((item) => existentes.has(item.cnj!)).length,
+      comPasta: unicos.filter((item) => existentes.get(item.cnj!)?.ci).length,
+      ativo: unicos.filter((item) => polo(item) === "ativo").length,
+      passivo: unicos.filter((item) => polo(item) === "passivo").length,
+      semPolo: unicos.filter((item) => !polo(item)).length,
+    },
+    avisos: leitura.avisos,
+    amostra: leitura.itens.slice(0, 400).map((item) => ({
+      linha: item.linha,
+      numeroOriginal: item.numeroOriginal,
+      cnj: item.cnj,
+      cnjCorrigido: item.cnjCorrigido,
+      autor: item.autor,
+      reu: item.reu,
+      valorCausa: item.valorCausa,
+      repetidaDe: item.repetidaDe,
+      problema: item.problema,
+      cor: nomeDaCor(item.cor),
+      polo: polo(item),
+      jaCadastrado: item.cnj ? existentes.get(item.cnj) ?? null : null,
+    })),
+  };
+}
+
+/* ------------------------------------------------------------------ criação */
+
+export interface DadosDaEntradaNova {
+  nome: string;
+  grupoCliente: string | null;
+  /** Nome do cliente como o VIOS grava (vai para a capa da pasta). */
+  cliente: string | null;
+  palavrasCliente: string[];
+  arquivoNome: string | null;
+  aba: string | null;
+}
+
+function dadosOriginais(item: LinhaDaLista): Linha {
+  return {
+    autor: item.autor,
+    reu: item.reu,
+    cliente: item.cliente,
+    contrario: item.contrario,
+    valor_causa: item.valorCausa,
+    valor_relacao: item.valorRelacao,
+    observacao: item.observacao,
+    pasta: item.pasta,
+    outras: item.outras,
+    dv_nao_confere: item.dvNaoConfere || undefined,
+  };
+}
+
+/**
+ * Cria a entrada: grava o lote e as linhas, cria os processos que faltam (origem "orquestrai", sem pasta) e vincula
+ * os que já existem. A área vem da regra (sem capa ainda: Cível, marcada como incerta); a capa e os autos refinam.
+ * O grupo do cliente entra em "grupos com todas as áreas" do saneamento, para a sincronização do VIOS trazer as
+ * pastas quando forem abertas, em qualquer área.
+ */
+export async function criarEntrada(arquivo: Uint8Array, dados: DadosDaEntradaNova, ator: Ator): Promise<{ id: string; criados: number; vinculados: number; pendencias: number }> {
+  if (!dados.nome.trim()) throw new ProcessosError("Dê um nome à entrada (ex.: Cliente X — transferência 12/2026).", 400);
+  const { aba, leitura } = await lerArquivoDaLista(arquivo, dados.aba);
+  if (!leitura.itens.length) throw new ProcessosError(leitura.avisos[0] ?? "Nenhum processo lido na planilha.", 422);
+  const palavras = dados.palavrasCliente.length ? dados.palavrasCliente : dados.cliente ? palavrasDoCliente(dados.cliente).slice(0, 1) : [];
+  const regras = await regrasDeAreaDaEntrada();
+
+  const { data: entrada, error } = await db()
+    .from("proc_entradas")
+    .insert({
+      nome: dados.nome.trim().slice(0, 200),
+      grupo_cliente: dados.grupoCliente,
+      cliente: dados.cliente,
+      palavras_cliente: palavras,
+      arquivo_nome: dados.arquivoNome,
+      aba,
+      colunas: leitura.colunas,
+      totais: leitura.totais,
+      criado_por: ator.authUserId,
+      criado_por_nome: ator.nome,
+    })
+    .select("id")
+    .single();
+  if (error) falhou("criar a entrada", error);
+  const entradaId = String(entrada.id);
+
+  const existentes = await cadastrosPorCnj([...new Set(leitura.itens.map((item) => item.cnj).filter((cnj): cnj is string => Boolean(cnj)))]);
+  const processoDe = new Map<string, string>();
+  for (const [cnj, cadastro] of existentes) processoDe.set(cnj, cadastro.id);
+
+  // Processos novos: um por CNJ, na primeira linha em que aparece.
+  const novos: Linha[] = [];
+  for (const item of leitura.itens) {
+    if (!item.cnj || item.repetidaDe !== null || processoDe.has(item.cnj)) continue;
+    const polo = palavras.length ? poloDoCliente(palavras, item.autor, item.reu) : null;
+    const id = crypto.randomUUID();
+    processoDe.set(item.cnj, id);
+    novos.push({
+      id,
+      origem: "orquestrai",
+      cnj: mascararCnj(item.cnj),
+      grupo_cliente: dados.grupoCliente,
+      cliente: dados.cliente,
+      polo_cliente: polo === "ativo" ? "Ativo" : polo === "passivo" ? "Passivo" : null,
+      valor_acao: item.valorCausa,
+    });
+  }
+  for (const lote of emLotes(novos, 200)) {
+    const { error: erroNovos } = await db().from("proc_processos").insert(lote);
+    if (erroNovos) falhou("criar os processos da entrada", erroNovos);
+  }
+
+  const itens: Linha[] = leitura.itens.map((item) => {
+    const polo = palavras.length ? poloDoCliente(palavras, item.autor, item.reu) : null;
+    const area = item.cnj ? areaDaEntrada({ cnj: item.cnj, polo }, regras) : null;
+    const pendencia = !item.cnj
+      ? item.problema === "sem_cnj"
+        ? "Linha sem número de processo."
+        : "Número de processo inválido: confira com o cliente."
+      : item.repetidaDe !== null
+        ? `Repete o processo da linha ${item.repetidaDe}.`
+        : null;
+    return {
+      entrada_id: entradaId,
+      processo_id: item.cnj ? processoDe.get(item.cnj) ?? null : null,
+      linha: item.linha,
+      cnj: item.cnj ? mascararCnj(item.cnj) : null,
+      numero_original: item.numeroOriginal,
+      cnj_corrigido: item.cnjCorrigido,
+      dados_originais: dadosOriginais(item),
+      cor: item.cor,
+      repetida_de: item.repetidaDe,
+      problema: item.problema,
+      area: area?.area ?? null,
+      area_origem: area ? "regra" : null,
+      area_motivo: area ? `${area.motivo}${area.incerta ? " (sem a classe da capa ainda: conferir)" : ""}` : null,
+      polo_cliente: polo,
+      situacao: pendencia ? "pendencia" : "a_conferir",
+      pendencia,
+    };
+  });
+  for (const lote of emLotes(itens, 300)) {
+    const { error: erroItens } = await db().from("proc_entrada_itens").insert(lote);
+    if (erroItens) falhou("gravar as linhas da entrada", erroItens);
+  }
+
+  if (dados.grupoCliente) await incluirGrupoTodasAreas(dados.grupoCliente);
+  return {
+    id: entradaId,
+    criados: novos.length,
+    vinculados: [...existentes.keys()].length,
+    pendencias: itens.filter((item) => item.situacao === "pendencia").length,
+  };
+}
+
+/** O grupo do cliente novo passa a vir com todas as áreas na sincronização do VIOS (proc_configuracoes "saneamento"). */
+async function incluirGrupoTodasAreas(grupo: string): Promise<void> {
+  const atual = await configuracaoDoSaneamento({});
+  if (atual.gruposTodasAreas.some((item) => item.trim().toLowerCase() === grupo.trim().toLowerCase())) return;
+  const { data, error } = await db().from("proc_configuracoes").select("valor").eq("chave", "saneamento").maybeSingle();
+  if (error) {
+    console.error("[processos] ler o saneamento para incluir o grupo:", error.message);
+    return;
+  }
+  const valor = ((data?.valor as Linha | null) ?? {}) as Linha;
+  const grupos = Array.isArray(valor.grupos_todas_areas) ? (valor.grupos_todas_areas as string[]) : [];
+  const { error: erroGravar } = await db()
+    .from("proc_configuracoes")
+    .upsert({ chave: "saneamento", valor: { ...valor, grupos_todas_areas: [...grupos, grupo] } }, { onConflict: "chave" });
+  if (erroGravar) console.error("[processos] incluir o grupo em todas as áreas:", erroGravar.message);
+}
+
+/* ------------------------------------------------------------------ leitura das entradas */
+
+export interface EntradaResumo {
+  id: string;
+  nome: string;
+  grupoCliente: string | null;
+  cliente: string | null;
+  arquivoNome: string | null;
+  situacao: string;
+  criadoPorNome: string | null;
+  criadoEm: string;
+  itens: number;
+  porSituacao: Record<string, number>;
+}
+
+export async function listarEntradas(): Promise<EntradaResumo[]> {
+  const { data, error } = await db()
+    .from("proc_entradas")
+    .select("id, nome, grupo_cliente, cliente, arquivo_nome, situacao, criado_por_nome, created_at, itens:proc_entrada_itens(situacao)")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) falhou("listar as entradas", error);
+  return ((data ?? []) as Linha[]).map((linha) => {
+    const itens = (linha.itens as { situacao: string }[] | null) ?? [];
+    const porSituacao: Record<string, number> = {};
+    for (const item of itens) porSituacao[item.situacao] = (porSituacao[item.situacao] ?? 0) + 1;
+    return {
+      id: String(linha.id),
+      nome: String(linha.nome),
+      grupoCliente: (linha.grupo_cliente as string | null) ?? null,
+      cliente: (linha.cliente as string | null) ?? null,
+      arquivoNome: (linha.arquivo_nome as string | null) ?? null,
+      situacao: String(linha.situacao),
+      criadoPorNome: (linha.criado_por_nome as string | null) ?? null,
+      criadoEm: String(linha.created_at),
+      itens: itens.length,
+      porSituacao,
+    };
+  });
+}
+
+export interface ItemDaEntrada {
+  id: string;
+  linha: number;
+  processoId: string | null;
+  cnj: string | null;
+  numeroOriginal: string | null;
+  cnjCorrigido: boolean;
+  dadosOriginais: Linha;
+  cor: string;
+  repetidaDe: number | null;
+  problema: string | null;
+  classe: string | null;
+  assuntos: string[];
+  area: string | null;
+  areaOrigem: "regra" | "ia" | "manual" | null;
+  areaMotivo: string | null;
+  areaConfirmadaPorNome: string | null;
+  areaConfirmadaEm: string | null;
+  polo: PoloCliente | null;
+  situacao: "a_conferir" | "conferido" | "pendencia";
+  pendencia: string | null;
+  envio: Linha | null;
+  pedidoPastaId: string | null;
+  /** Do cadastro do processo. */
+  processo: {
+    ci: string | null;
+    acao: string | null;
+    tribunal: string | null;
+    orgao: string | null;
+    cidade: string | null;
+    uf: string | null;
+    valorAcao: number | null;
+    ultimoAndamento: string | null;
+    ultimoAndamentoData: string | null;
+    datajudConsultadoEm: string | null;
+    datajudErro: string | null;
+  } | null;
+  /** Campos de transferência (proc_entrada_dados). */
+  dados: Linha | null;
+  autos: { documentos: number; pedidoAberto: boolean };
+  prazos: PrazoDoProcesso[];
+}
+
+export interface EntradaDetalhe extends Omit<EntradaResumo, "itens" | "porSituacao"> {
+  palavrasCliente: string[];
+  aba: string | null;
+  totais: Linha;
+  itens: ItemDaEntrada[];
+  areas: string[];
+}
+
+const COLUNAS_ITEM =
+  "id, linha, processo_id, cnj, numero_original, cnj_corrigido, dados_originais, cor, repetida_de, problema, classe, assuntos, area, area_origem, area_motivo, area_confirmada_por_nome, area_confirmada_em, polo_cliente, situacao, pendencia, envio, pedido_pasta_id";
+
+async function lerItens(entradaId: string): Promise<Linha[]> {
+  const itens: Linha[] = [];
+  for (let inicio = 0; ; inicio += 1000) {
+    const { data, error } = await db().from("proc_entrada_itens").select(COLUNAS_ITEM).eq("entrada_id", entradaId).order("linha").range(inicio, inicio + 999);
+    if (error) falhou("ler as linhas da entrada", error);
+    itens.push(...((data ?? []) as Linha[]));
+    if (!data || data.length < 1000) break;
+  }
+  return itens;
+}
+
+export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
+  const { data: entrada, error } = await db().from("proc_entradas").select("*").eq("id", id).maybeSingle();
+  if (error) falhou("ler a entrada", error);
+  if (!entrada) throw new ProcessosError("Entrada não encontrada.", 404);
+  const itens = await lerItens(id);
+  const ids = [...new Set(itens.map((item) => item.processo_id as string | null).filter((valor): valor is string => Boolean(valor)))];
+  const processos = new Map<string, Linha>();
+  const dados = new Map<string, Linha>();
+  const documentos = new Map<string, number>();
+  const pedidosAbertos = new Set<string>();
+  for (const lote of emLotes(ids, 200)) {
+    const [p, d, docs, pedidos] = await Promise.all([
+      db().from("proc_processos").select("id, ci, acao, orgao_julgador, cidade, uf, valor_acao, ultimo_andamento_texto, ultimo_andamento_data, datajud_consultado_em, datajud_erro").in("id", lote),
+      db().from("proc_entrada_dados").select("*").in("processo_id", lote),
+      db().from("proc_documentos").select("processo_id").in("processo_id", lote),
+      db().from("proc_autos_pedidos").select("processo_id, situacao").in("processo_id", lote).in("situacao", ["pendente", "em_andamento"]),
+    ]);
+    if (p.error) falhou("ler os processos da entrada", p.error);
+    if (d.error) falhou("ler os dados de transferência", d.error);
+    for (const linha of (p.data ?? []) as Linha[]) processos.set(String(linha.id), linha);
+    for (const linha of (d.data ?? []) as Linha[]) dados.set(String(linha.processo_id), linha);
+    for (const linha of (docs.data ?? []) as Linha[]) documentos.set(String(linha.processo_id), (documentos.get(String(linha.processo_id)) ?? 0) + 1);
+    for (const linha of (pedidos.data ?? []) as Linha[]) pedidosAbertos.add(String(linha.processo_id));
+  }
+  const prazos = await prazosDosProcessos(ids);
+  const texto = (linha: Linha | undefined, chave: string) => (linha?.[chave] as string | null | undefined) ?? null;
+  return {
+    id: String(entrada.id),
+    nome: String(entrada.nome),
+    grupoCliente: entrada.grupo_cliente ?? null,
+    cliente: entrada.cliente ?? null,
+    arquivoNome: entrada.arquivo_nome ?? null,
+    situacao: String(entrada.situacao),
+    criadoPorNome: entrada.criado_por_nome ?? null,
+    criadoEm: String(entrada.created_at),
+    palavrasCliente: (entrada.palavras_cliente as string[] | null) ?? [],
+    aba: entrada.aba ?? null,
+    totais: (entrada.totais as Linha | null) ?? {},
+    areas: [...ESCRITORIOS],
+    itens: itens.map((item) => {
+      const processoId = (item.processo_id as string | null) ?? null;
+      const processo = processoId ? processos.get(processoId) : undefined;
+      return {
+        id: String(item.id),
+        linha: Number(item.linha),
+        processoId,
+        cnj: texto(item, "cnj"),
+        numeroOriginal: texto(item, "numero_original"),
+        cnjCorrigido: item.cnj_corrigido === true,
+        dadosOriginais: (item.dados_originais as Linha | null) ?? {},
+        cor: nomeDaCor(texto(item, "cor")),
+        repetidaDe: (item.repetida_de as number | null) ?? null,
+        problema: texto(item, "problema"),
+        classe: texto(item, "classe"),
+        assuntos: (item.assuntos as string[] | null) ?? [],
+        area: texto(item, "area"),
+        areaOrigem: (item.area_origem as ItemDaEntrada["areaOrigem"]) ?? null,
+        areaMotivo: texto(item, "area_motivo"),
+        areaConfirmadaPorNome: texto(item, "area_confirmada_por_nome"),
+        areaConfirmadaEm: texto(item, "area_confirmada_em"),
+        polo: (item.polo_cliente as PoloCliente | null) ?? null,
+        situacao: item.situacao as ItemDaEntrada["situacao"],
+        pendencia: texto(item, "pendencia"),
+        envio: (item.envio as Linha | null) ?? null,
+        pedidoPastaId: texto(item, "pedido_pasta_id"),
+        processo: processo
+          ? {
+              ci: texto(processo, "ci"),
+              acao: texto(processo, "acao"),
+              tribunal: null,
+              orgao: texto(processo, "orgao_julgador"),
+              cidade: texto(processo, "cidade"),
+              uf: texto(processo, "uf"),
+              valorAcao: (processo.valor_acao as number | null) ?? null,
+              ultimoAndamento: texto(processo, "ultimo_andamento_texto"),
+              ultimoAndamentoData: texto(processo, "ultimo_andamento_data"),
+              datajudConsultadoEm: texto(processo, "datajud_consultado_em"),
+              datajudErro: texto(processo, "datajud_erro"),
+            }
+          : null,
+        dados: processoId ? dados.get(processoId) ?? null : null,
+        autos: { documentos: processoId ? documentos.get(processoId) ?? 0 : 0, pedidoAberto: processoId ? pedidosAbertos.has(processoId) : false },
+        prazos: processoId ? prazos.get(processoId) ?? [] : [],
+      };
+    }),
+  };
+}
+
+/* ------------------------------------------------------------------ capa e área */
+
+async function lerItem(itemId: string): Promise<Linha> {
+  const { data, error } = await db().from("proc_entrada_itens").select(`${COLUNAS_ITEM}, entrada_id`).eq("id", itemId).maybeSingle();
+  if (error) falhou("ler a linha da entrada", error);
+  if (!data) throw new ProcessosError("Linha da entrada não encontrada.", 404);
+  return data as Linha;
+}
+
+/**
+ * Completa a capa (DataJud) dos processos da entrada que ainda não têm a classe, e reaplica a regra da área. Uma rodada
+ * por chamada, até `limiteMs` (o DataJud é lento): a tela repete enquanto houver `restantes`.
+ */
+export async function completarCapasDaEntrada(entradaId: string, limiteMs = 45_000): Promise<{ feitos: number; semDataJud: number; restantes: number }> {
+  const inicio = Date.now();
+  const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && !item.classe);
+  const regras = await regrasDeAreaDaEntrada();
+  let feitos = 0;
+  let semDataJud = 0;
+  for (const item of itens) {
+    if (Date.now() - inicio > limiteMs) break;
+    try {
+      const capa = await completarCapa(String(item.processo_id));
+      feitos += 1;
+      if (!capa.achou) semDataJud += 1;
+      const patch: Linha = { classe: capa.classe ?? (capa.achou ? "" : null), assuntos: capa.assuntos ?? [] };
+      if (item.area_origem !== "manual" && item.area_origem !== "ia") {
+        const area = areaDaEntrada({ cnj: item.cnj as string, classe: capa.classe, assuntos: capa.assuntos, polo: (item.polo_cliente as PoloCliente | null) ?? null }, regras);
+        patch.area = area.area;
+        patch.area_origem = "regra";
+        patch.area_motivo = `${area.motivo}${capa.classe ? ` Classe: ${capa.classe}.` : ""}${area.incerta ? " (conferir)" : ""}`;
+      }
+      if (!capa.achou) patch.pendencia = capa.aviso ?? "O DataJud não tem o processo: a capa e os autos vêm do robô ou à mão.";
+      const { error } = await db().from("proc_entrada_itens").update(patch).eq("id", item.id as string);
+      if (error) falhou("gravar a capa da linha da entrada", error);
+    } catch (erro) {
+      // Um processo que falha não para a rodada: fica para a próxima, com o motivo.
+      const { error } = await db()
+        .from("proc_entrada_itens")
+        .update({ classe: "", pendencia: `Capa: ${erro instanceof Error ? erro.message : String(erro)}` })
+        .eq("id", item.id as string);
+      if (error) console.error("[processos] capa da entrada:", error.message);
+    }
+  }
+  return { feitos, semDataJud, restantes: Math.max(itens.length - feitos, 0) };
+}
+
+/** Reaplica as regras de área (configuração atual) nas linhas cuja área não foi escolhida por pessoa nem pela IA. */
+export async function classificarEntrada(entradaId: string): Promise<{ alteradas: number }> {
+  const regras = await regrasDeAreaDaEntrada();
+  let alteradas = 0;
+  for (const item of await lerItens(entradaId)) {
+    if (!item.cnj || item.area_origem === "manual" || item.area_origem === "ia" || item.area_confirmada_em) continue;
+    const area = areaDaEntrada({ cnj: item.cnj as string, classe: (item.classe as string | null) || null, assuntos: (item.assuntos as string[] | null) ?? [], polo: (item.polo_cliente as PoloCliente | null) ?? null }, regras);
+    if (area.area === item.area) continue;
+    const { error } = await db().from("proc_entrada_itens").update({ area: area.area, area_origem: "regra", area_motivo: area.motivo }).eq("id", item.id as string);
+    if (error) falhou("reclassificar a linha", error);
+    alteradas += 1;
+  }
+  return { alteradas };
+}
+
+/**
+ * Confirma a área de uma ou mais linhas (a sugerida ou outra escolhida). Processo sem pasta (criado pela entrada)
+ * recebe a área no cadastro; processo que já tem pasta no VIOS fica com a área de lá (a troca de área é no VIOS).
+ */
+export async function confirmarArea(itemIds: string[], area: string | null, ator: Ator): Promise<{ confirmadas: number }> {
+  if (area && !(ESCRITORIOS as readonly string[]).includes(area)) throw new ProcessosError("Área fora da lista do VIOS.", 400);
+  let confirmadas = 0;
+  const agora = new Date().toISOString();
+  for (const itemId of itemIds.slice(0, 500)) {
+    const item = await lerItem(itemId);
+    const escolhida = area ?? (item.area as string | null);
+    if (!escolhida || !item.processo_id) continue;
+    const manual = area !== null && area !== item.area;
+    const { error } = await db()
+      .from("proc_entrada_itens")
+      .update({
+        area: escolhida,
+        ...(manual ? { area_origem: "manual", area_motivo: `Escolhida por ${ator.nome ?? "a equipe"}.` } : {}),
+        area_confirmada_por: ator.authUserId,
+        area_confirmada_por_nome: ator.nome,
+        area_confirmada_em: agora,
+      })
+      .eq("id", itemId);
+    if (error) falhou("confirmar a área", error);
+    const { data: processo } = await db().from("proc_processos").select("ci, area").eq("id", item.processo_id as string).maybeSingle();
+    if (processo && !processo.ci && processo.area !== escolhida) {
+      const { error: erroArea } = await db().from("proc_processos").update({ area: escolhida }).eq("id", item.processo_id as string).is("ci", null);
+      if (erroArea) falhou("gravar a área no processo", erroArea);
+      await registrarNoHistorico(String(item.processo_id), "area", (processo.area as string | null) ?? null, escolhida, ator);
+    }
+    // Os prazos em curso seguem a área: a lista de tarefas e o fluxo são os dela.
+    await moverPrazosParaArea(String(item.processo_id), escolhida);
+    confirmadas += 1;
+  }
+  return { confirmadas };
+}
+
+/** Situação, pendência e polo de uma linha. */
+export async function alterarItem(itemId: string, entrada: { situacao?: unknown; pendencia?: unknown; polo?: unknown }): Promise<void> {
+  const patch: Linha = {};
+  if (entrada.situacao !== undefined) {
+    if (!["a_conferir", "conferido", "pendencia"].includes(String(entrada.situacao))) throw new ProcessosError("Situação inválida.", 400);
+    patch.situacao = entrada.situacao;
+  }
+  if (entrada.pendencia !== undefined) patch.pendencia = typeof entrada.pendencia === "string" && entrada.pendencia.trim() ? entrada.pendencia.trim().slice(0, 1000) : null;
+  if (entrada.polo !== undefined) patch.polo_cliente = entrada.polo === "ativo" || entrada.polo === "passivo" ? entrada.polo : null;
+  if (!Object.keys(patch).length) return;
+  const { error } = await db().from("proc_entrada_itens").update(patch).eq("id", itemId);
+  if (error) falhou("alterar a linha da entrada", error);
+}
+
+/** Pede os autos de todos os processos da entrada (ou só dos escolhidos) ao robô. */
+export async function pedirAutosDaEntrada(entradaId: string, itemIds: string[] | null, ator: Ator) {
+  const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && (!itemIds || itemIds.includes(String(item.id))));
+  return pedirAtualizacoes([...new Set(itens.map((item) => String(item.processo_id)))].slice(0, 500), ator);
+}
+
+/* ------------------------------------------------------------------ envio ao robô de agendamento */
+
+export interface EnvioDaLinha {
+  situacao: "fila" | "pendente" | "erro" | "feito";
+  pedidoId?: string | null;
+  enviadoEm?: string;
+  pastaCi?: string | null;
+  linkVios?: string | null;
+  prazos?: string[];
+  erro?: string | null;
+  robo?: RoboDoPedido | null;
+}
+
+async function idDoUsuario(authUserId: string): Promise<string | null> {
+  const { data } = await db().from("users").select("id").eq("auth_id", authUserId).maybeSingle();
+  return data?.id ? String(data.id) : null;
+}
+
+/**
+ * Manda a linha ao robô de agendamento pela Central de Solicitações: a abertura da pasta (capa montada como na
+ * vistagem) e os prazos aceitos como tarefas de Prazo, validados pela mesma regra da vistagem (lista da área, fluxo,
+ * feriados, revisor). Não há publicação: as tarefas levam o motivo do prazo na observação. Se o processo já tem pasta
+ * no VIOS, só as tarefas vão.
+ */
+export async function enviarItemAoRobo(itemId: string, ator: Ator, opcoes: { acao?: string | null } = {}): Promise<EnvioDaLinha> {
+  const item = await lerItem(itemId);
+  if (!item.processo_id || !item.cnj) throw new ProcessosError("A linha não tem processo válido.", 422);
+  if (!item.area_confirmada_em) throw new ProcessosError("Confirme a área antes de mandar ao robô.", 422);
+  const envioAtual = (item.envio as EnvioDaLinha | null) ?? null;
+  if (envioAtual?.situacao === "fila" || envioAtual?.situacao === "feito") throw new ProcessosError("Esta linha já foi ao robô.", 409);
+
+  const [{ data: entrada }, { data: processo }] = await Promise.all([
+    db().from("proc_entradas").select("nome, cliente").eq("id", item.entrada_id as string).maybeSingle(),
+    db().from("proc_processos").select("acao, cliente").eq("id", item.processo_id as string).maybeSingle(),
+  ]);
+  const cliente = (processo?.cliente as string | null) ?? (entrada?.cliente as string | null) ?? null;
+  const acao = opcoes.acao?.trim() || (processo?.acao as string | null) || null;
+  if (!cliente) throw new ProcessosError("Informe o cliente da entrada (nome como no VIOS).", 422);
+  if (!acao) throw new ProcessosError("Escolha a ação do processo (lista do VIOS) antes de mandar ao robô.", 422);
+
+  const prazos = ((await prazosDosProcessos([String(item.processo_id)])).get(String(item.processo_id)) ?? []).filter(
+    (prazo) => prazo.situacao === "aceito" && !(prazo.envio && ["fila", "feito"].includes(String((prazo.envio as Linha).situacao)))
+  );
+  for (const prazo of prazos) {
+    if (!prazo.tarefaId || !prazo.dataFatal || !prazo.dataEnviar) throw new ProcessosError(`O prazo "${prazo.ato}" está sem tipo de tarefa ou sem fatal.`, 422);
+    if (!prazo.responsavel || !prazo.revisor) throw new ProcessosError(`Escolha o responsável e o revisor do prazo "${prazo.ato}".`, 422);
+  }
+  const cabecalho = `Entrada do cliente: ${entrada?.nome ?? ""} (ORQESTRAI, sem publicação)`;
+  const agendamentos = prazos.map((prazo) => ({
+    etiqueta: "PRAZO",
+    tarefa: prazo.tarefaNome ?? prazo.ato,
+    tarefaId: prazo.tarefaId,
+    data: prazo.dataEnviar,
+    dataFatal: prazo.dataFatal,
+    diasPrazo: prazo.dias,
+    contagemPrazo: prazo.contagem,
+    origemPrazo: prazo.origem === "ia" ? "sugestao_ia" : "atalho",
+    responsavel: prazo.responsavel,
+    revisor: prazo.revisor,
+    observacao: observacaoDaTarefa(
+      cabecalho,
+      {
+        ato: prazo.ato,
+        dataIntimacao: prazo.dataIntimacao,
+        formaIntimacao: prazo.formaIntimacao,
+        pagina: prazo.pagina,
+        trecho: prazo.trecho,
+        semManifestacao: prazo.semManifestacao,
+        dias: prazo.dias,
+        origemDias: prazo.origemDias,
+        fundamento: prazo.fundamento,
+      },
+      { explicacao: prazo.calculo?.explicacao ?? [] }
+    ),
+  }));
+
+  const atorPastas = { nome: ator.nome ?? "ORQESTRAI", userId: await idDoUsuario(ator.authUserId), trata: true, admin: false };
+  let envio: EnvioDaLinha;
+  try {
+    const { id: pedidoId } = await criarPedido(
+      {
+        dados: {
+          processo: item.cnj,
+          escritorio: item.area,
+          cliente,
+          tipoAcao: acao,
+          demandaRisco: false,
+          dataReferencia: null,
+          observacao: `${cabecalho}. Linha ${item.linha} da lista do cliente.`,
+        },
+        agendamentos,
+      },
+      atorPastas
+    );
+    const robo = await mandarAoRobo(pedidoId, { autor: atorPastas.nome, automatico: false });
+    envio = {
+      situacao: robo?.situacao === "fila" ? "fila" : robo?.situacao === "feito" ? "feito" : robo?.situacao === "erro" ? "erro" : "pendente",
+      pedidoId,
+      enviadoEm: new Date().toISOString(),
+      prazos: prazos.map((prazo) => prazo.id),
+      erro: robo?.erro ?? (robo?.situacao === "capa" ? `Falta completar a capa: ${(robo.faltando ?? []).join(", ")}` : robo?.situacao === "desligado" ? "A abertura de pasta pelo robô está desligada nas Configurações: o pedido ficou com o cadastro." : null),
+      robo,
+    };
+  } catch (erro) {
+    const mensagem = erro instanceof Error ? erro.message : String(erro);
+    const detalhes = (erro as { erros?: Record<string, string> }).erros;
+    envio = { situacao: "erro", erro: detalhes ? `${mensagem} ${Object.values(detalhes).join(" ")}` : mensagem, enviadoEm: new Date().toISOString() };
+  }
+  const { error } = await db().from("proc_entrada_itens").update({ envio, pedido_pasta_id: envio.pedidoId ?? null }).eq("id", itemId);
+  if (error) falhou("registrar o envio da linha", error);
+  for (const prazo of prazos) await gravarEnvioDoPrazo(prazo.id, { situacao: envio.situacao, pedidoId: envio.pedidoId ?? null, erro: envio.erro ?? null });
+  return envio;
+}
+
+/**
+ * Lê o andamento dos pedidos das linhas na Central de Solicitações (o robô devolve lá) e copia para a entrada. Com a
+ * pasta aberta, o CI vai para o processo criado pela entrada (a sincronização do VIOS casaria pelo CNJ do mesmo jeito).
+ */
+export async function acompanharEnviosDaEntrada(entradaId: string): Promise<{ atualizadas: number }> {
+  const itens = (await lerItens(entradaId)).filter((item) => item.pedido_pasta_id && (item.envio as EnvioDaLinha | null)?.situacao !== "feito");
+  if (!itens.length) return { atualizadas: 0 };
+  const { data, error } = await db()
+    .from("pastas_solicitacoes")
+    .select("id, status, robo, pasta_ci, link_vios")
+    .in("id", itens.map((item) => String(item.pedido_pasta_id)));
+  if (error) falhou("ler os pedidos da Central de Solicitações", error);
+  const porId = new Map(((data ?? []) as Linha[]).map((linha) => [String(linha.id), linha]));
+  let atualizadas = 0;
+  for (const item of itens) {
+    const pedido = porId.get(String(item.pedido_pasta_id));
+    if (!pedido) continue;
+    const robo = (pedido.robo as RoboDoPedido | null) ?? null;
+    const status = String(pedido.status);
+    const pastaCi = (pedido.pasta_ci as string | null) ?? null;
+    const situacao: EnvioDaLinha["situacao"] = ["conferir", "revisar", "cumprido"].includes(status) ? "feito" : status === "robo" ? "fila" : robo?.situacao === "erro" ? "erro" : "pendente";
+    const anterior = (item.envio as EnvioDaLinha | null) ?? { situacao: "pendente" };
+    const envio: EnvioDaLinha = { ...anterior, situacao, pastaCi, linkVios: (pedido.link_vios as string | null) ?? null, erro: robo?.erro ?? (situacao === "feito" ? null : anterior.erro ?? null), robo };
+    if (JSON.stringify(envio) === JSON.stringify(anterior)) continue;
+    const { error: erroItem } = await db().from("proc_entrada_itens").update({ envio }).eq("id", item.id as string);
+    if (erroItem) falhou("atualizar o envio da linha", erroItem);
+    for (const prazoId of anterior.prazos ?? []) await gravarEnvioDoPrazo(prazoId, { situacao, pedidoId: item.pedido_pasta_id, pastaCi, erro: envio.erro ?? null, tarefas: robo?.tarefas ?? null });
+    if (pastaCi && item.processo_id) {
+      const { error: erroCi } = await db().from("proc_processos").update({ ci: pastaCi }).eq("id", item.processo_id as string).is("ci", null);
+      if (erroCi) console.error("[processos] CI da pasta aberta pela entrada:", erroCi.message);
+    }
+    atualizadas += 1;
+  }
+  return { atualizadas };
+}

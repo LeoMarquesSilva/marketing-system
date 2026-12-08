@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { ProcessosClient } from "@/components/operacoes-legais/processos/processos-client";
 
 export const metadata: Metadata = {
@@ -10,5 +11,10 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 export default function ProcessosPage() {
-  return <ProcessosClient />;
+  // Os filtros da carteira ficam no endereço (useSearchParams pede o Suspense).
+  return (
+    <Suspense>
+      <ProcessosClient />
+    </Suspense>
+  );
 }

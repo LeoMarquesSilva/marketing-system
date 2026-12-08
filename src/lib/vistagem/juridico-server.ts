@@ -4,7 +4,6 @@ import {
   ETIQUETAS_AGENDAMENTO,
   comResponsavelFixoDaArea,
   horaEmSaoPaulo,
-  temResponsavelFixoNaArea,
   nomesDasPessoas,
   pessoasDaArea,
   primeiroDiaDaTarefa,
@@ -22,6 +21,7 @@ import {
   type OpcaoTarefa,
   type OpcaoVios,
   type OrigemPrazo,
+  separarNomes,
 } from "./agendamento";
 import { openAIKey } from "@/lib/openai-keys";
 import { enviarDoPrazo, mudancaDosDias, mudancasNaTarefa, podeEditarNaConferencia, type CamposDaTarefa } from "./ajuste-conferencia";
@@ -35,11 +35,12 @@ import {
   dataDaCienciaNaVistagem,
   dataDaCienciaNoEnvio,
   ehCienciaDosAgendamentos,
-  ehReestruturacao,
+  pessoaDaCienciaDoFluxo,
+  quemRecebeCienciaPorNome,
   vaiDiretoAoRobo,
 } from "./ciencia-agendamentos";
 import { alteracaoDaVistagem, inicioDaConferenciaSegura, reabertaParaAlterar } from "./alterar-vistagem";
-import { criarCalendario, criarCalendarioDePrazo, type ContagemPrazo } from "./dias-uteis";
+import { criarCalendario, type ContagemPrazo } from "./dias-uteis";
 import { RESPONSAVEL_ESOCIAL, pedeEsocial, tarefaEsocialDaLista, validarEsocial, type ClassificacaoEsocial } from "./esocial";
 import { registrarDecisaoDaIa } from "./ia-registro-server";
 import {
@@ -54,7 +55,7 @@ import {
 import { carregarFeriados, carregarNomesDosFeriados } from "./feriados";
 import { nomesDosDiasSemTarefaNoVios, ondeEstaOProcesso } from "./feriados-vios";
 import { carregarFeriadosVios } from "./feriados-vios-server";
-import { avisoDaFatal, expedienteDoTribunal } from "./dias-dos-tribunais";
+import { avisoDaFatal, calendarioDoPrazoNoTribunal, expedienteDoTribunal, type DiaDoTribunal } from "./dias-dos-tribunais";
 import { lerConfiguracoes } from "./configuracoes-server";
 import { cadeiaDoFluxo, montarFluxo, semPrazoProprio, type FluxoDaTarefa, type TipoNaArvore } from "./fluxo-vios";
 import {
@@ -63,10 +64,22 @@ import {
   fluxoDoPrazo,
   fluxoParaOVios,
   fluxoPrevisto,
+  mudadaPelaRegraDoOrquestra,
   prazoApertado,
+  prazoDosEmbargos,
   responsaveisFixosDoFluxo,
 } from "./fluxo-previsto";
-import { arvoreDaPublicacao, carregarBaseDoFluxo, catalogoDaPublicacao, comFluxoPrevisto, prazoDaPublicacao, type AreaDaPublicacao } from "./fluxo-previsto-server";
+import {
+  arvoreDaPublicacao,
+  carregarBaseDoFluxo,
+  catalogoDaPublicacao,
+  comFluxoPrevisto,
+  cargosDaCienciaNoVios,
+  semCargosDaCiencia,
+  nomesDosEstagiarios,
+  prazoDaPublicacao,
+  type AreaDaPublicacao,
+} from "./fluxo-previsto-server";
 import { buscarPastasVios } from "./pastas-vios";
 import { pessoasPorNome, type PessoasPorNome } from "./pessoas-server";
 import { VistagemError } from "./errors";
@@ -75,7 +88,7 @@ import { ehCienciaNf, linhasParaFila, modoDaPublicacao, podeTerGravadoNoVios, re
 import { avisarErrosDoRobo } from "./aviso-erro-robo-server";
 import { LIMITE_TRECHO_SINTESE, materiasDaLista, precisaDeMateria, precisaDeSistema, sistemaDaLista } from "./dados-processo";
 import { mascararCnj } from "./processo";
-import { cadastroDaPasta, semMateria, semSistema, sinteseECadastroDaPasta, type CadastroDaPasta } from "./sioe";
+import { buscarPastaPorCi, cadastroDaPasta, semMateria, semSistema, sinteseECadastroDaPasta, type CadastroDaPasta } from "./sioe";
 import { ESCRITORIOS, ehPastaDeAtendimento, tipoDaPastaDaPublicacao, type PastaSioe, type Pendencia } from "./triagem";
 import { montarHistorico, type HistoricoPublicacao } from "./historico";
 import {
@@ -212,18 +225,28 @@ async function feriadosViosDaPublicacao(publicacao: OndeEAPublicacao): Promise<R
   return nomesDosDiasSemTarefaNoVios(await carregarFeriadosVios(), ondeEstaOProcesso(publicacao));
 }
 
+/** Os dias por tribunal em vigor: os de Vistagem › Configurações › Feriados (o padrão é a planilha do Samuel). */
+async function diasDosTribunaisEmVigor(): Promise<DiaDoTribunal[]> {
+  return (await lerConfiguracoes()).diasDosTribunais;
+}
+
 /**
- * Dias sem expediente no tribunal da publicação (`dias-dos-tribunais.ts`), com o motivo. A data fatal não fica num
- * deles: passa para o próximo dia com expediente (07 ou 08/12/2026 no TJSP → 09/12).
+ * Dias sem expediente no tribunal da publicação (`dias-dos-tribunais.ts`), com o motivo. Não contam no prazo em dias
+ * úteis, e a data fatal não fica num deles: passa para o próximo dia com expediente (07 ou 08/12/2026 no TJSP → 09/12).
  */
-function diasSemExpedienteDaPublicacao(publicacao: OndeEAPublicacao): Record<string, string> {
-  return expedienteDoTribunal(publicacao).semExpediente;
+async function diasSemExpedienteDaPublicacao(publicacao: OndeEAPublicacao): Promise<Record<string, string>> {
+  return expedienteDoTribunal(publicacao, await diasDosTribunaisEmVigor()).semExpediente;
+}
+
+/** Calendário da contagem do prazo desta publicação: dia útil fora do recesso e com expediente no tribunal. */
+async function calendarioDoPrazo(publicacao: OndeEAPublicacao, feriados: string[]): Promise<(iso: string) => boolean> {
+  return calendarioDoPrazoNoTribunal(feriados, await diasSemExpedienteDaPublicacao(publicacao));
 }
 
 /** A trava da data fatal no servidor: a fatal num dia sem expediente do tribunal não grava, e o erro diz a data certa. */
-function problemaDaFatalNoTribunal(publicacao: OndeEAPublicacao, feriados: string[]): (fatal: string) => string | null {
-  const semExpediente = diasSemExpedienteDaPublicacao(publicacao);
-  const ehDiaDePrazo = criarCalendarioDePrazo(feriados);
+async function problemaDaFatalNoTribunal(publicacao: OndeEAPublicacao, feriados: string[]): Promise<(fatal: string) => string | null> {
+  const semExpediente = await diasSemExpedienteDaPublicacao(publicacao);
+  const ehDiaDePrazo = calendarioDoPrazoNoTribunal(feriados, semExpediente);
   return (fatal) => {
     const aviso = avisoDaFatal(fatal, semExpediente, ehDiaDePrazo);
     return aviso?.bloqueia ? aviso.texto : null;
@@ -507,6 +530,27 @@ function catalogosDaPasta(publicacao: Pick<PublicacaoComArea, "pasta_ci" | "past
   return ehPastaDeAtendimento(tipoDaPastaDaPublicacao(publicacao)) ? carregarCatalogoAtendimentos() : carregarCatalogoProcessos();
 }
 
+/**
+ * A área da pasta muda no VIOS depois da triagem (pedido de 07/12/2026, 4235479-85: "Cível" na importação, "Cível |
+ * Insolvência" na pasta). A lista de tarefas, a árvore do fluxo e a Ciência dos Agendamentos seguem a área atual do
+ * SIOE: com ela diferente da gravada, grava a nova na publicação. Sem pasta, com pasta de atendimento ou sem resposta
+ * do SIOE, fica a gravada.
+ */
+async function comAreaAtualDaPasta(publicacao: PublicacaoComArea): Promise<PublicacaoComArea> {
+  if (!publicacao.pasta_ci || ehPastaDeAtendimento(tipoDaPastaDaPublicacao(publicacao))) return publicacao;
+  let area: string | null;
+  try {
+    area = (await buscarPastaPorCi(publicacao.pasta_ci))?.area?.trim() || null;
+  } catch (erro) {
+    console.error("[vistagem] área atual da pasta", erro instanceof Error ? erro.message : erro);
+    return publicacao;
+  }
+  if (!area || area === publicacao.area_processo) return publicacao;
+  const { error } = await admin().from("vistagem_publicacoes").update({ area_processo: area }).eq("id", publicacao.id);
+  if (error) console.error("[vistagem] gravar a área atual da pasta", error.message);
+  return { ...publicacao, area_processo: area };
+}
+
 /** Campos da pasta escolhida, para a vistagem sugerir responsável, revisor e a lista de tarefas da área do processo. */
 function dadosDaPasta(pasta: PastaSioe): Partial<PublicacaoComArea> {
   return {
@@ -530,6 +574,8 @@ export async function obterVistagem(
   const [carregada, agendamentos] = await Promise.all([carregarPublicacao(id), agendamentosPorPublicacao([id])]);
   const publicacao = previa ? await comPrevia(carregada, previa, areasDoUsuario) : carregada;
   if (!previa) garantirArea(publicacao, areasDoUsuario, veRisco);
+  // A área da pasta pode ter mudado no VIOS depois da triagem: a lista de tarefas e o fluxo seguem a atual.
+  if (!previa && publicacao.status === "juridico_vistar") Object.assign(publicacao, await comAreaAtualDaPasta(publicacao));
   let catalogoErro: string | null = null;
   const areas = await catalogosDaPasta(publicacao).catch((erro: unknown) => {
     catalogoErro = erro instanceof Error ? erro.message : String(erro);
@@ -541,7 +587,7 @@ export async function obterVistagem(
   }
   let fluxosErro: string | null = null;
   let sinteseErro: string | null = null;
-  const [inconsistencias, feriados, pastaVios, arvore, daPasta, sintesesPedidas, estagiarios, materiasVios, sistemasVios] = await Promise.all([
+  const [inconsistencias, feriados, pastaVios, arvore, daPasta, sintesesPedidas, cargos, materiasVios, sistemasVios] = await Promise.all([
     inconsistenciasPorPublicacao([id]),
     carregarFeriados().catch(() => [] as string[]),
     publicacao.pasta_ci ? buscarPastasVios([publicacao.pasta_ci]) : Promise.resolve(new Map<string, { vinculo: string | null; auxiliarSigla: string | null }>()),
@@ -565,7 +611,7 @@ export async function obterVistagem(
           return [];
         })
       : Promise.resolve([] as SintesePedida[]),
-    catalogo && ehReestruturacao(publicacao.escritorio_responsavel ?? catalogo.area) ? estagiariosNoVios() : Promise.resolve(new Set<string>()),
+    catalogo ? cargosDaCienciaNoVios() : Promise.resolve(semCargosDaCiencia()),
     // As listas do VIOS para escolher: sem elas, o campo some e o resto do pedido segue.
     publicacao.pasta_ci && !previa
       ? carregarMateriasVios().catch((erro: unknown) => {
@@ -625,14 +671,16 @@ export async function obterVistagem(
     feriados,
     feriadosVios,
     nomesDosFeriados: { ...nomesSioe, ...nomesVios },
-    diasSemExpediente: diasSemExpedienteDaPublicacao(publicacao),
+    diasSemExpediente: await diasSemExpedienteDaPublicacao(publicacao),
     devolucao: previa ? null : await devolucaoNaVistagem(publicacao).catch((erro: unknown) => {
       console.error("[vistagem] devolução da publicação", erro instanceof Error ? erro.message : erro);
       return null;
     }),
     fluxos,
     fluxosErro,
-    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => cargos.estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    juniores: catalogo ? catalogo.usuarios.filter((usuario) => cargos.juniores.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    operacoesLegais: catalogo ? catalogo.usuarios.filter((usuario) => cargos.operacoesLegais.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     esocial:
       catalogo && pedeEsocial(catalogo.area)
         ? {
@@ -656,33 +704,23 @@ export async function obterVistagem(
 }
 
 /**
- * Usuários do VIOS (ids) com cargo de estagiário no RH do Orquestra (hr_employees ativos, vios_ci). Se o RH não
- * responder, a Ciência dos Agendamentos fica com quem faz o Enviar, como nas outras áreas.
- */
-async function estagiariosNoVios(): Promise<Set<string>> {
-  const { data, error } = await admin()
-    .from("hr_employees")
-    .select("vios_ci")
-    .eq("is_active", true)
-    .ilike("position", "estagi%")
-    .not("vios_ci", "is", null);
-  if (error) {
-    console.error("[vistagem] estagiários no RH", error.message);
-    return new Set();
-  }
-  return new Set((data ?? []).map((row: { vios_ci: string | number }) => String(row.vios_ci)));
-}
-
-/**
  * A "1. CIÊNCIA DOS AGENDAMENTOS" que o Orquestra acrescenta quando nenhuma tarefa é ela e o fluxo do VIOS de nenhuma
- * a cria: Providência no dia (vistada às 18h ou depois, no dia útil seguinte), para quem faz o Enviar da primeira
- * tarefa (Reestruturação: estagiário → revisor).
+ * a cria: Providência no dia (vistada às 18h ou depois, no dia útil seguinte), para uma pessoa só, que não seja
+ * estagiário nem de Operações Legais (`pessoaDaCiencia`: quem faz o Enviar da primeira tarefa; estagiário → revisor ou
+ * outra pessoa; ninguém das tarefas → o advogado responsável da pasta, achado na lista de usuários da área).
  */
 async function cienciaParaGravar(
-  itens: AgendamentoValidado[],
-  contexto: { arvore: Map<number, TipoNaArvore>; catalogo: CatalogoVistagem; area: string | null; ehDiaUtil: (iso: string) => boolean }
+  itens: Pick<AgendamentoValidado, "tarefa" | "tarefaId" | "responsavel" | "responsavelId" | "revisor" | "revisorId">[],
+  contexto: {
+    arvore: Map<number, TipoNaArvore>;
+    catalogo: CatalogoVistagem;
+    area: string | null;
+    advogadoDaPasta: string | null;
+    ehDiaUtil: (iso: string) => boolean;
+  }
 ): Promise<AgendamentoValidado | null> {
-  const estagiarios = ehReestruturacao(contexto.area) ? await estagiariosNoVios() : new Set<string>();
+  const { estagiarios, juniores, operacoesLegais } = await cargosDaCienciaNoVios();
+  const advogado = responsavelSugerido(contexto.advogadoDaPasta, contexto.catalogo.usuarios);
   const ciencia = cienciaDosAgendamentos(
     itens.map((item) => {
       const ids = item.responsavelId.split(",");
@@ -697,6 +735,9 @@ async function cienciaParaGravar(
       fluxoDe: (tarefaId) => montarFluxo(tarefaId, contexto.arvore),
       area: contexto.area,
       ehEstagiario: (pessoa) => Boolean(pessoa.id && estagiarios.has(pessoa.id)),
+      ehJunior: (pessoa) => Boolean(pessoa.id && juniores.has(pessoa.id)),
+      ehOperacoesLegais: (pessoa) => Boolean(pessoa.id && operacoesLegais.has(pessoa.id)),
+      advogadoDaPasta: advogado ? { id: String(advogado.id), nome: advogado.nome } : null,
     }
   );
   if (!ciencia) return null;
@@ -744,7 +785,12 @@ export async function salvarVistagem(
   const carregada = await carregarPublicacao(id);
   const resolucao = entrada.resolucao ?? null;
   // Direto da triagem: valida tudo com o escritório e a pasta escolhidos e só então tira a pendência da controladoria.
-  const publicacao = resolucao ? await comPrevia(carregada, { escritorio: resolucao.escritorio ?? "", ci: resolucao.ci }, areas) : carregada;
+  // Da fila do jurídico: com a área atual da pasta (`comAreaAtualDaPasta`), que decide a lista, o fluxo e a Ciência.
+  const publicacao = resolucao
+    ? await comPrevia(carregada, { escritorio: resolucao.escritorio ?? "", ci: resolucao.ci }, areas)
+    : carregada.status === "juridico_vistar"
+      ? await comAreaAtualDaPasta(carregada)
+      : carregada;
   if (!resolucao) {
     garantirArea(publicacao, areas, veRisco);
     if (publicacao.status !== "juridico_vistar") throw new VistagemError("Esta publicação não está aguardando vistagem.", 409);
@@ -763,7 +809,7 @@ export async function salvarVistagem(
         esocial,
         tarefaEsocialId: tarefaEsocialDaLista(catalogo.tarefas.PROVIDENCIA)?.id ?? null,
         dataPublicacao: publicacao.data_publicacao,
-        ehDiaDePrazo: criarCalendarioDePrazo(feriados),
+        ehDiaDePrazo: await calendarioDoPrazo(publicacao, feriados),
       })
     : null;
 
@@ -876,7 +922,7 @@ export async function validarTarefasDaPublicacao(
   // A data do Prazo depende do fluxo do VIOS (dias do 3. PROTOCOLAR): sem ele, não grava.
   const [feriados, arvoreInteira, diasVios] = await Promise.all([carregarFeriados(), carregarArvoreVios(), diasSemTarefaDaPublicacao(publicacao)]);
   const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
-  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados);
+  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados, await diasDosTribunaisEmVigor());
   // Depois das 18h nada fica para hoje: as datas vão a partir do dia útil seguinte (pedido de 13/11/2026).
   const hoje = hojeEmSaoPaulo();
   const primeiroDia = primeiroDiaDaTarefa(hoje, horaEmSaoPaulo(), criarCalendario(feriados));
@@ -888,7 +934,7 @@ export async function validarTarefasDaPublicacao(
     usuarios: catalogo.usuarios,
     ehDiaUtil: criarCalendario(feriados),
     ehDiaDoVios: criarCalendario([...feriados, ...diasVios]),
-    problemaDaFatal: problemaDaFatalNoTribunal(publicacao, feriados),
+    problemaDaFatal: await problemaDaFatalNoTribunal(publicacao, feriados),
     cadeiaDaTarefa: (tarefaId, prazo) => cadeiaDoFluxo(fluxoDoPrazo(montarFluxo(tarefaId, arvore), prazo, daPublicacao)),
     caminhosDaTarefa: (tarefaId) => caminhosDoFluxo(montarFluxo(tarefaId, arvore)),
     semPrazoProprio: (tarefaId) => semPrazoProprio(montarFluxo(tarefaId, arvore)),
@@ -897,10 +943,11 @@ export async function validarTarefasDaPublicacao(
   });
   if (!validacao.ok) throw new VistagemError(validacao.erros.join(" "));
   // Operações Legais: a VERIFICAR RENÚNCIA vai sempre para 2 dias úteis depois do dia em que vistou, mesmo que a tela
-  // tenha sido aberta noutro dia (pedido de 18/11/2026).
+  // tenha sido aberta noutro dia (pedido de 18/11/2026). Às 18h ou depois, o dia da vistagem é o próximo dia de trabalho
+  // (`primeiroDia`), como na CIÊNCIA NF (03/12/2026).
   const itensVistados = validacao.itens.map((item) =>
     renunciaComDataFixa(item.tarefa, areaDaPasta)
-      ? { ...item, data: dataPadraoDaTarefa(item.tarefa, hoje, criarCalendario(feriados), areaDaPasta) ?? item.data }
+      ? { ...item, data: dataPadraoDaTarefa(item.tarefa, primeiroDia, criarCalendario(feriados), areaDaPasta) ?? item.data }
       : item
   );
   // Trabalhista: classificação eSocial (só na publicação, não vai para o VIOS) e, se pedir, a tarefa Inserir E-social.
@@ -920,6 +967,7 @@ export async function validarTarefasDaPublicacao(
     arvore,
     catalogo,
     area: areaDaPasta,
+    advogadoDaPasta: publicacao.advogado_responsavel,
     ehDiaUtil: criarCalendario(feriados),
   });
   const itensParaGravar = ciencia ? [...itensVistados, ciencia] : itensVistados;
@@ -1406,9 +1454,16 @@ async function comAlteracao(itens: ConferenciaItem[], authUserId: string, ehAdmi
   });
 }
 
-/** Área que decide a árvore do fluxo de um item da conferência. */
+/** Área que decide a árvore do fluxo de um item da conferência, e o tribunal e o órgão que decidem o prazo. */
 function areaDoItem(item: ConferenciaItem): AreaDaPublicacao {
-  return { area_processo: item.areaProcesso, escritorio_responsavel: item.publicacao.escritorioResponsavel, data_publicacao: item.publicacao.dataPublicacao };
+  return {
+    area_processo: item.areaProcesso,
+    escritorio_responsavel: item.publicacao.escritorioResponsavel,
+    data_publicacao: item.publicacao.dataPublicacao,
+    tribunal: item.publicacao.tribunal,
+    djen_orgao: item.publicacao.djenOrgao,
+    advogado_responsavel: item.publicacao.advogadoResponsavel,
+  };
 }
 
 /** Texto da publicação na Conferência: 9 em cada 10 cabem inteiras; as maiores têm o "Ver texto completo". */
@@ -1427,13 +1482,17 @@ export async function listarConferencia(): Promise<ConferenciaResposta> {
   const comFluxo = (itens: ConferenciaItem[]): ConferenciaItem[] => {
     if (!base) return itens;
     const ehDiaUtil = criarCalendario(base.feriados);
-    const ehDiaDePrazo = criarCalendarioDePrazo(base.feriados);
     const hoje = hojeEmSaoPaulo();
     return itens.map((item) => ({
       ...item,
-      // Com o calendário, a fatal da sugestão sai como o jurídico viu na tela.
+      // Com o calendário do tribunal, a fatal da sugestão sai como o jurídico viu na tela.
       sugestaoIa: item.sugestaoIa
-        ? sugestaoNaVistagem(item.sugestaoIa.sugestao, item.sugestaoIa.resultado, item.publicacao.dataPublicacao, ehDiaDePrazo)
+        ? sugestaoNaVistagem(
+            item.sugestaoIa.sugestao,
+            item.sugestaoIa.resultado,
+            item.publicacao.dataPublicacao,
+            calendarioDoPrazoNoTribunal(base.feriados, expedienteDoTribunal(areaDoItem(item), base.diasDosTribunais).semExpediente)
+          )
         : item.sugestaoIa,
       agendamentos: comFluxoPrevisto(item.agendamentos, areaDoItem(item), base, hoje, ehDiaUtil),
     }));
@@ -1488,12 +1547,12 @@ async function fotosDosItens(itens: ConferenciaItem[], tela: string): Promise<Re
  */
 async function conferirDatasDoFluxo(publicacao: PublicacaoComArea, agendamentos: AgendamentoRow[]): Promise<void> {
   const comFatal = agendamentos.filter((item) => item.etiqueta === "PRAZO" && item.data_fatal);
-  const semExpediente = diasSemExpedienteDaPublicacao(publicacao);
+  const semExpediente = await diasSemExpedienteDaPublicacao(publicacao);
   const fatalSemExpediente = comFatal.some((item) => semExpediente[String(item.data_fatal)]);
   if (!fatalSemExpediente && !agendamentos.some((item) => item.fluxo_datas?.length)) return;
   const [feriados, diasVios] = await Promise.all([carregarFeriados().catch(() => [] as string[]), diasSemTarefaDaPublicacao(publicacao)]);
   const ehDiaUtil = criarCalendario([...feriados, ...diasVios]);
-  const problemaDaFatal = problemaDaFatalNoTribunal(publicacao, feriados);
+  const problemaDaFatal = await problemaDaFatalNoTribunal(publicacao, feriados);
   const problemas = [
     ...comFatal.flatMap((item) => {
       const problema = problemaDaFatal(String(item.data_fatal));
@@ -1519,8 +1578,13 @@ export async function validarVistagem(id: string, authUserId: string | null): Pr
     .eq("envio_status", "nao_enviado")
     .order("ordem", { ascending: true });
   if (error) falhou("carregar as tarefas para envio", error);
-  const agendamentos = (data ?? []) as AgendamentoRow[];
-  if (!agendamentos.length) throw new VistagemError("Nenhuma tarefa para enviar.", 422);
+  const gravadas = (data ?? []) as AgendamentoRow[];
+  if (!gravadas.length) throw new VistagemError("Nenhuma tarefa para enviar.", 422);
+  // A área da pasta mudou desde a vistagem: o fluxo no VIOS segue a atual, e a Ciência que ela não cria vai junto.
+  const publicacaoAtual = await comAreaAtualDaPasta(publicacao);
+  const agendamentos =
+    publicacaoAtual.area_processo !== publicacao.area_processo ? await comCienciaDaAreaAtual(publicacaoAtual, gravadas) : gravadas;
+  Object.assign(publicacao, publicacaoAtual);
   await conferirDatasDoFluxo(publicacao, agendamentos);
 
   // Sem pasta no VIOS o robô não tem onde agendar: validada, vira pedido de abertura de pasta na Central do SharePoint.
@@ -1551,14 +1615,15 @@ export async function validarVistagem(id: string, authUserId: string | null): Pr
   const simular = envioSimulado();
   try {
     const hoje = hojeEmSaoPaulo();
-    const filaPorAgendamento = await enfileirarPublicacao(publicacao, agendamentos, simular, hoje);
+    const ehDiaUtil = criarCalendario(await carregarFeriados().catch(() => [] as string[]));
+    const filaPorAgendamento = await enfileirarPublicacao(publicacao, agendamentos, simular, hoje, ehDiaUtil);
     const agora = new Date().toISOString();
     await Promise.all(
       agendamentos.map((item) =>
         db
           .from("vistagem_agendamentos")
           .update({
-            ...dataQueFoiAoVios(item, hoje),
+            ...dataQueFoiAoVios(item, hoje, ehDiaUtil),
             envio_status: "pendente",
             envio_simulado: simular,
             sama_agendamento_id: filaPorAgendamento.get(item.id),
@@ -1573,6 +1638,72 @@ export async function validarVistagem(id: string, authUserId: string | null): Pr
     // Volta para a conferência se a fila do robô falhou.
     await db.from("vistagem_publicacoes").update({ status: "controladoria_vistar", conferido_por: null, conferido_em: null }).eq("id", id);
     throw erro;
+  }
+}
+
+/**
+ * Validada com a área da pasta mudada desde a vistagem (4235479-85, 07/12/2026): pela área antiga o fluxo das tarefas
+ * criava a Ciência dos Agendamentos, e pela atual o VIOS não cria. Faltando, o Orquestra acrescenta a Ciência como ao
+ * gravar a vistagem (`cienciaParaGravar`), e ela vai junto ao robô. Se algo falhar, segue com as tarefas como estão.
+ */
+async function comCienciaDaAreaAtual(publicacao: PublicacaoComArea, agendamentos: AgendamentoRow[]): Promise<AgendamentoRow[]> {
+  try {
+    const db = admin();
+    const [areas, arvoreInteira, feriados, pessoas, todas] = await Promise.all([
+      catalogosDaPasta(publicacao),
+      carregarArvoreVios(),
+      carregarFeriados(),
+      db.from("vistagem_agendamentos").select("id, responsavel_id, revisor_id").in("id", agendamentos.map((item) => item.id)),
+      // Já enviada antes (Rodar novamente, alteração): a Ciência que já está no VIOS conta.
+      db.from("vistagem_agendamentos").select("tarefa, ordem").eq("publicacao_id", publicacao.id),
+    ]);
+    if (pessoas.error) throw new Error(pessoas.error.message);
+    if (todas.error) throw new Error(todas.error.message);
+    if ((todas.data ?? []).some((item: { tarefa: string }) => ehCienciaDosAgendamentos(item.tarefa))) return agendamentos;
+    const catalogo = catalogoParaPublicacao(areas, publicacao);
+    if (!catalogo) return agendamentos;
+    const ids = new Map(
+      (pessoas.data ?? []).map((item: { id: string; responsavel_id: string | null; revisor_id: string | null }) => [item.id, item])
+    );
+    const ciencia = await cienciaParaGravar(
+      agendamentos.map((item) => ({
+        tarefa: item.tarefa,
+        tarefaId: item.tarefa_id ?? "",
+        responsavel: item.responsavel,
+        responsavelId: ids.get(item.id)?.responsavel_id ?? "",
+        revisor: item.revisor,
+        revisorId: ids.get(item.id)?.revisor_id ?? null,
+      })),
+      {
+        arvore: arvoreDaPublicacao(arvoreInteira, areas, publicacao),
+        catalogo,
+        area: publicacao.escritorio_responsavel ?? catalogo.area,
+        advogadoDaPasta: publicacao.advogado_responsavel,
+        ehDiaUtil: criarCalendario(feriados),
+      }
+    );
+    if (!ciencia) return agendamentos;
+    const ordem = Math.max(0, ...(todas.data ?? []).map((item: { ordem: number }) => item.ordem)) + 1;
+    const { data: criada, error } = await db
+      .from("vistagem_agendamentos")
+      .insert({
+        publicacao_id: publicacao.id,
+        ordem,
+        etiqueta: ciencia.etiqueta,
+        tarefa: ciencia.tarefa,
+        tarefa_id: ciencia.tarefaId,
+        data: ciencia.data,
+        responsavel: ciencia.responsavel,
+        responsavel_id: ciencia.responsavelId,
+      })
+      .select(COLUNAS_AGENDAMENTO)
+      .single();
+    if (error) throw new Error(error.message);
+    console.info("[vistagem] Ciência dos Agendamentos acrescentada na validação (área da pasta mudou):", publicacao.id, publicacao.area_processo);
+    return [...agendamentos, criada as AgendamentoRow];
+  } catch (erro) {
+    console.error("[vistagem] Ciência na área atual da pasta", erro instanceof Error ? erro.message : erro);
+    return agendamentos;
   }
 }
 
@@ -1612,6 +1743,7 @@ export async function editarTarefaNaConferencia(id: string, edicao: EdicaoNaConf
   const catalogo = catalogoParaPublicacao(catalogos, publicacao);
   if (!catalogo) throw new VistagemError("Não há lista de usuários do VIOS para a área desta pasta.", 422);
   const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
+  const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados, await diasDosTribunaisEmVigor());
   const hoje = hojeEmSaoPaulo();
   const validacao = validarAgendamentos(
     [
@@ -1636,14 +1768,14 @@ export async function editarTarefaNaConferencia(id: string, edicao: EdicaoNaConf
       usuarios: catalogo.usuarios,
       ehDiaUtil: criarCalendario(feriados),
       ehDiaDoVios,
-      problemaDaFatal: problemaDaFatalNoTribunal(publicacao, feriados),
+      problemaDaFatal: await problemaDaFatalNoTribunal(publicacao, feriados),
       // A Conferência não manda os dias do prazo: valem os da vistagem enquanto a fatal for a mesma (como ao gravar).
       cadeiaDaTarefa: (tarefaId, prazo) =>
         cadeiaDoFluxo(
           fluxoDoPrazo(
             montarFluxo(tarefaId, arvore),
             { dataFatal: prazo.dataFatal, diasPrazo: prazo.dataFatal === row.data_fatal ? row.dias_prazo : null },
-            prazoDaPublicacao(publicacao, catalogos, feriados)
+            daPublicacao
           )
         ),
       caminhosDaTarefa: (tarefaId) => caminhosDoFluxo(montarFluxo(tarefaId, arvore)),
@@ -1744,19 +1876,44 @@ async function comunicacoesEquivalentes(publicacao: PublicacaoComArea): Promise<
  * VIOS cria pela data dele) e, no prazo curto a partir de hoje, o Revisar e o Protocolar apertados antes da fatal
  * (`enviar`: o Enviar vai hoje, não no passado). Vão junto os responsáveis que o jurídico escolheu. Sem a árvore
  * do VIOS, vai só o que o jurídico mudou.
+ *
+ * Mesmo sem nada mudado pelo jurídico, vão as regras do Orquestra por cima do VIOS (`mudadaPelaRegraDoOrquestra`):
+ * a Ciência dos Agendamentos do fluxo com uma pessoa só, sem estagiário, e no dia útil; o Embargos de Declaração que o
+ * recurso cria pela publicação, com o Revisar e o Protocolar dele.
  */
 async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: AgendamentoRow[]): Promise<Map<string, { datas: DataDoFluxo[]; enviar: string | null }>> {
   const mapa = new Map(itens.map((item) => [item.id, { datas: item.fluxo_datas ?? [], enviar: null as string | null }]));
-  // Na área com responsável fixo (Trabalhista: Manoela na INSERIR PAUTA), toda tarefa com fluxo pode levar um.
-  const comFixo = temResponsavelFixoNaArea(publicacao.escritorio_responsavel ?? publicacao.area_processo);
-  const aConferir = itens.filter((item) => item.fluxo_datas?.length || (item.etiqueta === "PRAZO" && item.data_fatal) || (comFixo && item.tarefa_id));
+  const aConferir = itens.filter((item) => item.fluxo_datas?.length || item.tarefa_id || (item.etiqueta === "PRAZO" && item.data_fatal));
   if (!aConferir.length) return mapa;
   try {
-    const [arvoreInteira, feriados, catalogos] = await Promise.all([carregarArvoreVios(), carregarFeriados(), catalogosDaPasta(publicacao)]);
+    const [arvoreInteira, feriados, catalogos, cargos] = await Promise.all([
+      carregarArvoreVios(),
+      carregarFeriados(),
+      catalogosDaPasta(publicacao),
+      cargosDaCienciaNoVios(),
+    ]);
     const arvore = arvoreDaPublicacao(arvoreInteira, catalogos, publicacao);
-    const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados);
+    const daPublicacao = prazoDaPublicacao(publicacao, catalogos, feriados, await diasDosTribunaisEmVigor());
     const ehDiaUtil = criarCalendario(feriados);
     const hoje = hojeEmSaoPaulo();
+    const catalogo = catalogoDaPublicacao(catalogos, publicacao);
+    const embargos = prazoDosEmbargos(daPublicacao, catalogo?.area);
+    const ordenados = [...itens].sort((a, b) => a.ordem - b.ordem);
+    const cienciaPara = pessoaDaCienciaDoFluxo(
+      ordenados.map((item) => ({
+        tarefa: item.tarefa,
+        tarefaId: item.tarefa_id,
+        responsaveis: separarNomes(item.responsavel).map((nome) => ({ id: null, nome })),
+        revisor: item.revisor?.trim() ? { id: null, nome: item.revisor.trim() } : null,
+      })),
+      quemRecebeCienciaPorNome({
+        area: publicacao.escritorio_responsavel ?? catalogo?.area,
+        advogadoDaPasta: publicacao.advogado_responsavel,
+        estagiarios: nomesDosEstagiarios(catalogos, cargos.estagiarios),
+        juniores: nomesDosEstagiarios(catalogos, cargos.juniores),
+        operacoesLegais: nomesDosEstagiarios(catalogos, cargos.operacoesLegais),
+      })
+    );
     for (const item of aConferir) {
       const fluxoDaTarefa = item.tarefa_id
         ? fluxoDoPrazo(montarFluxo(item.tarefa_id, arvore), { dataFatal: item.data_fatal, diasPrazo: item.dias_prazo }, daPublicacao)
@@ -1764,16 +1921,17 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
       const apertada = prazoApertado({ etiqueta: item.etiqueta, dataFatal: item.data_fatal, data: item.data }, fluxoDaTarefa, ehDiaUtil, hoje);
       // O VIOS não conhece o fixo da área: vai como escolhido, sem mexer nas datas de quem não tinha o que mudar.
       const fixos = responsaveisFixosDoFluxo(fluxoDaTarefa);
-      if (!apertada && !item.fluxo_datas?.length) {
-        if (fixos.length) mapa.set(item.id, { datas: fixos, enviar: null });
-        continue;
-      }
       const previstas = fluxoPrevisto(apertada ? { ...item, data: apertada.enviar } : item, fluxoDaTarefa, ehDiaUtil, {
         hoje,
         datas: item.fluxo_datas,
         apertada,
+        cienciaPara: cienciaPara(ordenados.indexOf(item)),
+        embargos,
       });
-      mapa.set(item.id, { datas: comResponsaveisFixosNoFluxo(fluxoParaOVios(previstas), fixos), enviar: apertada?.enviar ?? null });
+      // Sem nada mudado nem prazo apertado, vão só as regras do Orquestra e os fixos da área.
+      const mudou = Boolean(apertada || item.fluxo_datas?.length);
+      const datas = comResponsaveisFixosNoFluxo(fluxoParaOVios(mudou ? previstas : previstas.filter(mudadaPelaRegraDoOrquestra)), fixos);
+      if (mudou || datas.length) mapa.set(item.id, { datas, enviar: apertada?.enviar ?? null });
     }
   } catch (erro) {
     console.error("[vistagem] datas do fluxo para o robô", erro instanceof Error ? erro.message : erro);
@@ -1785,8 +1943,8 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
  * A data da Ciência dos Agendamentos que foi ao VIOS fica gravada na tarefa (para a gravar junto com o envio): o
  * Check compara com ela, e a Conferência não precisa ajustar a data à mão.
  */
-function dataQueFoiAoVios(item: AgendamentoRow, hoje: string): { data?: string } {
-  const data = dataDaCienciaNoEnvio(item.tarefa, item.data, hoje);
+function dataQueFoiAoVios(item: AgendamentoRow, hoje: string, ehDiaUtil: (iso: string) => boolean): { data?: string } {
+  const data = dataDaCienciaNoEnvio(item.tarefa, item.data, hoje, ehDiaUtil);
   return data !== item.data ? { data } : {};
 }
 
@@ -1810,7 +1968,8 @@ async function enfileirarPublicacao(
   publicacao: PublicacaoComArea,
   itens: AgendamentoRow[],
   simular: boolean,
-  hoje: string
+  hoje: string,
+  ehDiaUtil: (iso: string) => boolean
 ): Promise<Map<string, string>> {
   // Pasta de atendimento informada na Triagem Manual: a intimação do VIOS não se liga a ela, e linhasParaFila manda
   // direto na pasta (sem marcar a publicação como colada).
@@ -1827,7 +1986,9 @@ async function enfileirarPublicacao(
       ...item,
       // A Ciência dos Agendamentos é para o dia do lançamento: validada noutro dia, não vai com data passada.
       // Prazo curto (ou validado noutro dia): o Enviar vai hoje, nunca no passado.
-      data: ehCienciaDosAgendamentos(item.tarefa) ? dataDaCienciaNoEnvio(item.tarefa, item.data, hoje) : (datasDoFluxo.get(item.id)?.enviar ?? item.data),
+      data: ehCienciaDosAgendamentos(item.tarefa)
+        ? dataDaCienciaNoEnvio(item.tarefa, item.data, hoje, ehDiaUtil)
+        : (datasDoFluxo.get(item.id)?.enviar ?? item.data),
       fluxoDatas: datasDoFluxo.get(item.id)?.datas ?? [],
     })),
     { simular, modo, tipoPasta }
@@ -1857,14 +2018,15 @@ export async function reenviarGravando(id: string): Promise<{ enviadas: number }
   if (!simuladas.length) throw new VistagemError("Não há tarefas simuladas para reenviar.", 422);
 
   const hoje = hojeEmSaoPaulo();
-  const filaPorAgendamento = await enfileirarPublicacao(publicacao, simuladas, false, hoje);
+  const ehDiaUtil = criarCalendario(await carregarFeriados().catch(() => [] as string[]));
+  const filaPorAgendamento = await enfileirarPublicacao(publicacao, simuladas, false, hoje, ehDiaUtil);
   const agora = new Date().toISOString();
   await Promise.all(
     simuladas.map((item) =>
       db
         .from("vistagem_agendamentos")
         .update({
-          ...dataQueFoiAoVios(item, hoje),
+          ...dataQueFoiAoVios(item, hoje, ehDiaUtil),
           envio_status: "pendente",
           envio_simulado: false,
           sama_agendamento_id: filaPorAgendamento.get(item.id),
@@ -1910,14 +2072,15 @@ export async function rodarNovamente(
 
   const simular = envioSimulado();
   const hoje = hojeEmSaoPaulo();
-  const filaPorAgendamento = await enfileirarPublicacao(publicacao, comErro, simular, hoje);
+  const ehDiaUtil = criarCalendario(await carregarFeriados().catch(() => [] as string[]));
+  const filaPorAgendamento = await enfileirarPublicacao(publicacao, comErro, simular, hoje, ehDiaUtil);
   const agora = new Date().toISOString();
   await Promise.all(
     comErro.map((item) =>
       db
         .from("vistagem_agendamentos")
         .update({
-          ...dataQueFoiAoVios(item, hoje),
+          ...dataQueFoiAoVios(item, hoje, ehDiaUtil),
           envio_status: "pendente",
           envio_simulado: simular,
           sama_agendamento_id: filaPorAgendamento.get(item.id),
@@ -2669,14 +2832,14 @@ export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<Vistag
   const catalogo = areas.length ? catalogoParaPublicacao(areas, publicacao) : null;
   if (!catalogo && !catalogoErro) catalogoErro = `Não há lista de tarefas do VIOS para a área "${pedido.escritorio}".`;
   let fluxosErro: string | null = null;
-  const [feriados, pastaVios, arvore, estagiarios, nomesVios, nomesSioe] = await Promise.all([
+  const [feriados, pastaVios, arvore, cargos, nomesVios, nomesSioe] = await Promise.all([
     carregarFeriados().catch(() => [] as string[]),
     publicacao.pasta_ci ? buscarPastasVios([publicacao.pasta_ci]) : Promise.resolve(new Map<string, { vinculo: string | null; auxiliarSigla: string | null }>()),
     carregarArvoreVios().catch((erro: unknown) => {
       fluxosErro = erro instanceof Error ? erro.message : String(erro);
       return null;
     }),
-    catalogo && ehReestruturacao(pedido.escritorio) ? estagiariosNoVios() : Promise.resolve(new Set<string>()),
+    catalogo ? cargosDaCienciaNoVios() : Promise.resolve(semCargosDaCiencia()),
     feriadosViosDaPublicacao(publicacao),
     carregarNomesDosFeriados().catch(() => ({}) as Record<string, string>),
   ]);
@@ -2713,11 +2876,13 @@ export async function vistagemDoPedido(pedido: ProcessoDoPedido): Promise<Vistag
     feriados,
     feriadosVios: Object.keys(nomesVios).sort(),
     nomesDosFeriados: { ...nomesSioe, ...nomesVios },
-    diasSemExpediente: diasSemExpedienteDaPublicacao(publicacao),
+    diasSemExpediente: await diasSemExpedienteDaPublicacao(publicacao),
     devolucao: null,
     fluxos,
     fluxosErro,
-    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    estagiarios: catalogo ? catalogo.usuarios.filter((usuario) => cargos.estagiarios.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    juniores: catalogo ? catalogo.usuarios.filter((usuario) => cargos.juniores.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
+    operacoesLegais: catalogo ? catalogo.usuarios.filter((usuario) => cargos.operacoesLegais.has(String(usuario.id))).map((usuario) => usuario.nome) : [],
     esocial: null,
     sugestaoIa: null,
     sugestaoIaDisponivel: false,

@@ -1,11 +1,78 @@
 import { describe, expect, it } from "vitest";
-import { avisoDaFatal, expedienteDoTribunal, fatalComExpediente } from "./dias-dos-tribunais";
-import { criarCalendarioDePrazo } from "./dias-uteis";
+import {
+  avisoDaFatal,
+  calendarioDoPrazoNoTribunal,
+  descricaoDoDiaDoTribunal,
+  expedienteDoTribunal,
+  fatalComExpediente,
+  normalizarDiasDosTribunais,
+  publicacaoComExpediente,
+  DIAS_DOS_TRIBUNAIS,
+} from "./dias-dos-tribunais";
+import { criarCalendario, criarCalendarioDePrazo, fatalPorContagem, somarDiasUteis } from "./dias-uteis";
 
 // Dia útil fora do recesso forense, sem outros feriados.
 const ehDiaDePrazo = criarCalendarioDePrazo([]);
 const semExpediente = (tribunal: string, djen_orgao: string | null = null) => expedienteDoTribunal({ tribunal, djen_orgao }).semExpediente;
 const fatal = (iso: string, tribunal: string, orgao: string | null = null) => fatalComExpediente(iso, semExpediente(tribunal, orgao), ehDiaDePrazo);
+const noTribunal = (tribunal: string, orgao: string | null = null) => calendarioDoPrazoNoTribunal([], semExpediente(tribunal, orgao));
+
+describe("data de publicação no dia sem expediente do tribunal (pedido de 07/12/2026)", () => {
+  const publicacao = (data: string, tribunal: string, djen_orgao: string | null = null) =>
+    publicacaoComExpediente(data, { tribunal, djen_orgao }, DIAS_DOS_TRIBUNAIS, criarCalendario([]));
+
+  it("a Kurier pôs 07/12 em tudo o que saiu em 04/12: vai para o próximo dia com expediente do tribunal", () => {
+    expect(publicacao("2026-12-07", "TJSP")).toBe("2026-12-09");
+    expect(publicacao("2026-12-07", "TRT15")).toBe("2026-12-09");
+    expect(publicacao("2026-12-07", "TST")).toBe("2026-12-09");
+    // TRT-2 fecha só em 07/12, menos em Guarulhos e outras 4 cidades (feriado municipal em 08/12).
+    expect(publicacao("2026-12-07", "TRT2", "21ª Vara do Trabalho de São Paulo")).toBe("2026-12-08");
+    expect(publicacao("2026-12-07", "TRT2", "5ª Vara do Trabalho de Guarulhos")).toBe("2026-12-09");
+  });
+
+  it("tribunal com expediente no dia fica como veio", () => {
+    expect(publicacao("2026-12-07", "TJPR")).toBe("2026-12-07");
+    expect(publicacao("2026-12-07", "TRF3")).toBe("2026-12-07");
+    expect(publicacao("2026-12-08", "TRT9")).toBe("2026-12-08");
+    expect(publicacao("2026-12-09", "TJSP")).toBe("2026-12-09");
+    // TRT-3: 07/12 com expediente, 08/12 sem.
+    expect(publicacao("2026-12-08", "TRT3")).toBe("2026-12-09");
+  });
+
+  it("o recesso não empurra a publicação (só a contagem): 18/12 no TJPR vai para 21/12", () => {
+    expect(publicacao("2026-12-18", "TJPR")).toBe("2026-12-21");
+  });
+});
+
+describe("contagem do prazo sem os dias sem expediente do tribunal (regra de 03/12/2026)", () => {
+  it("1011015-19 (TJSP, Vila Prudente): 15 dias úteis da publicação de 03/12/2026 vencem em 28/01/2027, não 26/01", () => {
+    expect(fatalPorContagem("2026-12-03", 15, "uteis", ehDiaDePrazo)).toBe("2027-01-26");
+    expect(fatalPorContagem("2026-12-03", 15, "uteis", noTribunal("TJSP", "UPJ da 1ª a 4ª Varas Cíveis - Regional IX - Vila Prudente"))).toBe(
+      "2027-01-28"
+    );
+  });
+
+  it("TRF-3 e TRT-2 pulam 1 dia; TJPR não pula nenhum em dezembro (07 e 08/12 com expediente)", () => {
+    // 5 dias úteis da publicação de 03/12: 04, 07, 08, 09, 10 → 10/12 sem pular nada.
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TJPR"))).toBe("2026-12-10");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TRF3"))).toBe("2026-12-11");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TRT2", "3ª Vara do Trabalho de Santo André"))).toBe("2026-12-11");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TRT2", "5ª Vara do Trabalho de Guarulhos"))).toBe("2026-12-14");
+    expect(fatalPorContagem("2026-12-03", 5, "uteis", noTribunal("TJSP"))).toBe("2026-12-14");
+  });
+
+  it("dias corridos: contam todos os dias; o vencimento num dia sem expediente vai para o próximo com expediente", () => {
+    // 4 dias corridos da publicação de 03/12: começa em 04/12 (1º dia útil) e vence em 07/12.
+    expect(fatalPorContagem("2026-12-03", 4, "corridos", ehDiaDePrazo)).toBe("2026-12-07");
+    expect(fatalPorContagem("2026-12-03", 4, "corridos", noTribunal("TJSP"))).toBe("2026-12-09");
+    expect(fatalPorContagem("2026-12-03", 4, "corridos", noTribunal("TRF3"))).toBe("2026-12-07");
+  });
+
+  it("o início do prazo (1º dia útil após a publicação) também pula: publicação em 04/12 no TJSP começa a contar em 09/12", () => {
+    expect(somarDiasUteis("2026-12-04", 1, noTribunal("TJSP"))).toBe("2026-12-09");
+    expect(somarDiasUteis("2026-12-04", 1, noTribunal("TRF3"))).toBe("2026-12-07");
+  });
+});
 
 describe("expediente do tribunal (Dia da Justiça 2026, planilha do Samuel)", () => {
   it("TJSP e TRT-15 fecham em 07 e 08/12", () => {
@@ -82,5 +149,39 @@ describe("data fatal em dia sem expediente (regra de 27/11/2026)", () => {
     expect(avisoDaFatal("2026-12-10", sem, ehDiaDePrazo)).toBeNull();
     expect(avisoDaFatal(null, sem, ehDiaDePrazo)).toBeNull();
     expect(avisoDaFatal("2026-12-07", semExpediente("TRF3"), ehDiaDePrazo)).toBeNull();
+  });
+});
+
+describe("lista editável nas Configurações (regra diasDosTribunais)", () => {
+  const linha = (dia: string, tribunais: string[], expediente: boolean, cidades?: string[]) => ({ dia, tribunais, expediente, motivo: "Feriado", ...(cidades ? { cidades } : {}) });
+
+  it("linha de todos os tribunais vale para quem não tem linha própria no dia, até sem tribunal na publicação", () => {
+    const lista = [linha("2027-01-25", ["TODOS"], false), linha("2027-01-25", ["TJPR"], true)];
+    expect(Object.keys(expedienteDoTribunal({ tribunal: "TJSP" }, lista).semExpediente)).toEqual(["2027-01-25"]);
+    expect(Object.keys(expedienteDoTribunal({ tribunal: null }, lista).semExpediente)).toEqual(["2027-01-25"]);
+    expect(expedienteDoTribunal({ tribunal: "TJPR" }, lista)).toEqual({ semExpediente: {}, comExpediente: ["2027-01-25"] });
+  });
+
+  it("a cidade ganha do tribunal, que ganha de todos; no mesmo nível, vale com expediente", () => {
+    const lista = [linha("2027-01-25", ["TJSP"], true), linha("2027-01-25", ["TJSP"], false, ["São Paulo"]), linha("2027-01-26", ["TJSP"], false), linha("2027-01-26", ["TJSP"], true)];
+    expect(Object.keys(expedienteDoTribunal({ tribunal: "TJSP", djen_orgao: "Foro Central Cível - São Paulo" }, lista).semExpediente)).toEqual(["2027-01-25"]);
+    expect(expedienteDoTribunal({ tribunal: "TJSP", djen_orgao: "Foro de Campinas" }, lista).comExpediente).toEqual(["2027-01-25", "2027-01-26"]);
+  });
+
+  it("normaliza: tribunal no formato da publicação, sem repetir; todos sozinho; cidades limpas; em ordem de dia", () => {
+    expect(
+      normalizarDiasDosTribunais([
+        { dia: "2027-02-01", tribunais: ["trt-02", "TRT2", "tjsp"], expediente: false, motivo: " Ponte ", cidades: [" Guarulhos ", ""] },
+        { dia: "2027-01-25", tribunais: ["TJSP", "todos"], expediente: false, motivo: "Aniversário", cidades: [] },
+      ])
+    ).toEqual([
+      { dia: "2027-01-25", tribunais: ["TODOS"], expediente: false, motivo: "Aniversário" },
+      { dia: "2027-02-01", tribunais: ["TRT2", "TJSP"], expediente: false, motivo: "Ponte", cidades: ["Guarulhos"] },
+    ]);
+  });
+
+  it("descreve a linha para o histórico", () => {
+    expect(descricaoDoDiaDoTribunal(linha("2026-12-08", ["TRT2"], false, ["Guarulhos"]))).toBe("08/12/2026 · Feriado · sem expediente · TRT2 · só em Guarulhos");
+    expect(descricaoDoDiaDoTribunal(linha("2027-01-25", ["TODOS"], false))).toBe("25/01/2027 · Feriado · sem expediente · todos os tribunais");
   });
 });

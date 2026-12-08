@@ -280,14 +280,20 @@ export function CabecalhoDoProcesso({
       apoio?: ReactNode;
       destaque?: boolean;
       className?: string;
+      /** No lugar do valor do campo (ex.: o valor atualizado, com a memória do cálculo). */
+      principal?: ReactNode;
     } = {},
   ) => {
     const valor = mostrar(chave);
     return (
       <Celula rotulo={opcoes.rotulo ?? campoPorChave(chave)?.rotulo ?? chave} className={opcoes.className}>
-        <p className={cn("truncate text-sm tabular-nums", valor ? "font-medium text-foreground" : "text-muted-foreground", opcoes.destaque && valor && "font-semibold")} title={valor ?? undefined}>
-          {valor ?? "—"}
-        </p>
+        {opcoes.principal ? (
+          <div className="truncate text-sm font-semibold tabular-nums text-foreground">{opcoes.principal}</div>
+        ) : (
+          <p className={cn("truncate text-sm tabular-nums", valor ? "font-medium text-foreground" : "text-muted-foreground", opcoes.destaque && valor && "font-semibold")} title={valor ?? undefined}>
+            {valor ?? "—"}
+          </p>
+        )}
         {opcoes.apoio ? <div className="truncate text-[11px] text-muted-foreground">{opcoes.apoio}</div> : null}
         {pendentes.has(chave) ? (
           <span className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium text-amber-800" title="Alterado aqui; na fila para gravar no VIOS">
@@ -439,17 +445,20 @@ export function CabecalhoDoProcesso({
                         apoio: texto("materia") ? `Matéria: ${texto("materia")}` : null,
                       })}
                       {dado("fase", { apoio: texto("jurisdicao_atual") })}
-                      {dado("valor_acao", {
-                        // O atualizado é o cálculo do TJSP (com guias e levantamentos) ou, no trabalhista, o da Justiça do
-                        // Trabalho; clicar abre a memória. Sem eles, o do VIOS.
-                        apoio: trabalhista?.valorDaCausa ? (
-                          <ValorAtualizadoTrabalhista memoria={trabalhista} conta="valorDaCausa" rotulo="Atualizado:" />
+                      {(() => {
+                        // O atualizado vem primeiro e o valor da causa embaixo. O atualizado é o cálculo do TJSP (com guias e
+                        // levantamentos) ou, no trabalhista, o da Justiça do Trabalho; clicar abre a memória. Sem eles, o do VIOS.
+                        const atualizado = trabalhista?.valorDaCausa ? (
+                          <ValorAtualizadoTrabalhista memoria={trabalhista} conta="valorDaCausa" />
                         ) : processo.valorAcaoTjsp ? (
-                          <ValorAtualizado memoria={processo.valorAcaoTjsp} processo={identificacaoDoProcesso(processo)} vios={mostrar("valor_acao_atualizado")} rotulo="Atualizado:" />
+                          <ValorAtualizado memoria={processo.valorAcaoTjsp} processo={identificacaoDoProcesso(processo)} vios={mostrar("valor_acao_atualizado")} />
                         ) : mostrar("valor_acao_atualizado") ? (
-                          `Atualizado (VIOS): ${mostrar("valor_acao_atualizado")}`
-                        ) : null,
-                      })}
+                          <span title="Valor atualizado pelo VIOS">{mostrar("valor_acao_atualizado")} (VIOS)</span>
+                        ) : null;
+                        return atualizado
+                          ? dado("valor_acao", { rotulo: "Valor atualizado", principal: atualizado, apoio: `Valor da causa: ${mostrar("valor_acao") ?? "—"}` })
+                          : dado("valor_acao");
+                      })()}
                       {trabalhista?.risco ? (
                         <Celula rotulo="Risco do adicional atualizado">
                           <ValorAtualizadoTrabalhista memoria={trabalhista} conta="risco" className="text-sm font-semibold text-foreground" />

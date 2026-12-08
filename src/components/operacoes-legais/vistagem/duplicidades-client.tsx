@@ -24,7 +24,7 @@ import { Segmented } from "@/components/facilities/form-parts";
 import { Button } from "@/components/ui/button";
 import { authFetch } from "@/lib/auth-fetch";
 import { camposDaPublicacao, combinaCampos } from "@/lib/vistagem/busca";
-import { compararTeor, marcarDiferencas, type ComparacaoTeor } from "@/lib/vistagem/comparar-teor";
+import { compararTeor, idsDoDocumento, marcarDiferencas, marcarIdsDoDocumento, type ComparacaoTeor } from "@/lib/vistagem/comparar-teor";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import type { DuplicidadeItem, DuplicidadeResultado, PublicacaoResumo } from "@/lib/vistagem/types";
 import { cn } from "@/lib/utils";
@@ -103,15 +103,31 @@ function ResultadoRevisao({ item }: { item: DuplicidadeItem }) {
   );
 }
 
-/** Texto em parágrafos, com as frases que não estão no outro texto pintadas de âmbar. */
+/**
+ * Texto em parágrafos, com as frases que não estão no outro texto pintadas de âmbar e o Id do documento do PJe
+ * grifado (pedido de 07/12/2026): verde quando o outro texto traz o mesmo Id, vermelho quando não traz.
+ */
 function TextoComparado({ texto, outro }: { texto: string; outro: string }) {
-  const paragrafos = useMemo(() => marcarDiferencas(texto, outro), [texto, outro]);
+  const paragrafos = useMemo(() => marcarIdsDoDocumento(marcarDiferencas(texto, outro)), [texto, outro]);
+  const idsDoOutro = useMemo(() => new Set(idsDoDocumento(outro)), [outro]);
   return (
     <div className="space-y-2.5 text-[max(0.875rem,13px)] leading-6 text-foreground">
       {paragrafos.map((trechos, indice) => (
         <p key={indice}>
           {trechos.map((trecho, posicao) =>
-            trecho.diferente ? (
+            trecho.id ? (
+              <mark
+                key={posicao}
+                title={idsDoOutro.has(trecho.id) ? `Id ${trecho.id}: o mesmo documento no outro texto` : `Id ${trecho.id}: o outro texto não traz este documento`}
+                className={
+                  idsDoOutro.has(trecho.id)
+                    ? "rounded-sm bg-emerald-100 font-semibold text-emerald-900 ring-1 ring-emerald-300"
+                    : "rounded-sm bg-rose-100 font-semibold text-rose-900 ring-1 ring-rose-300"
+                }
+              >
+                {trecho.texto}
+              </mark>
+            ) : trecho.diferente ? (
               <mark key={posicao} className="rounded-sm bg-amber-100 text-amber-950">
                 {trecho.texto}
               </mark>
@@ -715,7 +731,22 @@ function Duplicidades() {
 
                     {erroTexto ? <Aviso tom="erro">{erroTexto}</Aviso> : null}
 
-                    {/* Os dois textos lado a lado, cada um rolando sozinho, com o que muda em âmbar. */}
+                    {/* Os dois textos lado a lado, cada um rolando sozinho, com o que muda em âmbar e o Id do documento grifado. */}
+                    {copia ? (
+                      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                        <span>
+                          <mark className="rounded-sm bg-amber-100 px-1 text-amber-950">âmbar</mark> o que muda entre os textos
+                        </span>
+                        <span>
+                          <mark className="rounded-sm bg-emerald-100 px-1 font-semibold text-emerald-900 ring-1 ring-emerald-300">Id</mark> mesmo
+                          documento nos dois
+                        </span>
+                        <span>
+                          <mark className="rounded-sm bg-rose-100 px-1 font-semibold text-rose-900 ring-1 ring-rose-300">Id</mark> documento que só
+                          um traz
+                        </span>
+                      </p>
+                    ) : null}
                     {copia ? (
                       <div className="grid gap-3 @3xl:grid-cols-2" data-tour="dp-textos">
                         {[

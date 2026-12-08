@@ -26,7 +26,13 @@ export interface SondagemJusbr {
   mensagem: string | null;
   sondadoEm: string | null;
 }
-export type StatusProtocolo = "aguardando" | "fila" | "protocolando" | "protocolada" | "juntada" | "recusada" | "erro" | "manual";
+export type StatusProtocolo = "aguardando" | "fila" | "protocolando" | "rascunho" | "protocolada" | "juntada" | "recusada" | "erro" | "manual";
+
+/**
+ * O que o robô do Jus.br faz com o processo. Desde 04/12/2026 a tela só manda "protocolar" (a validação é a ordem de
+ * protocolar); "rascunho" (montar e parar) fica no robô para quem precisar.
+ */
+export type ModoDoProtocolo = "rascunho" | "protocolar";
 
 export interface Anexo {
   path: string;
@@ -40,10 +46,14 @@ export interface Modelo {
   tipo: string;
   arquivoNome: string;
   campos: string[];
+  /** A mala com este modelo precisa de anexo (falso: opcional, ex.: Reiteração de Renúncia). */
+  anexoObrigatorio: boolean;
   ativo: boolean;
   criadoPor: string | null;
   criadoEm: string;
   atualizadoEm: string;
+  /** O que sairia errado em toda peça (nome de parte, DOC1 ou processo escritos à mão no texto). */
+  avisos: string[];
 }
 
 export interface SharePointDoLote {
@@ -130,6 +140,10 @@ export interface Item {
   protocoloEm: string | null;
   protocoloPor: string | null;
   protocoloErro: string | null;
+  /** O que a controladoria pediu ao robô (null: nada pedido). */
+  protocoloModo: ModoDoProtocolo | null;
+  /** O id da petição no Jus.br (rascunho ou protocolada pelo robô). */
+  peticaoIdJusbr: string | null;
   temRecibo: boolean;
   /** A sondagem do robô no Jus.br (null enquanto ninguém consultou). */
   jusbr: SondagemJusbr | null;
@@ -181,7 +195,8 @@ export const ROTULO_ROTA: Record<Rota, string> = { jusbr: "Jus.br", eproc: "epro
 export const ROTULO_PROTOCOLO: Record<StatusProtocolo, string> = {
   aguardando: "Aguardando",
   fila: "Na fila do robô",
-  protocolando: "Protocolando",
+  protocolando: "Com o robô",
+  rascunho: "Rascunho no Jus.br",
   protocolada: "Protocolada",
   juntada: "Juntada",
   recusada: "Recusada pelo tribunal",
@@ -202,12 +217,20 @@ export const MOTIVOS_NAO_RECEBE = [
   "Outro",
 ] as const;
 
-/** Situações do SIOE que entram na foto do grupo; "Ativo" sempre. */
-export const SITUACOES_DO_SIOE = ["Ativo", "Suspenso", "Arquivado Provisoriamente"] as const;
+/**
+ * Situações do SIOE que entram na foto do grupo; "Ativo" sempre. "Encerrado - Ex-Cliente" é como o VIOS marca as
+ * pastas do cliente que saiu: são as da renúncia.
+ */
+export const SITUACOES_DO_SIOE = ["Ativo", "Suspenso", "Arquivado Provisoriamente", "Encerrado - Ex-Cliente"] as const;
 
 /** "pastas ativas, suspensas" para o cabeçalho do lote. */
 export function rotuloDasSituacoes(situacoes: string[]): string {
-  const plural: Record<string, string> = { Ativo: "ativas", Suspenso: "suspensas", "Arquivado Provisoriamente": "arquivadas provisoriamente" };
+  const plural: Record<string, string> = {
+    Ativo: "ativas",
+    Suspenso: "suspensas",
+    "Arquivado Provisoriamente": "arquivadas provisoriamente",
+    "Encerrado - Ex-Cliente": "encerradas (ex-cliente)",
+  };
   return situacoes.map((s) => plural[s] ?? s.toLowerCase()).join(", ");
 }
 
@@ -216,7 +239,7 @@ export const CAMPOS_DO_MODELO: { nome: string; descricao: string }[] = [
   { nome: "N_CNJ", descricao: "Número do processo (CNJ)" },
   { nome: "CLIENTE", descricao: "Quem habilitar: o cliente da pasta, que o jurídico pode mudar na conferência" },
   { nome: "GRUPO", descricao: "Grupo cliente" },
-  { nome: "CI", descricao: "CI da pasta no VIOS" },
+  { nome: "CI", descricao: "CI da pasta no VIOS (as do mesmo processo, separadas por vírgula)" },
   { nome: "AREA", descricao: "Área do processo" },
   { nome: "ACAO", descricao: "Tipo de ação" },
   { nome: "ADVOGADO", descricao: "Advogado responsável" },
