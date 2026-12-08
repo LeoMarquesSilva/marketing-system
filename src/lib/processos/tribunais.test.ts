@@ -66,10 +66,20 @@ describe("roboDoProcesso", () => {
   });
 });
 
+describe("Justiça do Trabalho", () => {
+  it("TRT usa o PJe-JT por padrão; só o TRT2 tem robô por enquanto", () => {
+    expect(roboDoProcesso("0001234-56.2020.5.02.0001", null)).toMatchObject({ tribunal: "TRT2", sistema: "pje", disponivel: true, motivo: null });
+    expect(roboDoProcesso("0001234-56.2020.5.02.0001", "PJE")).toMatchObject({ tribunal: "TRT2", sistema: "pje", disponivel: true });
+    expect(roboDoProcesso("0001234-56.2020.5.15.0001", null)).toMatchObject({ tribunal: "TRT15", sistema: "pje", disponivel: false });
+    expect(roboDoProcesso("0001234-56.2020.5.15.0001", null).motivo).toContain("PJe do TRT15");
+  });
+});
+
 describe("Jus.br como fonte dos autos", () => {
   it("todo tribunal reconhecido vai ao Jus.br, com o robô do tribunal de reserva quando houver", () => {
     expect(roboPeloJusbr("0012345-67.2019.8.19.0001", "Próprio")).toMatchObject({ sistema: "jusbr", tribunal: "TJRJ", disponivel: true, reserva: "dcp:TJRJ" });
     expect(roboPeloJusbr("0001234-56.2020.5.15.0001", "pje")).toMatchObject({ sistema: "jusbr", tribunal: "TRT15", disponivel: true, reserva: null });
+    expect(roboPeloJusbr("0001234-56.2020.5.02.0001", null)).toMatchObject({ sistema: "jusbr", tribunal: "TRT2", disponivel: true, reserva: "pje:TRT2" });
     expect(roboPeloJusbr("123", "E-saj")).toMatchObject({ disponivel: false, reserva: null });
   });
 });
