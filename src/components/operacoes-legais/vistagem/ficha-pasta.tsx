@@ -85,7 +85,7 @@ function useFichaRecolhida(): [boolean, () => void] {
   return [recolhida, alternar];
 }
 
-export function Celula({ rotulo, children, className }: { rotulo: string; children: ReactNode; className?: string }) {
+export function Celula({ rotulo, children, className }: { rotulo: ReactNode; children: ReactNode; className?: string }) {
   return (
     <div className={cn("min-w-0", className)}>
       <p className="text-[11px] font-medium text-[#285f7a]">{rotulo}</p>

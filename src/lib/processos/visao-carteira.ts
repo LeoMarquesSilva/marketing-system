@@ -75,6 +75,30 @@ function passaNaBusca(processo: ProcessoResumo, busca: string): boolean {
   return [processo.parteAtiva, processo.partePassiva, processo.cliente, processo.grupoCliente, processo.acao, processo.comarca].some((campo) => campo && semAcento(campo).includes(termo));
 }
 
+/**
+ * O número digitado na busca, com ou sem máscara: o CNJ (20 dígitos, com pontos, traços, espaços ou "nº") ou a
+ * CI do VIOS (só dígitos, até 8). Texto com letras ou número pela metade não é número: a busca segue como filtro.
+ */
+export function numeroDaBusca(texto: string): { cnj: string } | { ci: string } | null {
+  const limpo = texto.trim().replace(/^(n[º°o.]*|cnj|ci)\s*:?\s*/i, "");
+  if (!limpo || /[a-z]/i.test(limpo)) return null;
+  const digitos = limpo.replace(/\D/g, "");
+  if (digitos.length === 20) return { cnj: digitos };
+  if (/^\d{1,8}$/.test(limpo)) return { ci: limpo };
+  return null;
+}
+
+/** O processo do número digitado (CNJ completo ou CI), para abrir a ficha direto; nulo sem um único processo. */
+export function processoDoNumero<T extends { cnj: string | null; ci: string | null }>(processos: T[], texto: string): T | null {
+  const numero = numeroDaBusca(texto);
+  if (!numero) return null;
+  const achados =
+    "cnj" in numero
+      ? processos.filter((processo) => (processo.cnj ?? "").replace(/\D/g, "") === numero.cnj)
+      : processos.filter((processo) => (processo.ci ?? "").trim() === numero.ci);
+  return achados.length === 1 ? achados[0] : null;
+}
+
 /** Os processos que passam nos filtros; `menos` ignora o filtro de uma dimensão (para as contagens dela). */
 export function filtrarCarteira(processos: ProcessoResumo[], filtros: FiltrosDaCarteira, menos?: Dimensao): ProcessoResumo[] {
   return processos.filter((processo) => {

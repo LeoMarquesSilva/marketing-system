@@ -38,7 +38,7 @@ import { AcessoProcessos } from "./acesso-processos";
 import { CabecalhoDoProcesso } from "./cabecalho-processo";
 import { PainelAcordos } from "./acordos-painel";
 import { PainelAutos } from "./autos-painel";
-import { EditarCampos } from "./editar-campos";
+import { EditarCampos, RotuloComAjuda } from "./editar-campos";
 import { EditarParte } from "./editar-parte";
 import { BarraPreenchimento } from "./preenchimento-ui";
 import { formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
@@ -137,7 +137,7 @@ function GrupoDeCampos({ grupo, titulo, processo, onEditar }: { grupo: GrupoCamp
       </PainelTopo>
       <div className="grid gap-x-6 gap-y-4 p-4 sm:grid-cols-2 xl:grid-cols-3">
         {campos.map((item) => (
-          <Celula key={item.chave} rotulo={item.rotulo} className={item.tipo === "texto_longo" ? "sm:col-span-2 xl:col-span-3" : undefined}>
+          <Celula key={item.chave} rotulo={<RotuloComAjuda item={item} />} className={item.tipo === "texto_longo" ? "sm:col-span-2 xl:col-span-3" : undefined}>
             <ValorDoCampo item={item} processo={processo} />
             {pendentes.has(item.chave) ? (
               <Selo tom="alerta" icone={CloudUpload} className="mt-1">

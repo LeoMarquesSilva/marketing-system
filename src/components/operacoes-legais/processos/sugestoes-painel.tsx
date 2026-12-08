@@ -11,7 +11,7 @@ import { GRUPOS_CAMPO, campoPorChave, estaPreenchido, formatarValor, rotuloDoCam
 import { ITENS_SANEAMENTO } from "@/lib/processos/preenchimento";
 import { MEIOS_CITACAO, RESULTADOS_CITACAO, ROTULO_DO_ITEM, SITUACOES_PEDIDO, formatarData, formatarReal } from "@/lib/processos/rec-credito";
 import type { ItemSugerido } from "@/lib/processos/rec-credito-leitura";
-import { aplicarNaParte, entradaDaPessoa, linhaDoEndereco } from "@/lib/processos/sugestoes";
+import { aplicarNaParte, entradaDaPessoa, linhaDoEndereco, sugestoesDePartesEmLote } from "@/lib/processos/sugestoes";
 import { TIPOS_CONTATO, rotuloDoPapel, type ParteEntrada, type ProcessoDetalhe } from "@/lib/processos/types";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { Aviso, Campo, Painel, PainelTopo, Selo, type TomSelo } from "../vistagem/ui";
@@ -260,6 +260,10 @@ interface GrupoDeSugestoes {
   lote: boolean;
   nome?: string;
   tabela?: TipoTabela;
+  /** O texto do botão do lote ("Aprovar todos" quando não vem). */
+  rotuloLote?: string;
+  /** Quais e em que ordem entram no lote (todas, na ordem da lista, quando não vem). */
+  paraLote?: (lista: Sugestao[]) => Sugestao[];
 }
 
 const COLUNAS_TABELA: Record<TipoTabela, { titulo: string; valor: (dados: ItemSugerido["dados"]) => ReactNode; numero?: boolean }[]> = {
@@ -472,7 +476,16 @@ export function PainelSugestoes({
       lote: true,
       nome: "acordos",
     },
-    { chave: "partes", titulo: "Partes e contatos", lista: pegar((item) => item.tipo !== "campo" && item.tipo !== "rec_credito" && item.tipo !== "acordo" && item.tipo !== "trabalhista"), lote: false },
+    {
+      chave: "partes",
+      titulo: "Partes e contatos",
+      lista: pegar((item) => item.tipo !== "campo" && item.tipo !== "rec_credito" && item.tipo !== "acordo" && item.tipo !== "trabalhista"),
+      // "Salvar todos": as partes novas primeiro; as de parte que saiu do processo ficam para decidir uma a uma.
+      lote: true,
+      nome: "partes e contatos",
+      rotuloLote: "Salvar todos",
+      paraLote: (lista) => sugestoesDePartesEmLote(lista, processo.partes.map((parte) => parte.id)),
+    },
     { chave: "cadastro", titulo: "Cadastro", descricao: "Valores, datas e dados do processo lidos nos autos.", lista: pegar(() => true), lote: true, nome: "dados do cadastro" },
   ];
   const grupos = todosOsGrupos.filter((grupo) => grupo.lista.length > 0);
@@ -620,11 +633,14 @@ export function PainelSugestoes({
               </h3>
               {grupo.descricao ? <p className="text-xs text-muted-foreground">{grupo.descricao}</p> : null}
             </div>
-            {grupo.lote && grupo.lista.length > 1 ? (
-              <Button size="sm" variant="outline" disabled={Boolean(ocupado)} onClick={() => void aprovarEmLote(grupo.lista, `lote:${grupo.chave}`, grupo.nome ?? grupo.titulo.toLowerCase())} title="Aprova de uma vez as sugestões deste bloco; as que derem erro ficam na fila">
-                {ocupado === `lote:${grupo.chave}` ? <LoaderCircle className="animate-spin" /> : <CheckCheck />} Aprovar todos ({grupo.lista.length})
-              </Button>
-            ) : null}
+            {(() => {
+              const doLote = grupo.paraLote ? grupo.paraLote(grupo.lista) : grupo.lista;
+              return grupo.lote && doLote.length > 1 ? (
+                <Button size="sm" variant="outline" disabled={Boolean(ocupado)} onClick={() => void aprovarEmLote(doLote, `lote:${grupo.chave}`, grupo.nome ?? grupo.titulo.toLowerCase())} title="Aprova de uma vez as sugestões deste bloco; as que derem erro ficam na fila">
+                  {ocupado === `lote:${grupo.chave}` ? <LoaderCircle className="animate-spin" /> : <CheckCheck />} {grupo.rotuloLote ?? "Aprovar todos"} ({doLote.length})
+                </Button>
+              ) : null;
+            })()}
           </header>
           {grupo.tabela ? (
             <TabelaRecCredito

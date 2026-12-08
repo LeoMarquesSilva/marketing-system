@@ -199,12 +199,13 @@ export const CAMPOS: CampoProcesso[] = [
   }),
 
   // Valores e risco
-  campo("valor_acao", "Valor da ação", "valores", "valor", "vios", { colunasVios: ["Valor da ação"], colunaSioe: "valor_acao", naLista: true }),
+  // O atualizado vem antes do valor da causa (pedido da equipe): é o número que se olha primeiro.
   campo("valor_acao_atualizado", "Valor da ação atualizado", "valores", "valor", "vios", {
     editavel: false,
     colunasVios: ["Valor da ação atualizado"],
     colunaSioe: "valor_acao_atualizado",
   }),
+  campo("valor_acao", "Valor da ação", "valores", "valor", "vios", { colunasVios: ["Valor da ação"], colunaSioe: "valor_acao", naLista: true }),
   campo("valor_envolvido", "Valor envolvido", "valores", "valor", "vios"),
   campo("valor_provisionado", "Valor provisionado", "valores", "valor", "vios"),
   campo("valor_risco", "Valor de risco", "valores", "valor", "vios"),
@@ -317,6 +318,49 @@ export function rotuloDoCampo(chave: string): string {
 
 export function camposDoGrupo(grupo: GrupoCampo): CampoProcesso[] {
   return CAMPOS.filter((item) => item.grupo === grupo);
+}
+
+/**
+ * O que preencher em cada campo de valor: aparece embaixo do campo na edição e no "?" da ficha. Todo campo de
+ * tipo valor ou percentual tem o seu texto (o teste confere).
+ */
+export const AJUDA_DOS_VALORES: Record<string, string> = {
+  valor_acao_atualizado:
+    "Não se preenche: vem do VIOS. Na ficha, o ORQESTRAI mostra o valor da ação atualizado pela Tabela Prática do TJSP desde a distribuição (com guias pagas, valores levantados, multa e honorários; no trabalhista, pela regra da Justiça do Trabalho). Clique no valor para ver a memória do cálculo.",
+  valor_acao:
+    "O valor dado à causa na petição inicial, sem atualização (o que está na capa do processo no tribunal). É a base do valor atualizado: não troque pelo valor de hoje.",
+  valor_envolvido:
+    "Quanto do processo é do cliente, quando não é o valor da causa inteiro (ex.: causa de R$ 100 mil em que só R$ 30 mil são do cliente). Igual à causa, deixe em branco.",
+  valor_provisionado:
+    "Quanto o cliente deve reservar no balanço para a perda: o valor de risco quando a perda é provável; zero quando é possível ou remota. Só nos processos em que o cliente pode pagar.",
+  valor_risco: "Quanto o cliente pode perder se o processo terminar mal, atualizado até hoje. Só nos processos em que o cliente pode pagar.",
+  percentual_risco: "Chance de perda, em %, pela avaliação do advogado responsável (o grau e a probabilidade ao lado dizem o mesmo em palavras).",
+  beneficio_economico:
+    "Quanto o cliente ganhou ou deixou de pagar por causa do processo (recuperado, reduzido ou afastado). Preencha quando houver decisão favorável ou no encerramento.",
+  honorarios_sucumbencia: "Honorários de sucumbência fixados na sentença ou no acórdão, em reais (a favor do escritório ou contra o cliente).",
+  valor_original:
+    "Soma dos títulos cobrados pelo valor de face, sem correção. Com títulos lançados no bloco Recuperação de Crédito, a soma deles vale no lugar deste campo.",
+  valor_acordo: "Valor total do acordo fechado, somando todas as parcelas. Parcelas e pagamentos ficam no bloco Acordos.",
+  honorarios_percentual:
+    "Honorários da execução fixados pelo juiz, em %. Em branco: 10% no cumprimento de sentença e na execução de título extrajudicial (CPC arts. 523 e 827). Entra no valor atualizado.",
+  multa_percentual:
+    "Multa por não pagar no prazo do cumprimento de sentença, em %. Em branco: 10% no cumprimento de sentença (CPC art. 523, §1º). Ponha 0 se o devedor pagou no prazo.",
+  salario: "Último salário mensal do reclamante (contracheque ou TRCT). É a base do cálculo do risco quando o adicional incide sobre o salário.",
+  risco_valor: "Preenchido pelo cálculo do adicional no bloco Trabalhista: o principal, sem reflexos, atualizado.",
+  risco_reflexos_percentual: "Percentual dos reflexos sobre o principal (13º, férias, FGTS…). O cálculo do bloco Trabalhista usa este número.",
+  risco_reflexos: "Preenchido pelo cálculo do bloco Trabalhista: o principal × o percentual dos reflexos.",
+  risco_total: "Preenchido pelo cálculo do bloco Trabalhista: principal + reflexos. É o risco que vai para a carteira e a planilha.",
+  deposito_judicial: "Quanto está depositado ou garantido no juízo (depósito, seguro-garantia, fiança), em reais, pelo último comprovante.",
+  valor_debito: "Valor do débito tributário discutido, pela CDA ou pelo auto de infração (o principal com multa e juros que o fisco cobra).",
+  garantia_valor: "Valor da garantia oferecida no processo tributário (depósito, seguro-garantia, fiança ou penhora).",
+  valor_credito:
+    "Valor do crédito do cliente na recuperação judicial ou na falência, como consta na lista do administrador judicial ou na habilitação.",
+  valor_contrato: "Valor total do contrato discutido, como está no contrato.",
+  multa_contratual: "Valor da multa prevista no contrato e cobrada (ou discutida) no processo, em reais.",
+};
+
+export function ajudaDoCampo(chave: string): string | null {
+  return AJUDA_DOS_VALORES[chave] ?? null;
 }
 
 /** Colunas de cada tabela, para montar o select e separar o que vai para proc_credito. */

@@ -51,6 +51,16 @@ describe("PDF da memória do cálculo", () => {
     expect(longa.getPageCount()).toBeGreaterThan(1);
   });
 
+  it("traz o quadro com todos os valores do processo antes da conta", async () => {
+    const valores = [
+      { rotulo: "Valor atualizado (TJSP)", valor: 12345.67, nota: "valor da causa atualizado", destaque: true },
+      { rotulo: "Valor da causa", valor: 1000, nota: "o da petição inicial, sem atualização" },
+      { rotulo: "Valor atualizado no VIOS", valor: null, nota: "para comparar" },
+    ];
+    const pdf = await PDFDocument.load(await montarPdfDaMemoria(memoria([linha("acao", "Valor da ação")]), { ...processo, valores }, null));
+    expect(pdf.getPageCount()).toBe(1);
+  });
+
   it("nomeia o arquivo pelo CNJ e pela data do cálculo", () => {
     expect(nomeDoPdfDaMemoria(processo, "2026-11-18")).toBe("memoria-calculo-0000000-00.0000.8.26.0000-2026-11-18.pdf");
     expect(nomeDoPdfDaMemoria({ ...processo, cnj: null }, "2026-11-18")).toBe("memoria-calculo-1-2026-11-18.pdf");

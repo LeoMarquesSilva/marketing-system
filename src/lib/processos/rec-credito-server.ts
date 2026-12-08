@@ -1,6 +1,6 @@
 import "server-only";
 
-import { acordoNaCarteira, recebidoEmAcordos } from "./acordos";
+import { acordoNaCarteira, levantamentosDosAcordos, recebidoEmAcordos } from "./acordos";
 import { acordosPorProcesso, carregarAcordos } from "./acordos-dados";
 import { ProcessosError } from "./errors";
 import { carregarTabelaTjsp, situacaoDosIndices } from "./indices-server";
@@ -8,6 +8,7 @@ import { chaveDaOpcao } from "./opcoes";
 import { incluirOpcao } from "./opcoes-server";
 import { registrarNoHistorico } from "./processos-server";
 import {
+  ROTULO_DO_ITEM,
   SEM_ATUALIZACAO,
   TABELA_DO_ITEM,
   atualizacaoDosAutos,
@@ -124,7 +125,7 @@ function hoje(): string {
 }
 
 const SELECAO_PROCESSO =
-  "id, ci, cnj, grupo_cliente, cliente, advogado_responsavel, acao, fase, situacao, area, data_distribuicao, data_cadastro, data_encerramento, valor_acao, credito:proc_credito(valor_original, proximos_passos), partes:proc_partes(polo, papel, devedor, pessoa:proc_pessoas(nome))";
+  "id, ci, cnj, grupo_cliente, cliente, advogado_responsavel, acao, fase, situacao, area, data_distribuicao, data_cadastro, data_encerramento, valor_acao, credito:proc_credito(valor_original, proximos_passos, honorarios_percentual, multa_percentual), partes:proc_partes(polo, papel, devedor, pessoa:proc_pessoas(nome))";
 
 function dadosDoProcesso(linha: Linha): DadosDoProcessoNaCarteira {
   const credito = (Array.isArray(linha.credito) ? linha.credito[0] : linha.credito) as Linha | null;
@@ -155,6 +156,8 @@ function dadosDoProcesso(linha: Linha): DadosDoProcessoNaCarteira {
     valorAcao: numero(linha.valor_acao),
     valorOriginalCadastro: numero(credito?.valor_original),
     proximosPassos: texto(credito?.proximos_passos),
+    honorariosPercentual: numero(credito?.honorarios_percentual),
+    multaPercentual: numero(credito?.multa_percentual),
   };
 }
 
@@ -194,6 +197,7 @@ export async function carregarCarteira(ids: string[] | null = null): Promise<{ l
       return linhaDaCarteira(dadosDoProcesso(linha), itens.get(id) ?? vazio, tabela, dia, indicesAte, autos.get(id) ?? SEM_ATUALIZACAO, {
         destaque: acordoNaCarteira(doProcesso, dia),
         recebido: recebidoEmAcordos(doProcesso),
+        levantamentos: levantamentosDosAcordos(doProcesso),
       });
     }),
     indicesAte,
@@ -311,6 +315,22 @@ export async function excluirItem(tipo: TipoItem, itemId: string, ator: Ator): P
   if (error) falhou("excluir o item", error);
   await registrarNoHistorico(atual.processo_id as string, ROTULO_HISTORICO, descreverItem(tipo, atual), "Excluído", ator);
   return carregarRecCredito(atual.processo_id as string);
+}
+
+/**
+ * Exclui de uma vez todos os itens de um tipo do processo (o "Excluir todos" dos títulos). Cada um fica no
+ * histórico, como na exclusão de um só; o resumo diz quantos e a soma.
+ */
+export async function excluirTodos(processoId: string, tipo: TipoItem, ator: Ator): Promise<{ recCredito: RecCreditoDoProcesso; excluidos: number }> {
+  const { data, error } = await db().from(TABELA_DO_ITEM[tipo]).select(SELECAO[tipo]).eq("processo_id", processoId);
+  if (error) falhou("carregar os itens", error);
+  const atuais = (data ?? []) as unknown as Linha[];
+  if (!atuais.length) return { recCredito: await carregarRecCredito(processoId), excluidos: 0 };
+  const { error: erroExclusao } = await db().from(TABELA_DO_ITEM[tipo]).delete().eq("processo_id", processoId).in("id", atuais.map((item) => item.id as string));
+  if (erroExclusao) falhou("excluir os itens", erroExclusao);
+  const lista = atuais.map((item) => descreverItem(tipo, item)).join("\n");
+  await registrarNoHistorico(processoId, ROTULO_HISTORICO, lista, `Excluídos de uma vez: ${atuais.length} (${ROTULO_DO_ITEM[tipo].toLowerCase()})`, ator);
+  return { recCredito: await carregarRecCredito(processoId), excluidos: atuais.length };
 }
 
 /**
