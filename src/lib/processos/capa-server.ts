@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SugestaoNova } from "./autos-types";
-import { andamentosDoDataJud, indiceDoDataJud, lerCnjDaCapa, registroAtual, registrosDoJusbr, sugestoesDaCapa, type CapaDoJusbr, type FonteOficial, type RegistroDataJud } from "./capa";
+import { andamentosDoDataJud, classeEAssuntos, indiceDoDataJud, lerCnjDaCapa, registroAtual, registrosDoJusbr, sugestoesDaCapa, type CapaDoJusbr, type FonteOficial, type RegistroDataJud } from "./capa";
 import { ProcessosError } from "./errors";
 import { detalharProcesso } from "./processos-server";
 import { db, falhou, type Ator } from "./server";
@@ -113,6 +113,9 @@ export interface ResultadoDaCapa {
   andamentos: number;
   /** Por que não veio nada do DataJud (as regras do número valem mesmo assim). */
   aviso: string | null;
+  /** Classe e assuntos do registro mais recente (a entrada de cliente usa para sugerir a área). */
+  classe?: string | null;
+  assuntos?: string[];
 }
 
 /** Consulta o DataJud para um processo e deixa as sugestões de capa pendentes na ficha. */
@@ -144,7 +147,7 @@ export async function completarCapa(processoId: string): Promise<ResultadoDaCapa
     .update({ datajud_consultado_em: agora.toISOString(), datajud_erro: registros.length ? null : aviso })
     .eq("id", processoId);
   if (error) console.error("[processos] registrar a consulta ao DataJud:", error.message);
-  return { achou: registros.length > 0, sugestoes: pendentes, aplicadas: gravadas.length - pendentes, andamentos, aviso };
+  return { achou: registros.length > 0, sugestoes: pendentes, aplicadas: gravadas.length - pendentes, andamentos, aviso, ...classeEAssuntos(registros) };
 }
 
 /**

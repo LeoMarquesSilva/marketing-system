@@ -46,6 +46,10 @@ create table if not exists public.proc_entrada_itens (
   repetida_de integer,
   problema text check (problema is null or problema in ('sem_cnj', 'cnj_invalido')),
 
+  -- Classe e assuntos da capa (DataJud), que a regra da área usa.
+  classe text,
+  assuntos text[] not null default '{}',
+
   -- Área do VIOS (qualquer área do escritório): sugerida pela regra ou pela IA, confirmada pela equipe.
   area text,
   area_origem text check (area_origem is null or area_origem in ('regra', 'ia', 'manual')),
