@@ -17,13 +17,14 @@ import { ProcessosError } from "./errors";
 import { registrarNoHistorico } from "./processos-server";
 import { db, falhou, type Ator } from "./server";
 import { fonteDosAutos, roboDoProcesso, roboPeloJusbr } from "./tribunais";
+import { desdeParaTexto, lerDesde } from "./autos-desde";
 
 type Linha = Record<string, unknown>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const COLUNAS_PEDIDO =
-  "id, processo_id, cnj, sistema, tribunal, status, motivo_espera, erro, segredo_liberado, tentativas, robo, pedido_por_nome, criado_em, atualizado_em, concluido_em";
+  "id, processo_id, cnj, sistema, tribunal, status, motivo_espera, erro, segredo_liberado, tentativas, robo, pedido_por_nome, criado_em, atualizado_em, concluido_em, desde";
 export const COLUNAS_DOCUMENTO =
   "id, processo_id, nome, storage_path, tamanho_bytes, paginas, origem, pedido_id, leitura_status, leitura_erro, leitura_iniciada_em, lido_em, paginas_lidas, paginas_sem_texto, enviado_por_nome, criado_em, arquivo_removido_em";
 export const COLUNAS_SUGESTAO =
@@ -46,6 +47,7 @@ export function paraPedido(linha: Linha): PedidoAutos {
     criadoEm: linha.criado_em as string,
     atualizadoEm: linha.atualizado_em as string,
     concluidoEm: (linha.concluido_em as string | null) ?? null,
+    desde: (linha.desde as string | null) ?? null,
   };
 }
 
@@ -171,6 +173,12 @@ export async function pedirAutos(processoId: string, entrada: Record<string, unk
   const robo = roboDosAutos(processo.cnj, (await jaVeioDoEproc(processoId)) ? "eproc" : processo.sistema);
   if (!robo.disponivel || !robo.cnj || !robo.sistema || !robo.tribunal) throw new ProcessosError(robo.motivo ?? "Não há robô para este processo.", 422);
   const liberar = entrada.liberarSegredo === true;
+  let desde: string | null;
+  try {
+    desde = lerDesde(entrada.desde);
+  } catch (erro) {
+    throw new ProcessosError((erro as Error).message, 400);
+  }
   if (processo.segredo && !liberar) {
     throw new ProcessosError("O processo está em segredo de justiça: o download só é pedido com a liberação marcada.", 422);
   }
@@ -188,12 +196,13 @@ export async function pedirAutos(processoId: string, entrada: Record<string, unk
       segredo_liberado_em: liberar ? agora : null,
       pedido_por: ator.authUserId,
       pedido_por_nome: ator.nome,
+      desde,
     });
   if (error) {
     if ((error as { code?: string }).code === "23505") throw new ProcessosError("Já existe um pedido de autos em aberto para este processo.", 409);
     falhou("pedir os autos ao robô", error);
   }
-  await registrarNoHistorico(processoId, "autos", null, `Download pedido ao robô (${robo.tribunal})${liberar ? ", com liberação de segredo de justiça" : ""}`, ator);
+  await registrarNoHistorico(processoId, "autos", null, `Download pedido ao robô (${robo.tribunal})${desde ? `, só documentos desde ${desdeParaTexto(desde)}` : ""}${liberar ? ", com liberação de segredo de justiça" : ""}`, ator);
   return carregarAutos(processoId);
 }
 
@@ -346,11 +355,11 @@ export interface ResultadoDasAtualizacoes {
 }
 
 /** Pede ao robô a atualização dos autos de vários processos; o que não dá para pedir é contado, não falha. */
-export async function pedirAtualizacoes(ids: string[], ator: Ator): Promise<ResultadoDasAtualizacoes> {
+export async function pedirAtualizacoes(ids: string[], ator: Ator, desde?: string | null): Promise<ResultadoDasAtualizacoes> {
   const resultado: ResultadoDasAtualizacoes = { pedidos: 0, emAndamento: 0, semRobo: 0 };
   for (const id of ids) {
     try {
-      await pedirAutos(id, {}, ator);
+      await pedirAutos(id, desde ? { desde } : {}, ator);
       resultado.pedidos += 1;
     } catch (erro) {
       if (erro instanceof ProcessosError && erro.status === 409) resultado.emAndamento += 1;
