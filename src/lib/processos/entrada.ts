@@ -388,6 +388,25 @@ export function poloDoCliente(cliente: string | string[], autor: string | null, 
   return ativo ? "ativo" : "passivo";
 }
 
+/**
+ * Nome do cliente para a IA ler os autos: o da entrada (como no VIOS), o do processo ou, sem nenhum dos dois, a parte
+ * da lista no polo do cliente (o autor, se ativo; o réu, se passivo). Por último, as palavras que o identificam.
+ */
+export function clienteDaLinha(dados: {
+  cliente?: string | null;
+  clienteDoProcesso?: string | null;
+  palavras?: readonly string[] | null;
+  polo?: PoloCliente | null;
+  autor?: string | null;
+  reu?: string | null;
+}): string | null {
+  const nome = dados.cliente?.trim() || dados.clienteDoProcesso?.trim();
+  if (nome) return nome;
+  const daLista = dados.polo === "ativo" ? dados.autor : dados.polo === "passivo" ? dados.reu : null;
+  if (daLista?.trim()) return daLista.trim();
+  return dados.palavras?.length ? dados.palavras.join(" ") : null;
+}
+
 // ---------------------------------------------------------------- área da entrada
 
 /** Segmento da Justiça pelo dígito J do CNJ. */
@@ -420,22 +439,34 @@ export interface RegraDeArea {
 export const AREA_CIVEL = "Cível";
 export const AREA_CIVEL_INSOLVENCIA = "Cível | Insolvência";
 export const AREA_INSOLVENCIA = "Insolvência";
+export const AREA_REC_CREDITO = "Recuperação de Crédito";
 export const AREA_TRABALHISTA = "Trabalhista";
 export const AREA_TRIBUTARIO = "Tributário";
 
 const CONCURSAL = "falencia|recuperacao judicial|recuperacao extrajudicial|habilitacao de credito|impugnacao de credito|impugnacao a relacao de credores|divergencia de credito|autofalencia|insolvencia civil|concurso de credores|classificacao de creditos|pedido de restituicao|massa falida";
 const COBRANCA = "execucao|monitoria|cobranca|cumprimento de sentenca|cumprimento provisorio|titulo extrajudicial|busca e apreensao|reintegracao de posse de bem|duplicata|cheque|nota promissoria|protesto";
+/** Defesa do executado: o cliente que embarga ou impugna está sendo cobrado, mesmo no polo ativo do incidente. */
+const DEFESA_DO_EXECUTADO = "embargos (a|à|de|do) execucao|embargos do devedor|embargos a monitoria|impugnacao ao cumprimento";
+/** Pós-sentença ou risco de constrição contra o cliente (decisão do Cível, 08/12/2026). */
+const CONSTRICAO = "execucao|monitoria|cumprimento de sentenca|cumprimento provisorio|titulo extrajudicial|busca e apreensao";
 
 /**
- * Regras padrão, na ordem. Decisão do escritório (08/12/2026): Insolvência/Reestruturação = falência, RJ/RE e os
- * incidentes; Cível | Insolvência = o cliente cobrando crédito (execução, monitória, cobrança, cumprimento como
- * credor); Cível = o resto. Trabalhista e Tributário saem da Justiça e da classe.
+ * Regras padrão, na ordem. Decisão do escritório (08/12/2026):
+ * - Recuperação de Crédito: o cliente cobrando (autor de execução, monitória, cobrança, cumprimento) ou credor numa
+ *   falência ou recuperação (cliente no polo ativo do processo concursal ou do incidente, como a habilitação);
+ * - Cível | Insolvência: o cliente sendo cobrado depois da sentença ou com risco de constrição (réu de execução,
+ *   monitória, cumprimento de sentença, busca e apreensão; ou embargante/impugnante);
+ * - Insolvência: o processo concursal em que o cliente não é o credor;
+ * - Cível: o resto. Trabalhista e Tributário saem da Justiça e da classe.
  */
 export const REGRAS_PADRAO_DE_AREA: RegraDeArea[] = [
   { area: AREA_TRABALHISTA, segmentos: ["5"], motivo: "Justiça do Trabalho (dígito J = 5 no número CNJ)." },
   { area: AREA_TRIBUTARIO, classeOuAssunto: "execucao fiscal|divida ativa|\\bcda\\b|tributari|imposto|contribuicao previdenciaria|contribuicoes sociais|icms|\\biss\\b|\\bipi\\b|\\bpis\\b|cofins|irpj|csll", motivo: "Execução fiscal ou matéria tributária na classe ou nos assuntos." },
-  { area: AREA_INSOLVENCIA, classeOuAssunto: CONCURSAL, motivo: "Processo concursal (falência, recuperação judicial ou extrajudicial) ou incidente dele (habilitação ou impugnação de crédito)." },
-  { area: AREA_CIVEL_INSOLVENCIA, classe: COBRANCA, polo: "ativo", motivo: "O cliente está no polo ativo cobrando crédito (execução, monitória, cobrança ou cumprimento de sentença)." },
+  { area: AREA_REC_CREDITO, classeOuAssunto: CONCURSAL, polo: "ativo", motivo: "O cliente é credor numa falência ou recuperação (polo ativo do processo concursal ou do incidente, como a habilitação de crédito)." },
+  { area: AREA_INSOLVENCIA, classeOuAssunto: CONCURSAL, motivo: "Processo concursal (falência, recuperação judicial ou extrajudicial) ou incidente dele, sem o cliente como credor." },
+  { area: AREA_CIVEL_INSOLVENCIA, classe: DEFESA_DO_EXECUTADO, motivo: "O cliente se defende de uma cobrança (embargos à execução ou impugnação ao cumprimento): risco de constrição." },
+  { area: AREA_REC_CREDITO, classe: COBRANCA, polo: "ativo", motivo: "O cliente está no polo ativo cobrando crédito (execução, monitória, cobrança ou cumprimento de sentença)." },
+  { area: AREA_CIVEL_INSOLVENCIA, classe: CONSTRICAO, polo: "passivo", motivo: "O cliente é réu numa execução, monitória, cumprimento de sentença ou busca e apreensão: pós-sentença ou risco de constrição." },
   { area: AREA_CIVEL, motivo: "Nenhuma regra específica casou: ação cível em geral." },
 ];
 

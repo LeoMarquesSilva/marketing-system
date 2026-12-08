@@ -15,6 +15,7 @@ import {
   prazosDaEntrada,
   sugestoesDaEntrada,
 } from "./entrada-leitura";
+import { clienteDaLinha, type PoloCliente } from "./entrada";
 import { ProcessosError } from "./errors";
 import { extrairPaginas } from "./leitura-pdf";
 import { contextoDoPrazo, incluirPrazo, listarPrazos, tarefaDaArea } from "./prazos-server";
@@ -45,7 +46,7 @@ function hojeEmSaoPaulo(): string {
  * vistagem, na área da entrada). Nada entra no cadastro sem alguém aceitar.
  */
 export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaLeituraDeEntrada> {
-  const { data: item, error } = await db().from("proc_entrada_itens").select("id, processo_id, cnj, area, classe, polo_cliente, entrada:proc_entradas(cliente)").eq("id", itemId).maybeSingle();
+  const { data: item, error } = await db().from("proc_entrada_itens").select("id, processo_id, cnj, area, classe, polo_cliente, dados_originais, entrada:proc_entradas(cliente, palavras_cliente)").eq("id", itemId).maybeSingle();
   if (error) falhou("ler a linha da entrada", error);
   if (!item?.processo_id) throw new ProcessosError("A linha não tem processo.", 422);
   const processoId = String(item.processo_id);
@@ -77,7 +78,18 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
 
   const area = (item.area as string | null) ?? null;
   const [processo, contexto, existentes] = await Promise.all([detalharProcesso(processoId), contextoDoPrazo(processoId, area), listarPrazos(processoId)]);
-  const entrada = (Array.isArray(item.entrada) ? item.entrada[0] : item.entrada) as { cliente?: string | null } | null;
+  const entrada = (Array.isArray(item.entrada) ? item.entrada[0] : item.entrada) as { cliente?: string | null; palavras_cliente?: string[] | null } | null;
+  const originais = (item.dados_originais ?? {}) as Record<string, unknown>;
+  const daLista = (chave: string) => (typeof originais[chave] === "string" && (originais[chave] as string).trim() ? (originais[chave] as string).trim() : null);
+  const polo = item.polo_cliente === "ativo" || item.polo_cliente === "passivo" ? (item.polo_cliente as PoloCliente) : null;
+  const cliente = clienteDaLinha({
+    cliente: entrada?.cliente,
+    clienteDoProcesso: typeof processo.valores.cliente === "string" ? processo.valores.cliente : null,
+    palavras: entrada?.palavras_cliente,
+    polo,
+    autor: daLista("autor"),
+    reu: daLista("reu"),
+  });
   const modelo = OPENAI_DEFAULT_MODEL;
   const raciocinio = isOpenAIReasoningModel(modelo);
   const { object, usage } = await generateObject({
@@ -88,8 +100,10 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
     prompt: entradaDaLeituraDeEntrada(
       {
         cnj: (item.cnj as string | null) ?? null,
-        cliente: entrada?.cliente ?? (typeof processo.valores.cliente === "string" ? processo.valores.cliente : null),
-        polo: (item.polo_cliente as string | null) ?? null,
+        cliente,
+        polo,
+        autor: daLista("autor"),
+        reu: daLista("reu"),
         area,
         classe: (item.classe as string | null) || null,
         hoje: hojeEmSaoPaulo(),

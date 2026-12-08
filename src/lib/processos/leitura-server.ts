@@ -13,6 +13,7 @@ import { ProcessosError } from "./errors";
 import { extrairPaginas, type TextoDoPdf } from "./leitura-pdf";
 import { avisoDasRepetidas, impressoesDasPaginas, marcasLidas, paginasParaLer } from "./paginas-repetidas";
 import { migracaoParaEproc } from "./migracao-eproc";
+import { contextoDaEntrada, type ContextoDaEntrada } from "./entrada-contexto-server";
 import { detalharProcesso } from "./processos-server";
 import { comoSugeridos, creditoDosTitulos, sugestoesDaRecCredito, sugestoesDoCreditoPelosTitulos, type ItemSugerido } from "./rec-credito-leitura";
 import { itensDoProcesso, tiposDeTitulo } from "./rec-credito-server";
@@ -83,6 +84,19 @@ type LeituraDoBloco =
   | { tipo: "contencioso"; leitura: LeituraDosAutosContencioso };
 
 const ehContencioso = (perfil: PerfilArea): perfil is PerfilContencioso => perfil !== "rec_credito" && perfil !== "trabalhista";
+
+const textoDoValor = (valor: unknown) => (typeof valor === "string" && valor.trim() ? valor.trim() : null);
+
+/** Completa o cadastro com o que a entrada de cliente sabe (cliente, polo, área), só para o texto que vai à IA. */
+function contextoParaIA(contexto: ContextoDaLeitura, daEntrada: ContextoDaEntrada | null): ContextoDaLeitura {
+  if (!daEntrada) return contexto;
+  const valores = { ...contexto.valores };
+  if (!textoDoValor(valores.cliente) && daEntrada.cliente) valores.cliente = daEntrada.cliente;
+  if (!textoDoValor(valores.polo_cliente) && daEntrada.polo) valores.polo_cliente = daEntrada.polo === "ativo" ? "Ativo" : "Passivo";
+  if (!textoDoValor(valores.area) && daEntrada.area) valores.area = daEntrada.area;
+  const lista = daEntrada.autor || daEntrada.reu ? { autor: daEntrada.autor, reu: daEntrada.reu } : null;
+  return { ...contexto, valores, lista };
+}
 
 async function lerBloco(apiKey: string, modelo: string, contexto: ContextoDaLeitura, bloco: BlocoDeTexto, total: number, perfil: PerfilArea): Promise<{ lido: LeituraDoBloco; entrada: number; cache: number; custoUS: number }> {
   const raciocinio = isOpenAIReasoningModel(modelo);
@@ -309,8 +323,16 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
 
     const processo = await detalharProcesso(documento.processoId);
     const contexto: ContextoDaLeitura = { valores: processo.valores, partes: processo.partes };
+    // O que a IA recebe: processo que veio por uma entrada de cliente e ainda não tem cliente, polo ou área no
+    // cadastro leva os da entrada (sem eles, a leitura não sabe de que lado está o cliente e cai no roteiro da
+    // Rec. Crédito). As sugestões continuam comparadas com o cadastro (`contexto`).
+    const daEntrada = await contextoDaEntrada(documento.processoId, textoDoValor(processo.valores.cliente)).catch((erro) => {
+      console.error("[processos] contexto da entrada para a leitura:", erro instanceof Error ? erro.message : erro);
+      return null;
+    });
+    const paraIA = contextoParaIA(contexto, daEntrada);
     const modelo = OPENAI_DEFAULT_MODEL;
-    const perfil = perfilDaArea(processo.valores.area);
+    const perfil = perfilDaArea(paraIA.valores.area);
     const trabalhista = perfil === "trabalhista";
     const contencioso = ehContencioso(perfil);
     const leituras: LeituraDoBloco[] = [];
@@ -327,7 +349,7 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
         const bloco = blocos[proximo];
         proximo += 1;
         try {
-          const resultado = await lerBloco(apiKey as string, modelo, contexto, bloco, texto.total, perfil);
+          const resultado = await lerBloco(apiKey as string, modelo, paraIA, bloco, texto.total, perfil);
           leituras.push(resultado.lido);
           blocosLidos.push(bloco);
           custoUS += resultado.custoUS;
@@ -410,7 +432,7 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
         // Síntese que a IA já escreveu (no cadastro, ou pendente de outro documento): a nova a consolida, para
         // o processo ter uma síntese só.
         const anterior = await sinteseAnterior(documento.processoId, documentoId, processo.valores.sintese);
-        const redigida = await redigirSintese(apiKey, modelo, contexto, fatos, texto.total, anterior, trabalhista ? true : contencioso ? "contencioso" : false);
+        const redigida = await redigirSintese(apiKey, modelo, paraIA, fatos, texto.total, anterior, trabalhista ? true : contencioso ? "contencioso" : false);
         custoUS += redigida.custoUS;
         const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
         const daSintese = sugestoesDaSintese(redigida.sintese, contexto, documentoId, hoje, Boolean(anterior));
