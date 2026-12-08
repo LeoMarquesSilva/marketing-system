@@ -81,6 +81,8 @@ function Entradas() {
   const [entradas, setEntradas] = useState<EntradaResumo[] | null>(null);
   const [erro, setErro] = useState("");
   const [nova, setNova] = useState(false);
+  const [rodada, setRodada] = useState(0);
+  const baixando = Boolean(entradas?.some((entrada) => entrada.autos.naFila > 0));
 
   useEffect(() => {
     let ativo = true;
@@ -95,7 +97,14 @@ function Entradas() {
     return () => {
       ativo = false;
     };
-  }, []);
+  }, [rodada]);
+
+  // Com autos na fila do robô, a lista se atualiza sozinha a cada minuto.
+  useEffect(() => {
+    if (!baixando) return;
+    const relogio = window.setTimeout(() => setRodada((n) => n + 1), 60_000);
+    return () => window.clearTimeout(relogio);
+  }, [baixando, entradas]);
 
   if (!entradas && !erro) return <Carregando rotulo="Carregando as entradas" />;
 
@@ -127,6 +136,7 @@ function Entradas() {
                       {[entrada.grupoCliente, entrada.arquivoNome, entrada.criadoPorNome ? `por ${entrada.criadoPorNome}` : null, formatarDataHora(entrada.criadoEm)].filter(Boolean).join(" · ")}
                     </p>
                   </div>
+                  <BarraDosAutos autos={entrada.autos} />
                   <div className="flex flex-wrap gap-1">
                     <Selo tom="marca">
                       {entrada.itens} linha{entrada.itens === 1 ? "" : "s"}
@@ -143,6 +153,26 @@ function Entradas() {
           </ul>
         )}
       </Painel>
+    </div>
+  );
+}
+
+/** Download dos autos da entrada: baixados sobre os processos, com o que está na fila e o que deu erro. */
+function BarraDosAutos({ autos }: { autos: EntradaResumo["autos"] }) {
+  if (!autos.processos) return null;
+  const resto = [autos.naFila ? `${autos.naFila} na fila` : null, autos.comErro ? `${autos.comErro} com erro` : null, autos.semPedido ? `${autos.semPedido} sem pedido` : null].filter(Boolean).join(" · ");
+  return (
+    <div className="w-full sm:w-56" title={resto || undefined}>
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span className="font-semibold tabular-nums text-[#10293a]">Autos {autos.percentual}%</span>
+        <span className="tabular-nums text-muted-foreground">
+          {autos.baixados} de {autos.processos}
+        </span>
+      </div>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#e6eef0]" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={autos.percentual} aria-label="Autos baixados">
+        <div className={cn("h-full rounded-full transition-[width]", autos.percentual === 100 ? "bg-emerald-500" : "bg-[#347796]")} style={{ width: `${autos.percentual}%` }} />
+      </div>
+      {resto ? <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{resto}</p> : null}
     </div>
   );
 }

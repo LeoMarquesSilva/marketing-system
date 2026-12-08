@@ -4,6 +4,7 @@ import {
   areaDaEntrada,
   coresDaFonte,
   dvDoCnjConfere,
+  estadoDosAutos,
   lerNumeroCnj,
   lerListaDeProcessos,
   lerRegrasDeArea,
@@ -11,7 +12,9 @@ import {
   nomeDaCor,
   poloDoCliente,
   posicaoDaCelula,
+  progressoDosAutos,
   REGRAS_PADRAO_DE_AREA,
+  type EstadoDosAutos,
 } from "./entrada";
 
 // Dados fictícios: números no formato CNJ, sem processo real por trás.
@@ -146,5 +149,31 @@ describe("areaDaEntrada", () => {
     expect(regras).toHaveLength(2);
     expect(areaDaEntrada({ cnj: A, assuntos: ["Locação de Imóvel"] }, regras).area).toBe("Contratos");
     expect(lerRegrasDeArea("lixo")).toBe(REGRAS_PADRAO_DE_AREA);
+  });
+});
+
+describe("estadoDosAutos e progressoDosAutos", () => {
+  const pedido = (status: string, criadoEm = "2026-12-08T10:00:00Z") => ({ status, criadoEm });
+
+  it("pedido aberto vale mais que um concluído (o resto de um processo enorme ainda vem)", () => {
+    expect(estadoDosAutos(1, [pedido("concluido"), pedido("pendente")])).toBe("na_fila");
+    expect(estadoDosAutos(0, [pedido("aguardando_pessoa")])).toBe("na_fila");
+  });
+
+  it("documento anexado ou pedido concluído = baixado", () => {
+    expect(estadoDosAutos(1, [])).toBe("baixado");
+    expect(estadoDosAutos(0, [pedido("erro", "2026-12-08T09:00:00Z"), pedido("concluido")])).toBe("baixado");
+  });
+
+  it("erro só quando o último pedido deu erro; sem nada, sem pedido", () => {
+    expect(estadoDosAutos(0, [pedido("cancelado", "2026-12-08T09:00:00Z"), pedido("erro")])).toBe("erro");
+    expect(estadoDosAutos(0, [pedido("erro", "2026-12-08T09:00:00Z"), pedido("cancelado")])).toBe("sem_pedido");
+    expect(estadoDosAutos(0, [])).toBe("sem_pedido");
+  });
+
+  it("o percentual é dos baixados e só chega a 100 com todos", () => {
+    const estados = [...Array(199).fill("baixado"), "na_fila"] as EstadoDosAutos[];
+    expect(progressoDosAutos(estados)).toMatchObject({ processos: 200, baixados: 199, naFila: 1, percentual: 99 });
+    expect(progressoDosAutos([]).percentual).toBe(0);
   });
 });

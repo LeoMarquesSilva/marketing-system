@@ -9,14 +9,18 @@ import { completarCapa } from "./capa-server";
 import {
   areaDaEntrada,
   coresDaFonte,
+  estadoDosAutos,
   lerListaDeProcessos,
   lerRegrasDeArea,
   nomeDaCor,
   palavrasDoCliente,
   poloDoCliente,
+  progressoDosAutos,
+  type EstadoDosAutos,
   type LeituraDaLista,
   type LinhaDaLista,
   type PoloCliente,
+  type ProgressoDosAutos,
   type RegraDeArea,
 } from "./entrada";
 import { ProcessosError } from "./errors";
@@ -293,17 +297,44 @@ export interface EntradaResumo {
   criadoEm: string;
   itens: number;
   porSituacao: Record<string, number>;
+  /** Download dos autos, contado por processo (linhas repetidas e sem processo ficam de fora). */
+  autos: ProgressoDosAutos;
+}
+
+/** Os autos de cada processo: documentos anexados e o estado pelos pedidos ao robô. */
+async function autosDosProcessos(ids: readonly string[]): Promise<Map<string, { documentos: number; estado: EstadoDosAutos }>> {
+  const documentos = new Map<string, number>();
+  const pedidos = new Map<string, { status: string; criadoEm: string }[]>();
+  // Lotes pequenos: o Supabase devolve no máximo 1000 linhas por consulta, e um processo pode ter vários pedidos.
+  for (const lote of emLotes([...ids], 100)) {
+    const [docs, peds] = await Promise.all([
+      db().from("proc_documentos").select("processo_id").in("processo_id", lote),
+      db().from("proc_autos_pedidos").select("processo_id, status, criado_em").in("processo_id", lote),
+    ]);
+    if (docs.error) falhou("ler os autos dos processos", docs.error);
+    if (peds.error) falhou("ler os pedidos de autos", peds.error);
+    for (const linha of (docs.data ?? []) as Linha[]) documentos.set(String(linha.processo_id), (documentos.get(String(linha.processo_id)) ?? 0) + 1);
+    for (const linha of (peds.data ?? []) as Linha[]) {
+      const id = String(linha.processo_id);
+      pedidos.set(id, [...(pedidos.get(id) ?? []), { status: String(linha.status), criadoEm: String(linha.criado_em) }]);
+    }
+  }
+  return new Map(ids.map((id) => [id, { documentos: documentos.get(id) ?? 0, estado: estadoDosAutos(documentos.get(id) ?? 0, pedidos.get(id) ?? []) }]));
 }
 
 export async function listarEntradas(): Promise<EntradaResumo[]> {
   const { data, error } = await db()
     .from("proc_entradas")
-    .select("id, nome, grupo_cliente, cliente, arquivo_nome, situacao, criado_por_nome, created_at, itens:proc_entrada_itens(situacao)")
+    .select("id, nome, grupo_cliente, cliente, arquivo_nome, situacao, criado_por_nome, created_at, itens:proc_entrada_itens(situacao, processo_id, repetida_de)")
     .order("created_at", { ascending: false })
     .limit(100);
   if (error) falhou("listar as entradas", error);
-  return ((data ?? []) as Linha[]).map((linha) => {
-    const itens = (linha.itens as { situacao: string }[] | null) ?? [];
+  type ItemDoResumo = { situacao: string; processo_id: string | null; repetida_de: number | null };
+  const processosDe = (itens: ItemDoResumo[]) => [...new Set(itens.filter((item) => item.processo_id && item.repetida_de === null).map((item) => item.processo_id as string))];
+  const linhas = (data ?? []) as Linha[];
+  const autos = await autosDosProcessos([...new Set(linhas.flatMap((linha) => processosDe((linha.itens as ItemDoResumo[] | null) ?? [])))]);
+  return linhas.map((linha) => {
+    const itens = (linha.itens as ItemDoResumo[] | null) ?? [];
     const porSituacao: Record<string, number> = {};
     for (const item of itens) porSituacao[item.situacao] = (porSituacao[item.situacao] ?? 0) + 1;
     return {
@@ -317,6 +348,7 @@ export async function listarEntradas(): Promise<EntradaResumo[]> {
       criadoEm: String(linha.created_at),
       itens: itens.length,
       porSituacao,
+      autos: progressoDosAutos(processosDe(itens).map((id) => autos.get(id)?.estado ?? "sem_pedido")),
     };
   });
 }
@@ -360,11 +392,11 @@ export interface ItemDaEntrada {
   } | null;
   /** Campos de transferência (proc_entrada_dados). */
   dados: Linha | null;
-  autos: { documentos: number; pedidoAberto: boolean };
+  autos: { documentos: number; pedidoAberto: boolean; estado: EstadoDosAutos };
   prazos: PrazoDoProcesso[];
 }
 
-export interface EntradaDetalhe extends Omit<EntradaResumo, "itens" | "porSituacao"> {
+export interface EntradaDetalhe extends Omit<EntradaResumo, "itens" | "porSituacao" | "autos"> {
   palavrasCliente: string[];
   aba: string | null;
   totais: Linha;
@@ -394,22 +426,17 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
   const ids = [...new Set(itens.map((item) => item.processo_id as string | null).filter((valor): valor is string => Boolean(valor)))];
   const processos = new Map<string, Linha>();
   const dados = new Map<string, Linha>();
-  const documentos = new Map<string, number>();
-  const pedidosAbertos = new Set<string>();
   for (const lote of emLotes(ids, 200)) {
-    const [p, d, docs, pedidos] = await Promise.all([
+    const [p, d] = await Promise.all([
       db().from("proc_processos").select("id, ci, acao, orgao_julgador, cidade, uf, valor_acao, ultimo_andamento_texto, ultimo_andamento_data, datajud_consultado_em, datajud_erro").in("id", lote),
       db().from("proc_entrada_dados").select("*").in("processo_id", lote),
-      db().from("proc_documentos").select("processo_id").in("processo_id", lote),
-      db().from("proc_autos_pedidos").select("processo_id, situacao").in("processo_id", lote).in("situacao", ["pendente", "em_andamento"]),
     ]);
     if (p.error) falhou("ler os processos da entrada", p.error);
     if (d.error) falhou("ler os dados de transferência", d.error);
     for (const linha of (p.data ?? []) as Linha[]) processos.set(String(linha.id), linha);
     for (const linha of (d.data ?? []) as Linha[]) dados.set(String(linha.processo_id), linha);
-    for (const linha of (docs.data ?? []) as Linha[]) documentos.set(String(linha.processo_id), (documentos.get(String(linha.processo_id)) ?? 0) + 1);
-    for (const linha of (pedidos.data ?? []) as Linha[]) pedidosAbertos.add(String(linha.processo_id));
   }
+  const autos = await autosDosProcessos(ids);
   const prazos = await prazosDosProcessos(ids);
   const texto = (linha: Linha | undefined, chave: string) => (linha?.[chave] as string | null | undefined) ?? null;
   return {
@@ -467,7 +494,11 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
             }
           : null,
         dados: processoId ? dados.get(processoId) ?? null : null,
-        autos: { documentos: processoId ? documentos.get(processoId) ?? 0 : 0, pedidoAberto: processoId ? pedidosAbertos.has(processoId) : false },
+        autos: (() => {
+          const doProcesso = processoId ? autos.get(processoId) : undefined;
+          const estado = doProcesso?.estado ?? "sem_pedido";
+          return { documentos: doProcesso?.documentos ?? 0, pedidoAberto: estado === "na_fila", estado };
+        })(),
         prazos: processoId ? prazos.get(processoId) ?? [] : [],
       };
     }),
