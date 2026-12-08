@@ -31,9 +31,10 @@ const COLUNAS: Coluna[] = [
   { rotulo: "Situação", largura: 18, valor: (linha) => linha.situacao },
   { rotulo: "Tipo do crédito", largura: 24, valor: (linha) => linha.tiposCredito.join("; ") },
   { rotulo: "Títulos", largura: 9, valor: (linha) => linha.quantidadeTitulos || null },
-  { rotulo: "Valor original", largura: 16, formato: "real", valor: (linha) => linha.valorOriginal },
+  { rotulo: "Valor atualizado (TJSP)", largura: 18, formato: "real", valor: (linha) => linha.valorAtualizado ?? linha.valorDaCausaAtualizado },
+  { rotulo: "Atualizado por", largura: 14, valor: (linha) => (linha.valorAtualizado !== null ? "títulos" : linha.valorDaCausaAtualizado !== null ? "valor da causa" : null) },
   { rotulo: "Valor no ajuizamento (TJSP)", largura: 18, formato: "real", valor: (linha) => linha.valorNoAjuizamento },
-  { rotulo: "Valor atualizado (TJSP)", largura: 18, formato: "real", valor: (linha) => linha.valorAtualizado },
+  { rotulo: "Valor original", largura: 16, formato: "real", valor: (linha) => linha.valorOriginal },
   { rotulo: "Citação", largura: 18, valor: (linha) => ROTULO_SITUACAO_CITACAO[linha.citacao] },
   { rotulo: "Endereços já pleiteados", largura: 48, valor: (linha) => linha.enderecosTentados.join("\n") },
   {

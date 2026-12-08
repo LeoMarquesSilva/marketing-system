@@ -14,6 +14,7 @@ import {
   filtrando as temFiltro,
   filtrarCarteira,
   filtrosDoEndereco,
+  processoDoNumero,
   resumoDosProcessos,
   rotuloDaChave,
   type Dimensao,
@@ -106,6 +107,12 @@ function Carteira() {
   const resumo = useMemo(() => resumoDosProcessos(filtrados), [filtrados]);
   const areasDaCarteira = useMemo(() => distribuicao(todos, FILTROS_VAZIOS, "area"), [todos]);
   const fatias = useMemo(() => Object.fromEntries(DIMENSOES.map((dimensao) => [dimensao, distribuicao(todos, filtros, dimensao)])) as Record<Dimensao, FatiaDaCarteira[]>, [todos, filtros]);
+
+  // Número completo na busca (CNJ com ou sem máscara, ou a CI): Enter abre a ficha direto, sem os outros filtros.
+  const pelaBusca = useMemo(() => processoDoNumero(todos, filtros.busca) ?? (filtros.busca.trim() && filtrados.length === 1 ? filtrados[0] : null), [todos, filtros.busca, filtrados]);
+  const abrirPelaBusca = () => {
+    if (pelaBusca) router.push(`/operacoes-legais/processos/${pelaBusca.id}`);
+  };
 
   const chaveDoFiltro = JSON.stringify(filtros);
   const visiveis = pagina.filtro === chaveDoFiltro ? pagina.linhas : PASSO;
@@ -212,7 +219,16 @@ function Carteira() {
                 </span>
               }
             >
-              <Busca value={filtros.busca} onChange={(evento) => setFiltros((atual) => ({ ...atual, busca: evento.target.value }))} placeholder="CNJ, CI, parte, cliente ou ação" aria-label="Buscar processo" className="sm:w-72" />
+              <Busca
+                value={filtros.busca}
+                onChange={(evento) => setFiltros((atual) => ({ ...atual, busca: evento.target.value }))}
+                onKeyDown={(evento) => {
+                  if (evento.key === "Enter") abrirPelaBusca();
+                }}
+                placeholder="Nº do processo, CI, parte, cliente ou ação"
+                aria-label="Buscar processo (Enter abre a ficha quando o número é de um só processo)"
+                className="sm:w-80"
+              />
               <SeletorBusca
                 valor={filtros.grupo.length === 1 ? filtros.grupo[0] : ""}
                 onChange={(valor) => definir("grupo", valor ? [valor] : [])}
@@ -241,6 +257,15 @@ function Carteira() {
                 {exportando ? <LoaderCircle className="animate-spin" /> : <Download />} Planilha
               </Button>
             </BarraAba>
+
+            {pelaBusca ? (
+              <p className="text-xs text-muted-foreground">
+                <Link href={`/operacoes-legais/processos/${pelaBusca.id}`} className="font-medium text-[#285f7a] underline underline-offset-4 hover:text-[#10293a]">
+                  Abrir a ficha de {pelaBusca.cnj ?? `CI ${pelaBusca.ci}`}
+                </Link>{" "}
+                <span aria-hidden>· ou tecle Enter</span>
+              </p>
+            ) : null}
 
             {chips.length || filtros.busca.trim() ? (
               <div className="flex flex-wrap items-center gap-1.5" aria-label="Filtros aplicados">

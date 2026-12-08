@@ -5,7 +5,8 @@ import { CloudUpload, LoaderCircle, PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { GRUPOS_CAMPO, type CampoProcesso, type ValorCampo, type Valores } from "@/lib/processos/campos";
+import { InfoTooltip, TooltipProvider } from "@/components/ui/tooltip";
+import { GRUPOS_CAMPO, ajudaDoCampo, type CampoProcesso, type ValorCampo, type Valores } from "@/lib/processos/campos";
 import type { ProcessoDetalhe } from "@/lib/processos/types";
 import { CampoData } from "../vistagem/campo-data";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
@@ -164,7 +165,7 @@ export function EditarCampos({
                 </Selo>
               </span>
             }
-            dica={!item.editavel ? "Vem do VIOS e não é editado aqui." : item.tipo === "lista" && !item.lista ? "Um por linha." : undefined}
+            dica={ajudaDoCampo(item.chave) ?? (!item.editavel ? "Vem do VIOS e não é editado aqui." : item.tipo === "lista" && !item.lista ? "Um por linha." : undefined)}
           >
             <Controle item={item} valor={formulario[item.chave] ?? ""} uf={uf} onChange={(valor) => setFormulario((atual) => ({ ...atual, [item.chave]: valor }))} />
           </Campo>
@@ -173,5 +174,19 @@ export function EditarCampos({
         </section>
       ))}
     </DialogoAcao>
+  );
+}
+
+/** Rótulo do campo na ficha; nos campos de valor, com o "?" que explica o que preencher. */
+export function RotuloComAjuda({ item }: { item: Pick<CampoProcesso, "chave" | "rotulo"> }) {
+  const ajuda = ajudaDoCampo(item.chave);
+  if (!ajuda) return item.rotulo;
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      {item.rotulo}
+      <TooltipProvider delayDuration={150}>
+        <InfoTooltip title={item.rotulo} description={ajuda} className="-my-0.5" />
+      </TooltipProvider>
+    </span>
   );
 }

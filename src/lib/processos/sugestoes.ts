@@ -1087,3 +1087,13 @@ export function entradaDaPessoa(pessoa: PessoaSugerida, partes: Parte[]): ParteE
     contatos: pessoa.contatos.map(contatoDaIa),
   };
 }
+
+/**
+ * O "Salvar todos" das sugestões de partes e contatos: deixa de fora as que apontam para uma parte que saiu do
+ * processo (essas a pessoa decide uma a uma) e grava as partes novas antes do resto (documento, endereço, contato).
+ */
+export function sugestoesDePartesEmLote<T extends { tipo: TipoSugestao; parteId: string | null }>(lista: T[], partesDoProcesso: string[]): T[] {
+  const existentes = new Set(partesDoProcesso);
+  const validas = lista.filter((sugestao) => sugestao.tipo === "parte_nova" || (sugestao.parteId !== null && existentes.has(sugestao.parteId)));
+  return [...validas.filter((sugestao) => sugestao.tipo === "parte_nova"), ...validas.filter((sugestao) => sugestao.tipo !== "parte_nova")];
+}

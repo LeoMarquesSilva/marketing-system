@@ -12,7 +12,7 @@ import { ROTULOS_DO_SANEAMENTO, calcularPreenchimento } from "./preenchimento";
 import { ehTrabalhista } from "./trabalhista";
 import { levantamentosDosAcordos } from "./acordos";
 import { carregarAcordos } from "./acordos-dados";
-import { encargosDoProcesso, memoriaDoValorDaAcao } from "./rec-credito";
+import { calcularCredito, encargosDoProcesso, memoriaDoValorDaAcao, processoEncerrado, resumoDosTitulos } from "./rec-credito";
 import { db, emLotes, falhou, gravacaoSimulada, type Ator } from "./server";
 import type { Alteracao, Contato, Endereco, EnvioVios, OrigemAlteracao, Parte, ProcessoDetalhe, ProcessoResumo, StatusEnvio } from "./types";
 
@@ -233,17 +233,27 @@ export async function detalharProcesso(id: string): Promise<ProcessoDetalhe> {
   const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
   // Trabalhista: a regra da Justiça do Trabalho no lugar da do TJSP.
   const trabalhista = ehTrabalhista(valores.area);
-  const [{ fotos, nomesDaEquipe }, indices, lancamentos, acordos, atualizacaoTrabalhista] = await Promise.all([
+  const [{ fotos, nomesDaEquipe }, indices, lancamentos, acordos, atualizacaoTrabalhista, titulos] = await Promise.all([
     equipeDoProcesso(valores),
     trabalhista ? { tabela: null, indicesAte: null } : tabelaTjspEmCache().catch(() => ({ tabela: null, indicesAte: null })),
     db().from("proc_lancamentos").select("tipo, data, valor, descricao").eq("processo_id", id),
     carregarAcordos(id),
     trabalhista ? atualizacaoTrabalhistaDoProcesso(id, valores, hoje) : null,
+    trabalhista ? { data: [], error: null } : db().from("proc_titulos").select("valor, vencimento").eq("processo_id", id),
   ]);
   if (lancamentos.error) falhou("carregar as guias e os levantamentos", lancamentos.error);
+  if (titulos.error) falhou("carregar os títulos", titulos.error);
+  // Os títulos da Rec. Crédito na memória do cálculo: valor de face, no ajuizamento e atualizado (como no painel).
+  const titulosParaCalculo = ((titulos.data ?? []) as { valor: unknown; vencimento: unknown }[]).map((titulo) => ({ valor: Number(titulo.valor), vencimento: String(titulo.vencimento) }));
+  const dataFinalDosTitulos =
+    processoEncerrado({ situacao: texto(valores.situacao), dataEncerramento: texto(valores.data_encerramento) }) && texto(valores.data_encerramento) ? (texto(valores.data_encerramento) as string) : hoje;
+  const titulosRecCredito = indices.tabela
+    ? resumoDosTitulos(titulosParaCalculo, calcularCredito(indices.tabela, titulosParaCalculo, texto(valores.data_distribuicao), dataFinalDosTitulos, indices.indicesAte))
+    : resumoDosTitulos(titulosParaCalculo, { ajuizamento: null, atual: null, avisos: [] });
   return {
     id,
     atualizacaoTrabalhista,
+    titulosRecCredito,
     valorAcaoTjsp: memoriaDoValorDaAcao(
       indices.tabela,
       valores.valor_acao,
