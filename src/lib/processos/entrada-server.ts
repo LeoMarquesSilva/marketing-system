@@ -322,6 +322,20 @@ async function autosDosProcessos(ids: readonly string[]): Promise<Map<string, { 
   return new Map(ids.map((id) => [id, { documentos: documentos.get(id) ?? 0, estado: estadoDosAutos(documentos.get(id) ?? 0, pedidos.get(id) ?? []) }]));
 }
 
+/** Sugestões pendentes (da IA lendo os autos e das fontes oficiais) por processo: o que falta conferir na ficha. */
+async function sugestoesAConferir(ids: readonly string[]): Promise<Map<string, number>> {
+  const contagem = new Map<string, number>();
+  for (const lote of emLotes([...ids], 20)) {
+    for (let inicio = 0; ; inicio += 1000) {
+      const { data, error } = await db().from("proc_sugestoes").select("processo_id").in("processo_id", lote).eq("situacao", "pendente").order("id").range(inicio, inicio + 999);
+      if (error) falhou("contar as sugestões a conferir", error);
+      for (const linha of (data ?? []) as Linha[]) contagem.set(String(linha.processo_id), (contagem.get(String(linha.processo_id)) ?? 0) + 1);
+      if (!data || data.length < 1000) break;
+    }
+  }
+  return contagem;
+}
+
 export async function listarEntradas(): Promise<EntradaResumo[]> {
   const { data, error } = await db()
     .from("proc_entradas")
@@ -393,6 +407,8 @@ export interface ItemDaEntrada {
   /** Campos de transferência (proc_entrada_dados). */
   dados: Linha | null;
   autos: { documentos: number; pedidoAberto: boolean; estado: EstadoDosAutos };
+  /** Sugestões pendentes na ficha do processo (campos da entrada, síntese, partes...), à espera de quem confere. */
+  sugestoesAConferir: number;
   /** A leitura de entrada pela IA (etapa 3, ou automática quando os autos chegam); null = ainda não lida. */
   leitura: { lidoEm: string; erro: string | null; prazos: number; sugestoes: number; aviso: string | null } | null;
   prazos: PrazoDoProcesso[];
@@ -438,8 +454,7 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
     for (const linha of (p.data ?? []) as Linha[]) processos.set(String(linha.id), linha);
     for (const linha of (d.data ?? []) as Linha[]) dados.set(String(linha.processo_id), linha);
   }
-  const autos = await autosDosProcessos(ids);
-  const prazos = await prazosDosProcessos(ids);
+  const [autos, prazos, aConferir] = await Promise.all([autosDosProcessos(ids), prazosDosProcessos(ids), sugestoesAConferir(ids)]);
   const texto = (linha: Linha | undefined, chave: string) => (linha?.[chave] as string | null | undefined) ?? null;
   return {
     id: String(entrada.id),
@@ -496,6 +511,7 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
             }
           : null,
         dados: processoId ? dados.get(processoId) ?? null : null,
+        sugestoesAConferir: processoId ? aConferir.get(processoId) ?? 0 : 0,
         leitura: (() => {
           const lidoEm = texto(item, "lido_em");
           if (!lidoEm) return null;

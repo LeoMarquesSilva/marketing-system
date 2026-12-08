@@ -730,20 +730,28 @@ function LinhaDaEntrada({
     <li className={cn(escolhida && "bg-[#f2fbfb]")}>
       <div className="grid gap-2 px-4 py-3 lg:grid-cols-[1.5rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)_9rem] lg:items-center lg:gap-3">
         <input type="checkbox" className="size-4 accent-[#347796]" checked={escolhida} disabled={!pode} onChange={onEscolher} aria-label={`Escolher a linha ${item.linha}`} />
-        <button type="button" className="flex min-w-0 items-start gap-2 text-left" onClick={onAbrir} aria-expanded={aberta}>
-          {aberta ? <ChevronDown className="mt-0.5 size-4 shrink-0" /> : <ChevronRight className="mt-0.5 size-4 shrink-0" />}
+        <div className="flex min-w-0 items-start gap-2">
+          <button type="button" className="mt-0.5 shrink-0 rounded text-muted-foreground hover:text-[#10293a]" onClick={onAbrir} aria-expanded={aberta} aria-label={aberta ? "Recolher a linha" : "Abrir a linha"}>
+            {aberta ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+          </button>
           <span className="min-w-0">
             <span className="flex items-center gap-1.5 text-sm font-semibold tabular-nums text-[#10293a]">
               <span className={cn("size-2 shrink-0 rounded-full", COR[item.cor] ?? "bg-slate-300")} title={`${item.cor} na lista do cliente`} />
-              {item.cnj ?? item.numeroOriginal ?? "Sem número"}
+              {item.processoId ? (
+                <Link href={fichaDaLinha(item.processoId)} className="hover:underline" title="Abrir a ficha do processo (o que a IA leu, sugestões e prazos)">
+                  {item.cnj ?? item.numeroOriginal ?? "Sem número"}
+                </Link>
+              ) : (
+                (item.cnj ?? item.numeroOriginal ?? "Sem número")
+              )}
             </span>
-            <span className="block truncate text-xs text-muted-foreground">
+            <button type="button" className="block w-full truncate text-left text-xs text-muted-foreground" onClick={onAbrir}>
               Linha {item.linha}
               {item.processo?.ci ? ` · CI ${item.processo.ci}` : ""}
               {item.polo ? ` · cliente no polo ${item.polo}` : ""} · {partes || "partes não informadas"}
-            </span>
+            </button>
           </span>
-        </button>
+        </div>
         <div className="min-w-0">
           {item.area ? (
             <Selo tom={item.areaConfirmadaEm ? "sucesso" : "ia"} titulo={item.areaMotivo ?? undefined}>
@@ -768,6 +776,11 @@ function LinhaDaEntrada({
           ) : (
             <SituacaoDaLeitura item={item} />
           )}
+          {item.processoId && item.sugestoesAConferir ? (
+            <Link href={fichaDaLinha(item.processoId)} className="mt-0.5 block font-medium text-[#347796] hover:underline">
+              {item.sugestoesAConferir} sugest{item.sugestoesAConferir === 1 ? "ão" : "ões"} a conferir na ficha →
+            </Link>
+          ) : null}
         </div>
         <div className="flex flex-wrap gap-1">
           <Selo tom={SITUACAO_LINHA[item.situacao].tom}>{SITUACAO_LINHA[item.situacao].rotulo}</Selo>
@@ -845,7 +858,9 @@ function LinhaDaEntrada({
               </ul>
               {item.processoId ? (
                 <Button asChild size="sm" variant="outline">
-                  <Link href={`/operacoes-legais/processos/${item.processoId}?de=entrada`}>Abrir a ficha (campos da entrada e sugestões)</Link>
+                  <Link href={fichaDaLinha(item.processoId)}>
+                    Abrir a ficha{item.sugestoesAConferir ? ` (${item.sugestoesAConferir} sugestões a conferir)` : " (campos da entrada e sugestões)"}
+                  </Link>
                 </Button>
               ) : null}
             </div>
@@ -917,6 +932,8 @@ function DialogoEnvio({
     </DialogoAcao>
   );
 }
+
+const fichaDaLinha = (processoId: string) => `/operacoes-legais/processos/${processoId}?de=entrada`;
 
 /** O que falta para a coluna de prazos dizer algo: autos, leitura, ou o resultado da leitura. */
 function SituacaoDaLeitura({ item }: { item: ItemDaEntrada }) {
