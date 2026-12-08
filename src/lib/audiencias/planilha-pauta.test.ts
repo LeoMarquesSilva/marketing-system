@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx-js-style";
-import { diaDaFaixa, planilhaDaPauta } from "./planilha-pauta";
+import { planilhaDaPauta } from "./planilha-pauta";
 import type { Audiencia, PessoaPauta } from "./tipos";
 
 const pessoa = (id: string, nomeCurto: string): PessoaPauta => ({ id, nomeVios: nomeCurto, nomeCurto, sigla: null, userId: null, email: null, whatsapp: null, cargo: null, fazAudiencia: true, coordenacao: false, ativo: true });
@@ -20,7 +20,7 @@ const aud = (p: Partial<Audiencia>): Audiencia => ({
 const texto = (ws: XLSX.WorkSheet, r: number, c: number) => String(ws[XLSX.utils.encode_cell({ r, c })]?.v ?? "");
 
 describe("Excel da pauta para o cliente", () => {
-  it("título, faixa do dia, linhas em ordem e o link clicável; sem o que é interno", () => {
+  it("título, coluna DATA, linhas em ordem, filtro e o link clicável; sem o que é interno", () => {
     const { livro, nomeDoArquivo, audiencias } = planilhaDaPauta(
       [
         aud({ inicio: "2026-12-01T17:00:00.000Z" }),
@@ -36,24 +36,23 @@ describe("Excel da pauta para o cliente", () => {
     expect(nomeDoArquivo).toBe("pauta-de-audiencias-empresa-exemplo-2026-12-01.xlsx");
     expect(texto(ws, 0, 0)).toContain("Pauta de Audiências");
     expect(texto(ws, 1, 0)).toContain("Cliente: Empresa Exemplo");
-    expect(texto(ws, 2, 4)).toBe("PARTE CONTRÁRIA");
-    expect(texto(ws, 3, 0)).toBe(`${diaDaFaixa("2026-12-01")}   ·   2 compromissos`);
-    expect([texto(ws, 4, 0), texto(ws, 4, 1)]).toEqual(["10:00", "Prévia (alinhamento)"]);
-    expect(ws[XLSX.utils.encode_cell({ r: 4, c: 0 })]!.s).toMatchObject({ fill: { fgColor: { rgb: "E7F9A5" } } });
-    expect([texto(ws, 5, 0), texto(ws, 5, 4), texto(ws, 5, 7)]).toEqual(["14:00", "Maria Souza Alves", "Ana Lima / Bruno Reis"]);
-    expect(ws[XLSX.utils.encode_cell({ r: 5, c: 8 })]!.l?.Target).toBe("https://sala.exemplo/1");
-    expect(ws[XLSX.utils.encode_cell({ r: 5, c: 3 })]!.l?.Target).toBe("https://pje.trt15.jus.br/consultaprocessual/detalhe-processo/0001111-22.2026.5.15.0001");
+    expect([texto(ws, 2, 0), texto(ws, 2, 5)]).toEqual(["DATA", "PARTE CONTRÁRIA"]);
+    // Sem faixa mesclada por dia: a data é uma coluna de data de verdade, e o cabeçalho tem filtro (08/12/2026).
+    expect(ws[XLSX.utils.encode_cell({ r: 3, c: 0 })]).toMatchObject({ t: "n", v: 46357, z: "[$-416]ddd dd/mm/yyyy" });
+    expect([texto(ws, 3, 1), texto(ws, 3, 2)]).toEqual(["10:00", "Prévia (alinhamento)"]);
+    expect(ws[XLSX.utils.encode_cell({ r: 3, c: 0 })]!.s).toMatchObject({ fill: { fgColor: { rgb: "E7F9A5" } } });
+    expect([texto(ws, 4, 1), texto(ws, 4, 5), texto(ws, 4, 8)]).toEqual(["14:00", "Maria Souza Alves", "Ana Lima / Bruno Reis"]);
+    expect(ws[XLSX.utils.encode_cell({ r: 4, c: 9 })]!.l?.Target).toBe("https://sala.exemplo/1");
+    expect(ws[XLSX.utils.encode_cell({ r: 4, c: 4 })]!.l?.Target).toBe("https://pje.trt15.jus.br/consultaprocessual/detalhe-processo/0001111-22.2026.5.15.0001");
+    expect(ws["!autofilter"]?.ref).toBe("A3:J5");
+    expect((ws["!merges"] ?? []).every((m) => m.s.r < 3)).toBe(true);
     const tudo = Object.values(ws).map((celula) => String((celula as { v?: unknown })?.v ?? "")).join(" ");
     expect(tudo).not.toContain("nota interna");
   });
 
   it("parte contrária só do VIOS: sem ela, não usa as iniciais do tribunal", () => {
     const { livro } = planilhaDaPauta([aud({ parteContraria: null, reclamanteIniciais: "M. S. A." })], pessoas);
-    expect(texto(livro.Sheets.Pauta!, 4, 4)).toBe("—");
-  });
-
-  it("dia da faixa por extenso", () => {
-    expect(diaDaFaixa("2026-11-30")).toBe("SEGUNDA-FEIRA, 30/11/2026");
+    expect(texto(livro.Sheets.Pauta!, 3, 5)).toBe("—");
   });
 });
 
@@ -79,11 +78,14 @@ describe("Excel no modelo do cliente (08/12/2026)", () => {
     expect(livro.SheetNames).toEqual(["Pauta", "Total"]);
     const ws = livro.Sheets.Pauta!;
     expect(texto(ws, 0, 0)).toBe("Pauta de Audiências · Bismarchi | Pires");
-    expect([0, 1, 2, 3, 4, 5, 6].map((c) => texto(ws, 1, c))).toEqual(["HORÁRIO", "EVENTO", "CLIENTE", "PROCESSO", "PARTE CONTRÁRIA", "LOCAL", "MODALIDADE"]);
-    expect(celula(ws, 1, 7)).toBeUndefined();
-    expect(texto(ws, 2, 0)).toBe(`${diaDaFaixa("2026-12-08")}   ·   1 compromisso`);
-    expect([0, 1, 2, 6].map((c) => texto(ws, 3, c))).toEqual(["10:00", "Perícia técnica", "Empresa Exemplo", "Presencial"]);
-    expect(texto(ws, 4, 0)).toBe(`${diaDaFaixa("2026-12-09")}   ·   1 compromisso`);
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((c) => texto(ws, 1, c))).toEqual(["DATA", "HORÁRIO", "EVENTO", "CLIENTE", "PROCESSO", "PARTE CONTRÁRIA", "LOCAL", "MODALIDADE"]);
+    expect(celula(ws, 1, 8)).toBeUndefined();
+    expect(celula(ws, 2, 0)).toMatchObject({ t: "n", v: 46364 });
+    expect([1, 2, 3, 7].map((c) => texto(ws, 2, c))).toEqual(["10:00", "Perícia técnica", "Empresa Exemplo", "Presencial"]);
+    // Dia novo: borda mais grossa em cima, no lugar da faixa.
+    expect(celula(ws, 3, 0)).toMatchObject({ v: 46365, s: { border: { top: { style: "medium" } } } });
+    expect(celula(ws, 2, 0)!.s).toMatchObject({ border: { top: { style: "thin" } } });
+    expect(ws["!autofilter"]?.ref).toBe("A2:H5");
     const tudo = Object.values(ws).map((c) => String((c as { v?: unknown })?.v ?? "")).join(" ");
     for (const interno of ["Ana Lima", "Entrar na sala", "Prévia", "Não compareceremos", "nota interna", "Período:"]) expect(tudo).not.toContain(interno);
   });

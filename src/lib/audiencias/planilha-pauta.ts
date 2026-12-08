@@ -6,8 +6,10 @@ import { doModelo, entraNoTotal, nomeDoCliente, type ModeloDaExportacao } from "
 import { rotuloDoCompromisso, type Audiencia, type PessoaPauta } from "./tipos";
 
 /**
- * Excel da pauta (30/11/2026), no padrão das exportações do sistema: título navy, cabeçalho, uma faixa por dia, zebra,
- * a prévia em amarelo-claro (como na tela) e o número do processo clicável (abre a consulta do tribunal). Fica de fora
+ * Excel da pauta (30/11/2026), no padrão das exportações do sistema: título navy, cabeçalho, zebra, a prévia em
+ * amarelo-claro (como na tela) e o número do processo clicável (abre a consulta do tribunal). O dia é a coluna DATA,
+ * uma data de verdade, e o cabeçalho tem filtro (08/12/2026: a faixa mesclada por dia impedia filtrar e ordenar); uma
+ * borda mais grossa separa os dias. Fica de fora
  * o que é interno: observação, alertas, Ex-Cliente (é de outro cliente) e as canceladas (na remarcação, a metade
  * antiga sai cancelada e só confundiria quem recebe).
  *
@@ -21,7 +23,6 @@ import { rotuloDoCompromisso, type Audiencia, type PessoaPauta } from "./tipos";
 const FONT = "Calibri";
 const NAVY = "04202F";
 const AZUL = "285F7A";
-const FAIXA = "D9F2F3";
 const ZEBRA = "F4F7F8";
 const PREVIA = "E7F9A5";
 const BORDA = "D0D7DE";
@@ -42,14 +43,10 @@ const estiloCabecalho: CellStyle = {
   alignment: { horizontal: "center", vertical: "center", wrapText: true },
   border: caixa(AZUL),
 };
-const estiloDia: CellStyle = {
-  font: { name: FONT, sz: 11, bold: true, color: { rgb: NAVY } },
-  fill: { patternType: "solid", fgColor: { rgb: FAIXA } },
-  alignment: { vertical: "center" },
-  border: { top: fina(AZUL), bottom: fina(AZUL) },
-};
+/** "ter 08/12/2026", com o dia da semana em português em qualquer Excel; o filtro agrupa por ano, mês e dia. */
+const FORMATO_DATA = "[$-416]ddd dd/mm/yyyy";
 
-type Rotulo = "HORÁRIO" | "EVENTO" | "CLIENTE" | "PROCESSO" | "PARTE CONTRÁRIA" | "LOCAL" | "MODALIDADE" | "RESPONSÁVEL" | "LINK DA SALA";
+type Rotulo = "DATA" | "HORÁRIO" | "EVENTO" | "CLIENTE" | "PROCESSO" | "PARTE CONTRÁRIA" | "LOCAL" | "MODALIDADE" | "RESPONSÁVEL" | "LINK DA SALA";
 
 interface Coluna {
   rotulo: Rotulo;
@@ -60,15 +57,16 @@ interface Coluna {
 }
 
 const COLUNAS: Coluna[] = [
-  { rotulo: "HORÁRIO", largura: 9, centro: true },
+  { rotulo: "DATA", largura: 15, centro: true },
+  { rotulo: "HORÁRIO", largura: 12, centro: true },
   { rotulo: "EVENTO", largura: 16 },
   { rotulo: "CLIENTE", largura: 22 },
   { rotulo: "PROCESSO", largura: 27 },
   { rotulo: "PARTE CONTRÁRIA", largura: 30 },
   { rotulo: "LOCAL", largura: 30 },
-  { rotulo: "MODALIDADE", largura: 12, centro: true },
+  { rotulo: "MODALIDADE", largura: 15, centro: true },
   { rotulo: "RESPONSÁVEL", largura: 30, interna: true },
-  { rotulo: "LINK DA SALA", largura: 15, centro: true, interna: true },
+  { rotulo: "LINK DA SALA", largura: 17, centro: true, interna: true },
 ];
 
 /** A aba Total do modelo do cliente: as colunas e os nomes da planilha que a equipe já mandava. */
@@ -81,12 +79,6 @@ export { nomeDoCliente };
 export type { ModeloDaExportacao };
 
 const dataCurta = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
-
-/** "SEGUNDA-FEIRA, 30/11/2026". */
-export function diaDaFaixa(dia: string): string {
-  const semana = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "America/Sao_Paulo" }).format(new Date(`${dia}T12:00:00-03:00`));
-  return `${semana}, ${dataCurta(dia)}`.toUpperCase();
-}
 
 function responsavel(aud: Audiencia, pessoas: Map<string, PessoaPauta>): string {
   if (aud.naoComparecer) return "Não compareceremos (BP)";
@@ -222,64 +214,70 @@ export function planilhaDaPauta(audiencias: Audiencia[], pessoas: Map<string, Pe
       estiloSubtitulo,
       20
     );
+  const linhaDoCabecalho = r;
   colunas.forEach((coluna, c) => por(r, c, { t: "s", v: coluna.rotulo, s: estiloCabecalho }));
   alturas[r] = { hpt: 24 };
   r += 1;
 
-  for (const dia of dias) {
-    const doDia = auds.filter((a) => local(a.inicio).dia === dia);
-    const ativos = doDia.filter((a) => a.situacao !== "cancelada").length;
-    linhaInteira(r, `${diaDaFaixa(dia)}   ·   ${ativos} ${ativos === 1 ? "compromisso" : "compromissos"}`, estiloDia, 22);
-    r += 1;
-    doDia.forEach((aud, i) => {
-      const cancelada = aud.situacao === "cancelada";
-      const fundo = aud.tipo === "previa" && !cancelada ? PREVIA : i % 2 === 1 ? ZEBRA : null;
-      const base = (coluna: Coluna, extra: Partial<CellStyle> = {}): CellStyle => ({
-        font: { name: FONT, sz: 10, color: { rgb: cancelada ? CINZA : NAVY }, strike: cancelada, ...(extra.font ?? {}) },
-        fill: fundo ? { patternType: "solid", fgColor: { rgb: fundo } } : undefined,
-        alignment: { vertical: "center", wrapText: true, horizontal: coluna.centro ? "center" : "left" },
-        border: caixa(),
-      });
-      const linkDaSala = aud.linkSala && !cancelada ? aud.linkSala : null;
-      const valores: Record<Rotulo, string> = {
-        HORÁRIO: horaDa(aud),
-        EVENTO: evento(aud),
-        CLIENTE: nomeDoCliente(aud),
-        PROCESSO: aud.cnj,
-        "PARTE CONTRÁRIA": aud.parteContraria ?? "—",
-        LOCAL: lugar(aud),
-        MODALIDADE: modalidade(aud),
-        RESPONSÁVEL: responsavel(aud, pessoas),
-        "LINK DA SALA": linkDaSala ? "Entrar na sala" : "—",
-      };
-      // O número abre o processo na consulta pública do tribunal (só onde o endereço já leva ao processo).
-      const consulta = consultaProcessual(aud.tribunal, aud.cnj);
-      const processoNoTribunal = consulta && !consulta.copiar && !cancelada ? consulta : null;
-      const sublinhado = (coluna: Coluna) => base(coluna, { font: { name: FONT, sz: 10, color: { rgb: LINK }, underline: true } });
-      colunas.forEach((coluna, c) => {
-        const valor = valores[coluna.rotulo];
-        if (coluna.rotulo === "PROCESSO" && processoNoTribunal) {
-          por(r, c, { t: "s", v: valor, l: { Target: processoNoTribunal.url, Tooltip: `Abrir o processo ${processoNoTribunal.onde}` }, s: sublinhado(coluna) });
-          return;
-        }
-        if (coluna.rotulo === "LINK DA SALA" && linkDaSala) {
-          por(r, c, { t: "s", v: valor, l: { Target: linkDaSala, Tooltip: linkDaSala }, s: sublinhado(coluna) });
-          return;
-        }
-        const negrito = coluna.rotulo === "HORÁRIO" || coluna.rotulo === "EVENTO";
-        por(r, c, { t: "s", v: valor, s: base(coluna, negrito ? { font: { name: FONT, sz: 10, bold: true, color: { rgb: cancelada ? CINZA : NAVY }, strike: cancelada } } : {}) });
-      });
-      const linhas = Math.max(...colunas.map((coluna) => linhasDoTexto(valores[coluna.rotulo], coluna.largura)));
-      alturas[r] = { hpt: Math.max(20, 13 * linhas + 7) };
-      r += 1;
+  auds.forEach((aud, i) => {
+    const { dia } = local(aud.inicio);
+    // Primeiro compromisso de um dia novo: borda mais grossa em cima, no lugar da antiga faixa do dia.
+    const novoDia = i > 0 && local(auds[i - 1]!.inicio).dia !== dia;
+    const cancelada = aud.situacao === "cancelada";
+    const fundo = aud.tipo === "previa" && !cancelada ? PREVIA : i % 2 === 1 ? ZEBRA : null;
+    const base = (coluna: Coluna, extra: Partial<CellStyle> = {}): CellStyle => ({
+      font: { name: FONT, sz: 10, color: { rgb: cancelada ? CINZA : NAVY }, strike: cancelada, ...(extra.font ?? {}) },
+      fill: fundo ? { patternType: "solid", fgColor: { rgb: fundo } } : undefined,
+      alignment: { vertical: "center", wrapText: true, horizontal: coluna.centro ? "center" : "left" },
+      border: novoDia ? { ...caixa(), top: { style: "medium", color: { rgb: AZUL } } } : caixa(),
     });
-  }
+    const linkDaSala = aud.linkSala && !cancelada ? aud.linkSala : null;
+    const valores: Record<Rotulo, string> = {
+      DATA: dataCurta(dia),
+      HORÁRIO: horaDa(aud),
+      EVENTO: evento(aud),
+      CLIENTE: nomeDoCliente(aud),
+      PROCESSO: aud.cnj,
+      "PARTE CONTRÁRIA": aud.parteContraria ?? "—",
+      LOCAL: lugar(aud),
+      MODALIDADE: modalidade(aud),
+      RESPONSÁVEL: responsavel(aud, pessoas),
+      "LINK DA SALA": linkDaSala ? "Entrar na sala" : "—",
+    };
+    // O número abre o processo na consulta pública do tribunal (só onde o endereço já leva ao processo).
+    const consulta = consultaProcessual(aud.tribunal, aud.cnj);
+    const processoNoTribunal = consulta && !consulta.copiar && !cancelada ? consulta : null;
+    const sublinhado = (coluna: Coluna) => base(coluna, { font: { name: FONT, sz: 10, color: { rgb: LINK }, underline: true } });
+    const negrito = (coluna: Coluna) => base(coluna, { font: { name: FONT, sz: 10, bold: true, color: { rgb: cancelada ? CINZA : NAVY }, strike: cancelada } });
+    colunas.forEach((coluna, c) => {
+      const valor = valores[coluna.rotulo];
+      if (coluna.rotulo === "DATA") {
+        // Data de verdade (número de série), para o filtro e a ordenação do Excel tratarem como data.
+        por(r, c, { t: "n", v: serialDoDia(dia), z: FORMATO_DATA, s: { ...negrito(coluna), numFmt: FORMATO_DATA } });
+        return;
+      }
+      if (coluna.rotulo === "PROCESSO" && processoNoTribunal) {
+        por(r, c, { t: "s", v: valor, l: { Target: processoNoTribunal.url, Tooltip: `Abrir o processo ${processoNoTribunal.onde}` }, s: sublinhado(coluna) });
+        return;
+      }
+      if (coluna.rotulo === "LINK DA SALA" && linkDaSala) {
+        por(r, c, { t: "s", v: valor, l: { Target: linkDaSala, Tooltip: linkDaSala }, s: sublinhado(coluna) });
+        return;
+      }
+      por(r, c, { t: "s", v: valor, s: coluna.rotulo === "HORÁRIO" || coluna.rotulo === "EVENTO" ? negrito(coluna) : base(coluna) });
+    });
+    const linhas = Math.max(...colunas.map((coluna) => linhasDoTexto(valores[coluna.rotulo], coluna.largura)));
+    alturas[r] = { hpt: Math.max(20, 13 * linhas + 7) };
+    r += 1;
+  });
   if (!dias.length) {
     linhaInteira(r, "Nenhuma audiência no período escolhido.", { ...estiloSubtitulo, fill: undefined }, 22);
     r += 1;
   }
 
   ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: r - 1, c: ultima } });
+  // Filtro do cabeçalho até a última linha: data, hora, tipo, cliente, processo... (o título fica fora).
+  if (auds.length) ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: linhaDoCabecalho, c: 0 }, e: { r: r - 1, c: ultima } }) };
   ws["!merges"] = merges;
   ws["!cols"] = colunas.map((coluna) => ({ wch: coluna.largura }));
   ws["!rows"] = alturas;
