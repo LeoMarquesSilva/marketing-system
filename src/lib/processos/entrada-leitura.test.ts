@@ -10,6 +10,7 @@ const PAGINAS = [
 ];
 
 const VAZIA: LeituraDeEntrada = {
+  classe: null,
   contrario_principal: { valor: null, pagina: null, trecho: null },
   polo_cliente: null,
   pedido_bloqueio: { houve: null, detalhe: null, pagina: null, trecho: null },

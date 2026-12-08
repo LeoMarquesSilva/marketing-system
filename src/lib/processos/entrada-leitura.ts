@@ -18,6 +18,10 @@ const TEXTO = z.object({
 });
 
 export const ESQUEMA_LEITURA_ENTRADA = z.object({
+  classe: z
+    .string()
+    .nullable()
+    .describe("A classe processual como está na capa, no cabeçalho ou na autuação (ex.: Recuperação Judicial; Execução de Título Extrajudicial; Procedimento Comum Cível; Habilitação de Crédito). Null se não aparecer."),
   contrario_principal: TEXTO.describe("A principal parte contrária ao cliente (nome como nos autos)."),
   polo_cliente: z.enum(["ativo", "passivo"]).nullable().describe("Em que polo o cliente está."),
   pedido_bloqueio: z
@@ -74,6 +78,7 @@ export function instrucoesDaLeituraDeEntrada(): string {
     "- O 'hoje' é informado: prazo cuja intimação é muito antiga e que já venceu ainda pode ser listado (a equipe confere), com confiança baixa.",
     "",
     "OUTROS CAMPOS:",
+    "- classe: a classe processual escrita nos autos (capa, cabeçalho das decisões, autuação), como está escrita. Não deduza pelo assunto: se não estiver escrita, null.",
     "- Identifique o cliente nos autos pelo nome dado (ou pelo autor/réu da lista). Ele pode ser credor numa recuperação judicial ou falência de outra empresa: aí a parte contrária é a recuperanda ou a massa, e as defesas são as do cliente como credor (habilitação, impugnação, objeção ao plano).",
     "- contrario_principal: a principal parte contrária ao cliente.",
     "- pedido_bloqueio: houve pedido de bloqueio/penhora/arresto (de qualquer parte)? detalhe: o que foi pedido, contra quem e o resultado.",

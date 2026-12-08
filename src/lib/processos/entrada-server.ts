@@ -613,6 +613,14 @@ export async function completarCapasDaEntrada(
  * ou pela IA, ou já confirmada, não muda.
  */
 export async function classeDoJusbrNaEntrada(processoId: string, classe: string | null | undefined): Promise<number> {
+  return classeNaEntrada(processoId, classe, "Jus.br");
+}
+
+/**
+ * A classe que veio de outra fonte que não o DataJud (a capa do Jus.br junto com os autos, ou a leitura dos autos
+ * pela IA) completa as linhas da entrada do processo que estão sem classe e refina a área sugerida pela regra.
+ */
+export async function classeNaEntrada(processoId: string, classe: string | null | undefined, fonte: string): Promise<number> {
   const nome = classe?.trim();
   if (!nome) return 0;
   const { data, error } = await db()
@@ -630,11 +638,11 @@ export async function classeDoJusbrNaEntrada(processoId: string, classe: string 
       const area = areaDaEntrada({ cnj: item.cnj as string, classe: nome, assuntos: (item.assuntos as string[] | null) ?? [], polo: (item.polo_cliente as PoloCliente | null) ?? null }, regras);
       patch.area = area.area;
       patch.area_origem = "regra";
-      patch.area_motivo = `${area.motivo} Classe (Jus.br): ${nome}.${area.incerta ? " (conferir)" : ""}`;
+      patch.area_motivo = `${area.motivo} Classe (${fonte}): ${nome}.${area.incerta ? " (conferir)" : ""}`;
     }
     if (/DataJud|^Capa:/.test(String(item.pendencia ?? ""))) patch.pendencia = null;
     const { error: erro } = await db().from("proc_entrada_itens").update(patch).eq("id", item.id as string);
-    if (erro) falhou("gravar a classe do Jus.br na entrada", erro);
+    if (erro) falhou("gravar a classe na entrada", erro);
   }
   return itens.length;
 }
@@ -647,7 +655,9 @@ export async function classificarEntrada(entradaId: string): Promise<{ alteradas
     if (!item.cnj || item.area_origem === "manual" || item.area_origem === "ia" || item.area_confirmada_em) continue;
     const area = areaDaEntrada({ cnj: item.cnj as string, classe: (item.classe as string | null) || null, assuntos: (item.assuntos as string[] | null) ?? [], polo: (item.polo_cliente as PoloCliente | null) ?? null }, regras);
     if (area.area === item.area) continue;
-    const { error } = await db().from("proc_entrada_itens").update({ area: area.area, area_origem: "regra", area_motivo: area.motivo }).eq("id", item.id as string);
+    const classe = (item.classe as string | null) || null;
+    const motivo = `${area.motivo}${classe ? ` Classe: ${classe}.` : ""}${area.incerta ? " (conferir)" : ""}`;
+    const { error } = await db().from("proc_entrada_itens").update({ area: area.area, area_origem: "regra", area_motivo: motivo }).eq("id", item.id as string);
     if (error) falhou("reclassificar a linha", error);
     alteradas += 1;
   }
