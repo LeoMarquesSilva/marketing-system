@@ -101,6 +101,8 @@ const PARTES_DO_PROCESSO: ColunaPlanilha[] = ["parte_ativa", "parte_ativa_docume
 
 /** Grupos de campos do contencioso que valem em cada área. */
 const GRUPOS_DO_CONTENCIOSO: Partial<Record<PerfilArea, GrupoCampo[]>> = {
+  // Rec. Crédito: a recuperação judicial ou falência do devedor e o crédito do cliente nela.
+  rec_credito: ["insolvencia"],
   civel: ["decisoes_contencioso"],
   contencioso: ["decisoes_contencioso"],
   tributario: ["decisoes_contencioso", "tributario"],

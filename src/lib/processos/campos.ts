@@ -283,7 +283,7 @@ export const CAMPOS: CampoProcesso[] = [
   campo("tipo_insolvencia", "Tipo do processo de insolvência", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: TIPOS_INSOLVENCIA }),
   campo("administrador_judicial", "Administrador judicial", "insolvencia", "texto", "novo", contencioso),
   campo("classe_credito", "Classe do crédito", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: CLASSES_CREDITO }),
-  campo("valor_credito", "Valor do crédito (listado/habilitado)", "insolvencia", "valor", "novo", contencioso),
+  campo("valor_credito", "Crédito do cliente (listado/habilitado)", "insolvencia", "valor", "novo", contencioso),
   campo("situacao_credito", "Situação do crédito", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: SITUACOES_CREDITO }),
   campo("data_deferimento", "Deferimento do processamento / decretação", "insolvencia", "data", "novo", contencioso),
   campo("situacao_plano", "Plano de recuperação", "insolvencia", "opcao", "novo", { ...contencioso, opcoes: SITUACOES_PLANO }),
@@ -354,7 +354,7 @@ export const AJUDA_DOS_VALORES: Record<string, string> = {
   valor_debito: "Valor do débito tributário discutido, pela CDA ou pelo auto de infração (o principal com multa e juros que o fisco cobra).",
   garantia_valor: "Valor da garantia oferecida no processo tributário (depósito, seguro-garantia, fiança ou penhora).",
   valor_credito:
-    "Valor do crédito do cliente na recuperação judicial ou na falência, como consta na lista do administrador judicial ou na habilitação.",
+    "Só o crédito do NOSSO cliente na recuperação judicial ou na falência do devedor, como está na lista do administrador judicial ou na habilitação (o mais recente). Não é o total da lista. Não se atualiza: vale o valor até o pedido de recuperação (Lei 11.101, art. 9º, II).",
   valor_contrato: "Valor total do contrato discutido, como está no contrato.",
   multa_contratual: "Valor da multa prevista no contrato e cobrada (ou discutida) no processo, em reais.",
 };

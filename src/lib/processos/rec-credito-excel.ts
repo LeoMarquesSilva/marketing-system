@@ -4,7 +4,7 @@ import type { CellObject, CellStyle, WorkSheet } from "xlsx-js-style";
 import * as XLSX from "xlsx-js-style";
 import { cabecalho, dado, estiloLegenda, estiloTitulo } from "./export-excel";
 import { ROTULO_SITUACAO_ACORDO } from "./acordos";
-import { ROTULO_ROBO_AGORA, ROTULO_SITUACAO_CITACAO, SITUACOES_PEDIDO, formatarData, formatarMomento, formatarReal, type LinhaCarteira } from "./rec-credito";
+import { ROTULO_ROBO_AGORA, ROTULO_SITUACAO_CITACAO, SITUACOES_PEDIDO, descreverCreditoNaRj, formatarData, formatarMomento, formatarReal, type LinhaCarteira } from "./rec-credito";
 
 /** Planilha da carteira de Recuperação de Crédito: uma linha por processo, valores como número. */
 
@@ -33,6 +33,8 @@ const COLUNAS: Coluna[] = [
   { rotulo: "Títulos", largura: 9, valor: (linha) => linha.quantidadeTitulos || null },
   { rotulo: "Valor atualizado (TJSP)", largura: 18, formato: "real", valor: (linha) => linha.valorAtualizado ?? linha.valorDaCausaAtualizado },
   { rotulo: "Atualizado por", largura: 14, valor: (linha) => (linha.valorAtualizado !== null ? "títulos" : linha.valorDaCausaAtualizado !== null ? "valor da causa" : null) },
+  { rotulo: "Crédito do cliente na RJ", largura: 18, formato: "real", valor: (linha) => linha.rj?.valor ?? null },
+  { rotulo: "RJ do devedor", largura: 34, valor: (linha) => (linha.rj ? descreverCreditoNaRj(linha.rj) : null) },
   { rotulo: "Valor no ajuizamento (TJSP)", largura: 18, formato: "real", valor: (linha) => linha.valorNoAjuizamento },
   { rotulo: "Valor original", largura: 16, formato: "real", valor: (linha) => linha.valorOriginal },
   { rotulo: "Citação", largura: 18, valor: (linha) => ROTULO_SITUACAO_CITACAO[linha.citacao] },
