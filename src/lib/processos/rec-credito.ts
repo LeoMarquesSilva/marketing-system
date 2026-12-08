@@ -1,5 +1,6 @@
 import { ProcessosError } from "./errors";
 import type { AcordoNaCarteira } from "./acordos";
+import { CLASSES_CREDITO, SITUACOES_CREDITO, TIPOS_INSOLVENCIA } from "./campos";
 import { IndiceAusente, atualizarCredito, atualizarTitulo, duracaoDoProcesso, percentualRecuperado, type CreditoAtualizado, type TabelaTjsp, type TituloParaCalculo } from "./calculo-tjsp";
 
 /**
@@ -318,9 +319,63 @@ export interface DadosDoProcessoNaCarteira {
   /** Encargos informados na ficha (vazios: os padrões pela ação), para o valor da causa atualizado. */
   honorariosPercentual?: number | null;
   multaPercentual?: number | null;
+  /** O devedor em recuperação judicial, extrajudicial ou falência (null: não está). */
+  rj?: CreditoNaRj | null;
+}
+
+/**
+ * O crédito do NOSSO cliente na recuperação judicial ou falência do devedor, como está na lista do administrador
+ * ou na habilitação. O total da lista não interessa; o valor não se atualiza (vale até o pedido).
+ */
+export interface CreditoNaRj {
+  tipo: string;
+  valor: number | null;
+  classe: string | null;
+  situacao: string | null;
+}
+
+function rotuloDaOpcao(opcoes: { valor: string; rotulo: string }[], valor: string | null): string | null {
+  if (!valor) return null;
+  return opcoes.find((item) => item.valor === valor)?.rotulo ?? valor;
+}
+
+function textoOuNulo(valor: unknown): string | null {
+  return typeof valor === "string" && valor.trim() ? valor.trim() : null;
+}
+
+/** Os dados de insolvência do processo (proc_contencioso) viram o crédito na RJ; sem tipo, o devedor não está em RJ. */
+export function creditoNaRj(linha: Record<string, unknown> | null | undefined): CreditoNaRj | null {
+  const tipo = textoOuNulo(linha?.tipo_insolvencia);
+  if (!tipo) return null;
+  const valor = linha?.valor_credito == null || linha.valor_credito === "" ? null : Number(linha.valor_credito);
+  return {
+    tipo,
+    valor: valor != null && Number.isFinite(valor) ? valor : null,
+    classe: textoOuNulo(linha?.classe_credito),
+    situacao: textoOuNulo(linha?.situacao_credito),
+  };
+}
+
+/** "Recuperação judicial · Classe III: quirografário · Habilitado": o que acompanha o valor na carteira e no Excel. */
+export function descreverCreditoNaRj(rj: CreditoNaRj): string {
+  return [rotuloDaOpcao(TIPOS_INSOLVENCIA, rj.tipo), rotuloDaOpcao(CLASSES_CREDITO, rj.classe), rotuloDaOpcao(SITUACOES_CREDITO, rj.situacao)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Citação positiva do mesmo devedor em outro processo (o match de endereços). */
+export interface CitacaoEmOutroProcesso {
+  processoId: string;
+  cnj: string | null;
+  ci: string | null;
+  endereco: string | null;
+  data: string | null;
+  meio: string;
 }
 
 export interface LinhaCarteira extends DadosDoProcessoNaCarteira {
+  /** Processo ainda sem citação cujo devedor já foi citado em outro processo da carteira. */
+  citadoEmOutro?: CitacaoEmOutroProcesso[];
   encerrado: boolean;
   tiposCredito: string[];
   quantidadeTitulos: number;
@@ -344,6 +399,8 @@ export interface LinhaCarteira extends DadosDoProcessoNaCarteira {
   avisos: string[];
   autos: AtualizacaoDosAutos;
   acordo: AcordoNaCarteira | null;
+  /** Recursos e incidentes ligados a este processo, que saem da lista (o valor não conta duas vezes). */
+  vinculados?: { id: string; cnj: string | null; tipo: string; objeto: string | null }[];
 }
 
 /** O que o pedido mais recente ao robô está fazendo agora, quando ainda não terminou ou falhou. */

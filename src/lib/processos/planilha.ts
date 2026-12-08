@@ -101,6 +101,8 @@ const PARTES_DO_PROCESSO: ColunaPlanilha[] = ["parte_ativa", "parte_ativa_docume
 
 /** Grupos de campos do contencioso que valem em cada área. */
 const GRUPOS_DO_CONTENCIOSO: Partial<Record<PerfilArea, GrupoCampo[]>> = {
+  // Rec. Crédito: a recuperação judicial ou falência do devedor e o crédito do cliente nela.
+  rec_credito: ["insolvencia"],
   civel: ["decisoes_contencioso"],
   contencioso: ["decisoes_contencioso"],
   tributario: ["decisoes_contencioso", "tributario"],
@@ -183,13 +185,20 @@ const ESPECIAIS: Record<string, (processo: ProcessoDaPlanilha) => string> = {
     juntar((itens?.afastamentos ?? []).map((item) => `${data(item.inicio)} a ${item.fim ? data(item.fim) : "em curso"} (${rotuloDe(ESPECIES_AFASTAMENTO, item.especie)})`)),
 };
 
-/** Uma linha da aba do perfil, na ordem de `colunasDoPerfil`. */
-export function linhaDoPerfil(perfil: PerfilArea, processo: ProcessoDaPlanilha): ValorDaCelula[] {
-  const contagens = processo.contagens ?? { pedidos: processo.itens?.pedidos.length ?? 0 };
-  const preenchimento = calcularPreenchimento(processo.valores, processo.partes, processo.naoAplicaveis ?? [], contagens);
-  return colunasDoPerfil(perfil).map((coluna) => {
-    if (coluna.chave === "_percentual") return preenchimento.percentual;
-    if (coluna.chave === "_faltando") return preenchimento.itens.filter((item) => item.estado === "falta").map((item) => item.rotulo).join("; ");
+/**
+ * As células de um processo para as colunas pedidas, de qualquer área (a coluna que não vale para a área sai vazia).
+ * Serve às abas por área e aos relatórios montados na aba Relatórios.
+ */
+export function celulasDoProcesso(colunas: ColunaPlanilha[], processo: ProcessoDaPlanilha): ValorDaCelula[] {
+  let preenchimento: ReturnType<typeof calcularPreenchimento> | null = null;
+  const saneamento = () => {
+    const contagens = processo.contagens ?? { pedidos: processo.itens?.pedidos.length ?? 0 };
+    preenchimento ??= calcularPreenchimento(processo.valores, processo.partes, processo.naoAplicaveis ?? [], contagens);
+    return preenchimento;
+  };
+  return colunas.map((coluna) => {
+    if (coluna.chave === "_percentual") return saneamento().percentual;
+    if (coluna.chave === "_faltando") return saneamento().itens.filter((item) => item.estado === "falta").map((item) => item.rotulo).join("; ");
     const especial = ESPECIAIS[coluna.chave];
     if (especial) return especial(processo);
     const dePartes = PARTES[coluna.chave];
@@ -199,6 +208,18 @@ export function linhaDoPerfil(perfil: PerfilArea, processo: ProcessoDaPlanilha):
     if (coluna.formato && valor !== null && valor !== undefined && valor !== "" && Number.isFinite(Number(valor))) return Number(valor);
     return formatarValor(campo, valor);
   });
+}
+
+/** Uma linha da aba do perfil, na ordem de `colunasDoPerfil`. */
+export function linhaDoPerfil(perfil: PerfilArea, processo: ProcessoDaPlanilha): ValorDaCelula[] {
+  return celulasDoProcesso(colunasDoPerfil(perfil), processo);
+}
+
+/** Todas as colunas do cadastro, de todas as áreas, sem repetir (o rótulo é o da primeira área que tem a coluna). */
+export function colunasDoCadastro(): ColunaPlanilha[] {
+  const vistas = new Map<string, ColunaPlanilha>();
+  for (const perfil of ORDEM_DOS_PERFIS) for (const coluna of colunasDoPerfil(perfil)) if (!vistas.has(coluna.chave)) vistas.set(coluna.chave, coluna);
+  return [...vistas.values()];
 }
 
 /* --------------------------------------------------------- pedidos trabalhistas */
@@ -245,7 +266,7 @@ export interface AbaDaPlanilha {
   processos: ProcessoDaPlanilha[];
 }
 
-const ORDEM_DOS_PERFIS: PerfilArea[] = ["rec_credito", "trabalhista", "civel", "tributario", "contratos", "insolvencia", "contencioso"];
+export const ORDEM_DOS_PERFIS: PerfilArea[] = ["rec_credito", "trabalhista", "civel", "tributario", "contratos", "insolvencia", "contencioso"];
 
 /** Nome de aba que o Excel aceita: até 31 caracteres, sem : \ / ? * [ ], sem repetir. */
 export function nomeDeAba(texto: string, usados: Set<string>): string {

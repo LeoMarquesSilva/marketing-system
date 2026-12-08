@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, Gavel, Landmark, LoaderCircle, NotebookPen, RefreshCw, ScrollText } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import type { AutosDoProcesso } from "@/lib/processos/autos-types";
 import { FONTES_ANDAMENTO, porMes, rotuloDoGrau, type Andamento, type FonteAndamento, type LinhaDoTempo as Linha } from "@/lib/processos/andamentos";
@@ -171,6 +172,11 @@ export function LinhaDoTempo({ processoId, onConsultado }: { processoId: string;
                           {visual.rotulo}
                           {grau ? ` · ${grau}` : ""}
                         </span>
+                        {andamento.de ? (
+                          <Link href={`/operacoes-legais/processos/${andamento.de.id}`} className="text-[10px] font-medium text-[#285f7a] underline underline-offset-2 hover:text-[#10293a]" title="Andamento de um processo vinculado">
+                            {andamento.de.rotulo}
+                          </Link>
+                        ) : null}
                       </div>
                       <p className="mt-0.5 break-words text-sm font-medium text-foreground">{andamento.titulo}</p>
                       {andamento.detalhe ? <p className="break-words text-xs text-muted-foreground">{andamento.detalhe}</p> : null}

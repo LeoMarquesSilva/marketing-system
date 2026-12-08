@@ -49,6 +49,7 @@ import { PainelTrabalhista } from "./trabalhista-painel";
 import { ehTrabalhista } from "@/lib/processos/trabalhista";
 import { perfilDaArea, ROTULO_DO_PERFIL, type PerfilArea } from "@/lib/processos/areas";
 import { PainelSugestoes } from "./sugestoes-painel";
+import { PainelVinculos } from "./vinculos-painel";
 import { VisualizadorAutos } from "./visualizador-autos";
 
 const ENVIO_ABERTO = new Set(["pendente", "enviado", "erro"]);
@@ -477,6 +478,9 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
         />
       </Painel>
 
+      {/* Recursos e incidentes: o principal (para referência) e os vinculados. */}
+      <PainelVinculos key={processo.id} processo={processo} onFeito={setFeito} />
+
       {/* Processo trabalhista: se está em acordos (e em que etapa), com o atalho para a negociação. */}
       {trabalhista ? <AcordoNaFicha processoId={processo.id} onFeito={setFeito} onErro={setErro} /> : null}
 
@@ -518,17 +522,36 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
               <GrupoDeCampos key={grupo} grupo={grupo} titulo={tituloDoGrupo(grupo)} processo={processo} onEditar={() => setDialogo({ tipo: "campos", grupos: [grupo], titulo: tituloDoGrupo(grupo) })} />
             ))
           ) : (
-            <PainelRecCredito
-              processoId={processo.id}
-              atualizacao={versaoRec}
-              onErro={setErro}
-              onFeito={(mensagem) => {
-                setErro("");
-                setFeito(mensagem);
-                // O lançamento entra no histórico da ficha.
-                void carregar();
-              }}
-            />
+            <>
+              <PainelRecCredito
+                processoId={processo.id}
+                atualizacao={versaoRec}
+                onErro={setErro}
+                onFeito={(mensagem) => {
+                  setErro("");
+                  setFeito(mensagem);
+                  // O lançamento entra no histórico da ficha.
+                  void carregar();
+                }}
+              />
+              {/* Devedor em recuperação judicial ou falência: só o crédito do nosso cliente na lista ou habilitação. */}
+              {estaPreenchido(processo.valores.tipo_insolvencia) ? (
+                <GrupoDeCampos
+                  grupo="insolvencia"
+                  titulo="Recuperação judicial do devedor"
+                  processo={processo}
+                  onEditar={() => setDialogo({ tipo: "campos", grupos: ["insolvencia"], titulo: "Recuperação judicial do devedor" })}
+                />
+              ) : (
+                <Painel>
+                  <PainelTopo titulo="Recuperação judicial do devedor" descricao="O devedor não está em recuperação judicial, extrajudicial nem falência no cadastro.">
+                    <Button size="sm" variant="outline" onClick={() => setDialogo({ tipo: "campos", grupos: ["insolvencia"], titulo: "Recuperação judicial do devedor" })}>
+                      <PencilLine /> Informar
+                    </Button>
+                  </PainelTopo>
+                </Painel>
+              )}
+            </>
           )}
 
           <PainelAcordos
