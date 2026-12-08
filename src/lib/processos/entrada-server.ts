@@ -658,12 +658,18 @@ export async function classificarEntrada(entradaId: string): Promise<{ alteradas
  * Confirma a área de uma ou mais linhas (a sugerida ou outra escolhida). Processo sem pasta (criado pela entrada)
  * recebe a área no cadastro; processo que já tem pasta no VIOS fica com a área de lá (a troca de área é no VIOS).
  */
-export async function confirmarArea(itemIds: string[], area: string | null, ator: Ator): Promise<{ confirmadas: number }> {
+export async function confirmarArea(itemIds: string[], area: string | null, ator: Ator): Promise<{ confirmadas: number; semBase: number }> {
   if (area && !(ESCRITORIOS as readonly string[]).includes(area)) throw new ProcessosError("Área fora da lista do VIOS.", 400);
   let confirmadas = 0;
+  let semBase = 0;
   const agora = new Date().toISOString();
   for (const itemId of itemIds.slice(0, 500)) {
     const item = await lerItem(itemId);
+    // "Confirmar a sugerida" não vale para a linha sem classe: ali a regra deixou Cível por falta de base, não decidiu.
+    if (area === null && item.area_origem === "regra" && !item.classe) {
+      semBase += 1;
+      continue;
+    }
     const escolhida = area ?? (item.area as string | null);
     if (!escolhida || !item.processo_id) continue;
     const manual = area !== null && area !== item.area;
@@ -688,7 +694,7 @@ export async function confirmarArea(itemIds: string[], area: string | null, ator
     await moverPrazosParaArea(String(item.processo_id), escolhida);
     confirmadas += 1;
   }
-  return { confirmadas };
+  return { confirmadas, semBase };
 }
 
 /** Situação, pendência e polo de uma linha. */
