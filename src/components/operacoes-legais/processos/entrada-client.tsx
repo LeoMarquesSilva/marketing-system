@@ -938,7 +938,7 @@ function chaveDaArea(item: ItemDaEntrada): string {
 
 /** O motivo gravado é "regra. Classe: X. (conferir)": aqui só a frase da regra; classe e polo vão à parte. */
 function explicacaoDaArea(item: ItemDaEntrada): { curta: string; porque: string; fonte: string } {
-  const regra = (item.areaMotivo ?? "").split(/\s(?:Classe(?: \(Jus\.br\))?:|\()/)[0].trim();
+  const regra = (item.areaMotivo ?? "").split(/\s(?:Classe(?: \([^)]*\))?:|\()/)[0].trim();
   const fonte =
     item.areaOrigem === "manual" ? `Escolhida por ${item.areaConfirmadaPorNome ?? "uma pessoa"}` : item.areaOrigem === "ia" ? "Sugerida pela IA lendo os autos" : "Sugerida pela regra automática (classe, assunto, polo do cliente e justiça)";
   if (semBaseParaArea(item)) {

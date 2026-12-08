@@ -16,6 +16,7 @@ import {
   sugestoesDaEntrada,
 } from "./entrada-leitura";
 import { clienteDaLinha, type PoloCliente } from "./entrada";
+import { classeNaEntrada } from "./entrada-server";
 import { ProcessosError } from "./errors";
 import { extrairPaginas } from "./leitura-pdf";
 import { contextoDoPrazo, incluirPrazo, listarPrazos, tarefaDaArea } from "./prazos-server";
@@ -115,6 +116,15 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
     temperature: raciocinio ? undefined : 0,
     providerOptions: { openai: { ...(raciocinio ? { reasoningEffort: "medium" as const } : {}), promptCacheKey: "processos-entrada", store: false } },
   });
+  // A classe escrita nos autos completa a linha que ficou sem a capa (DataJud fora do ar, Jus.br antes do gancho)
+  // e refina a área sugerida pela regra.
+  if (!item.classe && object.classe?.trim()) {
+    try {
+      await classeNaEntrada(processoId, object.classe, "autos");
+    } catch (erro) {
+      console.error("[processos] classe lida nos autos para a entrada:", erro instanceof Error ? erro.message : erro);
+    }
+  }
   const custoUS = custoDaChamada({ entrada: usage.inputTokens ?? 0, cache: usage.inputTokenDetails?.cacheReadTokens ?? 0, saida: usage.outputTokens ?? 0 });
   const conferir = criarConferidor(texto.paginas);
 
