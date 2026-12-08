@@ -111,6 +111,8 @@ export interface ResultadoDaCapa {
   aplicadas: number;
   /** Andamentos novos na linha do tempo. */
   andamentos: number;
+  /** A consulta falhou (DataJud fora do ar, tempo esgotado ou recusa por excesso): vale tentar de novo depois. */
+  falhou?: boolean;
   /** Por que não veio nada do DataJud (as regras do número valem mesmo assim). */
   aviso: string | null;
   /** Classe e assuntos do registro mais recente (a entrada de cliente usa para sugerir a área). */
@@ -127,6 +129,7 @@ export async function completarCapa(processoId: string): Promise<ResultadoDaCapa
   const agora = new Date();
   let registros: RegistroDataJud[] = [];
   let aviso: string | null = null;
+  let falhou = false;
   if (!indice) {
     aviso = "O tribunal deste número não tem índice no DataJud.";
   } else {
@@ -134,6 +137,7 @@ export async function completarCapa(processoId: string): Promise<ResultadoDaCapa
       registros = await consultarDataJud(cnj.digitos, indice);
       if (!registros.length) aviso = "O processo ainda não está no DataJud (o tribunal pode não ter enviado).";
     } catch (erro) {
+      falhou = true;
       aviso = `Não foi possível consultar o DataJud: ${erro instanceof Error ? erro.message : String(erro)}.`;
     }
   }
@@ -147,7 +151,7 @@ export async function completarCapa(processoId: string): Promise<ResultadoDaCapa
     .update({ datajud_consultado_em: agora.toISOString(), datajud_erro: registros.length ? null : aviso })
     .eq("id", processoId);
   if (error) console.error("[processos] registrar a consulta ao DataJud:", error.message);
-  return { achou: registros.length > 0, sugestoes: pendentes, aplicadas: gravadas.length - pendentes, andamentos, aviso, ...classeEAssuntos(registros) };
+  return { achou: registros.length > 0, falhou, sugestoes: pendentes, aplicadas: gravadas.length - pendentes, andamentos, aviso, ...classeEAssuntos(registros) };
 }
 
 /**

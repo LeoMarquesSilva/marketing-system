@@ -484,25 +484,38 @@ async function lerItem(itemId: string): Promise<Linha> {
 }
 
 /** Quantas capas a entrada consulta ao mesmo tempo: o DataJud é lento (dezenas de segundos) e recusa rajadas. */
-const CAPAS_EM_PARALELO = 4;
+const CAPAS_EM_PARALELO = 2;
 
 /**
  * Completa a capa pelo DataJud das linhas ainda não consultadas (classe nula) e reaplica a regra da área. Consulta em
  * paralelo, poucas por vez; não começa outra depois do limite de tempo (a tela repete a rodada enquanto houver
- * restantes). Sem o processo no DataJud ou com erro, a classe fica vazia (consultada) e a linha ganha a pendência:
- * não volta a ser consultada a cada rodada.
+ * restantes). Sem o processo no DataJud, a classe fica vazia (consultada) e a linha ganha a pendência: não volta a ser
+ * consultada a cada rodada. Com o DataJud fora do ar ou recusando (tempo esgotado, 429), a linha continua a consultar
+ * e a rodada para na hora (`indisponivel`), para não insistir.
  */
-export async function completarCapasDaEntrada(entradaId: string, limiteMs = 45_000): Promise<{ feitos: number; semDataJud: number; restantes: number }> {
+export async function completarCapasDaEntrada(
+  entradaId: string,
+  limiteMs = 45_000
+): Promise<{ feitos: number; semDataJud: number; restantes: number; indisponivel: string | null }> {
   const inicio = Date.now();
-  const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && item.classe === null);
+  // Ainda não consultadas, ou consultadas quando o DataJud estava fora do ar (essas voltam para a fila).
+  const falhaDoDataJud = (item: Linha) => item.classe === "" && /^(Não foi possível consultar o DataJud|Capa:)/.test(String(item.pendencia ?? ""));
+  const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && (item.classe === null || falhaDoDataJud(item)));
   const regras = await regrasDeAreaDaEntrada();
   let feitos = 0;
   let semDataJud = 0;
   let proximo = 0;
+  let indisponivel: string | null = null;
 
-  async function umaCapa(item: Linha) {
+  async function umaCapa(item: Linha): Promise<boolean> {
     try {
       const capa = await completarCapa(String(item.processo_id));
+      if (capa.falhou) {
+        // DataJud fora do ar: a linha fica para depois (classe nula), com o motivo à vista.
+        indisponivel = capa.aviso;
+        await db().from("proc_entrada_itens").update({ pendencia: `${capa.aviso} Tente as capas de novo mais tarde.` }).eq("id", item.id as string);
+        return false;
+      }
       if (!capa.achou) semDataJud += 1;
       const patch: Linha = { classe: capa.classe ?? "", assuntos: capa.assuntos ?? [] };
       if (item.area_origem !== "manual" && item.area_origem !== "ia" && !item.area_confirmada_em) {
@@ -512,6 +525,7 @@ export async function completarCapasDaEntrada(entradaId: string, limiteMs = 45_0
         patch.area_motivo = `${area.motivo}${capa.classe ? ` Classe: ${capa.classe}.` : ""}${area.incerta ? " (conferir)" : ""}`;
       }
       if (!capa.achou) patch.pendencia = capa.aviso ?? "O DataJud não tem o processo: a capa e os autos vêm do robô ou à mão.";
+      else if (/DataJud|^Capa:/.test(String(item.pendencia ?? ""))) patch.pendencia = null;
       const { error } = await db().from("proc_entrada_itens").update(patch).eq("id", item.id as string);
       if (error) falhou("gravar a capa da linha da entrada", error);
     } catch (erro) {
@@ -522,19 +536,19 @@ export async function completarCapasDaEntrada(entradaId: string, limiteMs = 45_0
         .eq("id", item.id as string);
       if (error) console.error("[processos] capa da entrada:", error.message);
     }
-    feitos += 1;
+    return true;
   }
 
   async function trabalhador() {
-    while (proximo < itens.length && Date.now() - inicio <= limiteMs) {
+    while (proximo < itens.length && !indisponivel && Date.now() - inicio <= limiteMs) {
       const item = itens[proximo];
       proximo += 1;
-      await umaCapa(item);
+      if (await umaCapa(item)) feitos += 1;
     }
   }
 
   await Promise.all(Array.from({ length: Math.min(CAPAS_EM_PARALELO, itens.length) }, () => trabalhador()));
-  return { feitos, semDataJud, restantes: Math.max(itens.length - feitos, 0) };
+  return { feitos, semDataJud, restantes: Math.max(itens.length - feitos, 0), indisponivel };
 }
 
 /** Reaplica as regras de área (configuração atual) nas linhas cuja área não foi escolhida por pessoa nem pela IA. */

@@ -494,8 +494,11 @@ function Entrada({ id }: { id: string }) {
               void rodar(
                 "capas",
                 {},
-                (resultado) => Number(resultado.restantes) > 0,
-                (resultado) => `Capas completas. ${String(resultado.semDataJud ?? 0)} sem resposta do DataJud.`
+                (resultado) => Number(resultado.restantes) > 0 && !resultado.indisponivel,
+                (resultado) =>
+                  resultado.indisponivel
+                    ? `O DataJud não está respondendo agora (${String(resultado.indisponivel)}). ${String(resultado.restantes)} capa(s) ficaram para depois: rode as capas de novo mais tarde.`
+                    : `Capas completas. ${String(resultado.semDataJud ?? 0)} sem o processo no DataJud.`
               )
             }
           >
