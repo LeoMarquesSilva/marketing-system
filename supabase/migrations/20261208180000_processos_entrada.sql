@@ -62,6 +62,10 @@ create table if not exists public.proc_entrada_itens (
   situacao text not null default 'a_conferir' check (situacao in ('a_conferir', 'conferido', 'pendencia')),
   pendencia text,
 
+  -- Leitura de entrada pela IA (campos de transferência e prazos em curso): quando e o resultado.
+  lido_em timestamptz,
+  leitura jsonb,
+
   -- Envio ao robô de agendamento do VIOS (abertura da pasta + agendamentos), pela Central de Solicitações.
   pedido_pasta_id uuid,
   envio jsonb,
@@ -84,7 +88,6 @@ alter table public.proc_entrada_itens enable row level security;
 create table if not exists public.proc_entrada_dados (
   processo_id uuid primary key references public.proc_processos(id) on delete cascade,
   contrario_principal text,
-  objeto_acao text,
   pedido_bloqueio text check (pedido_bloqueio is null or pedido_bloqueio in ('sim', 'nao')),
   pedido_bloqueio_detalhe text,
   bens_penhorados text,

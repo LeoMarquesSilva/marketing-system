@@ -7,7 +7,7 @@ import { AGENTES_LAUDO, BASES_ADICIONAL, DECISOES, GRAUS, SITUACOES_PRESCRICAO, 
  */
 
 export type TipoCampo = "texto" | "texto_longo" | "data" | "valor" | "percentual" | "lista" | "booleano" | "opcao";
-export type TabelaCampo = "processo" | "credito" | "trabalhista" | "contencioso";
+export type TabelaCampo = "processo" | "credito" | "trabalhista" | "contencioso" | "entrada";
 export type OrigemCampo = "vios" | "novo";
 export type ValorCampo = string | number | boolean | string[] | null;
 export type Valores = Record<string, ValorCampo>;
@@ -29,6 +29,7 @@ export const GRUPOS_CAMPO = [
   { id: "insolvencia", rotulo: "Insolvência" },
   { id: "contratos", rotulo: "Contrato discutido" },
   { id: "andamento", rotulo: "Síntese e andamento" },
+  { id: "entrada", rotulo: "Entrada do cliente" },
 ] as const;
 
 export type GrupoCampo = (typeof GRUPOS_CAMPO)[number]["id"];
@@ -121,6 +122,7 @@ export const SITUACOES_PLANO = [
 ];
 
 const contencioso = { tabela: "contencioso" as const };
+const entrada = { tabela: "entrada" as const };
 
 export const CAMPOS: CampoProcesso[] = [
   // Identificação
@@ -304,6 +306,17 @@ export const CAMPOS: CampoProcesso[] = [
   }),
   campo("ultimo_andamento_texto", "Texto do último andamento manual", "andamento", "texto_longo", "vios", { naLista: true }),
   campo("ultimo_andamento_data", "Data do último andamento manual", "andamento", "data", "vios"),
+
+  // Entrada do cliente (carteira nova ou transferida): o que o escritório anterior deixou (proc_entrada_dados)
+  campo("contrario_principal", "Contrário principal", "entrada", "texto", "novo", entrada),
+  campo("pedido_bloqueio", "Pedido de bloqueio / penhora", "entrada", "opcao", "novo", { ...entrada, opcoes: SIM_NAO }),
+  campo("pedido_bloqueio_detalhe", "Bloqueio / penhora: o que foi pedido", "entrada", "texto_longo", "novo", entrada),
+  campo("bens_penhorados", "Bens penhorados", "entrada", "texto_longo", "novo", entrada),
+  campo("defesas_adotadas", "Defesas adotadas", "entrada", "texto_longo", "novo", entrada),
+  campo("ultima_movimentacao_data", "Última movimentação: data", "entrada", "data", "novo", entrada),
+  campo("ultima_movimentacao", "Última movimentação", "entrada", "texto_longo", "novo", entrada),
+  campo("renuncia_comunicada", "Renúncia do advogado anterior comunicada?", "entrada", "opcao", "novo", { ...entrada, opcoes: SIM_NAO }),
+  campo("renuncia_data", "Data da comunicação da renúncia", "entrada", "data", "novo", entrada),
 ];
 
 const POR_CHAVE = new Map(CAMPOS.map((item) => [item.chave, item]));
@@ -368,6 +381,7 @@ export const COLUNAS_PROCESSO = CAMPOS.filter((item) => item.tabela === "process
 export const COLUNAS_CREDITO = CAMPOS.filter((item) => item.tabela === "credito").map((item) => item.chave);
 export const COLUNAS_TRABALHISTA = CAMPOS.filter((item) => item.tabela === "trabalhista").map((item) => item.chave);
 export const COLUNAS_CONTENCIOSO = CAMPOS.filter((item) => item.tabela === "contencioso").map((item) => item.chave);
+export const COLUNAS_ENTRADA = CAMPOS.filter((item) => item.tabela === "entrada").map((item) => item.chave);
 
 /* ------------------------------------------------------------ valores */
 

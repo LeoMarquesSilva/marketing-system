@@ -1,6 +1,6 @@
 import "server-only";
 
-import { COLUNAS_CONTENCIOSO, COLUNAS_CREDITO, COLUNAS_PROCESSO, COLUNAS_TRABALHISTA, campoPorChave, coagirValor, textoDoValor, type ValorCampo, type Valores } from "./campos";
+import { COLUNAS_CONTENCIOSO, COLUNAS_CREDITO, COLUNAS_ENTRADA, COLUNAS_PROCESSO, COLUNAS_TRABALHISTA, campoPorChave, coagirValor, textoDoValor, type ValorCampo, type Valores } from "./campos";
 import { ProcessosError } from "./errors";
 import { chaveNome, usuarioPorSigla } from "@/lib/vistagem/agendamento";
 import { pessoasPorNome } from "@/lib/vistagem/pessoas-server";
@@ -21,7 +21,7 @@ const ENVIOS_ABERTOS: StatusEnvio[] = ["pendente", "enviado", "erro"];
 const SELECAO_PARTES =
   "id, polo, papel, vinculo, devedor, referente_a, origem, ordem, created_at, pessoa:proc_pessoas(id, nome, documento, oab, observacao, enderecos:proc_pessoa_enderecos(id, endereco, cidade, uf, cep, observacao, origem, created_at), contatos:proc_pessoa_contatos(id, tipo, valor, whatsapp, observacao, origem, created_at))";
 
-const SELECAO_PROCESSO = `id, ${COLUNAS_PROCESSO.join(", ")}, itens_nao_aplicaveis, sincronizado_em, vios_editado_em, credito:proc_credito(${COLUNAS_CREDITO.join(", ")}), trabalhista:proc_trabalhista(${COLUNAS_TRABALHISTA.join(", ")}), contencioso:proc_contencioso(${COLUNAS_CONTENCIOSO.join(", ")}), trab_pedidos:proc_trab_pedidos(count), partes:proc_partes(${SELECAO_PARTES})`;
+const SELECAO_PROCESSO = `id, ${COLUNAS_PROCESSO.join(", ")}, itens_nao_aplicaveis, sincronizado_em, vios_editado_em, credito:proc_credito(${COLUNAS_CREDITO.join(", ")}), trabalhista:proc_trabalhista(${COLUNAS_TRABALHISTA.join(", ")}), contencioso:proc_contencioso(${COLUNAS_CONTENCIOSO.join(", ")}), entrada:proc_entrada_dados(${COLUNAS_ENTRADA.join(", ")}), trab_pedidos:proc_trab_pedidos(count), partes:proc_partes(${SELECAO_PARTES})`;
 
 type Linha = Record<string, unknown>;
 
@@ -93,6 +93,8 @@ function valoresDaLinha(linha: Linha): Valores {
   for (const coluna of COLUNAS_TRABALHISTA) valores[coluna] = (trabalhista?.[coluna] as ValorCampo | undefined) ?? null;
   const contencioso = um(linha.contencioso as Linha | Linha[] | null);
   for (const coluna of COLUNAS_CONTENCIOSO) valores[coluna] = (contencioso?.[coluna] as ValorCampo | undefined) ?? null;
+  const entrada = um(linha.entrada as Linha | Linha[] | null);
+  for (const coluna of COLUNAS_ENTRADA) valores[coluna] = (entrada?.[coluna] as ValorCampo | undefined) ?? null;
   return valores;
 }
 
@@ -340,6 +342,7 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
   const patchCredito: Valores = {};
   const patchTrabalhista: Valores = {};
   const patchContencioso: Valores = {};
+  const patchEntrada: Valores = {};
   const mudancas: { campo: string; anterior: string; novo: string; vios: boolean }[] = [];
 
   const alterados: Record<string, ValorCampo> = {};
@@ -358,7 +361,7 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
     const anterior = textoDoValor(item, atuais[chave]);
     const novo = textoDoValor(item, valor);
     if (anterior === novo) continue;
-    const patch = { credito: patchCredito, trabalhista: patchTrabalhista, contencioso: patchContencioso, processo: patchProcesso }[item.tabela];
+    const patch = { credito: patchCredito, trabalhista: patchTrabalhista, contencioso: patchContencioso, entrada: patchEntrada, processo: patchProcesso }[item.tabela];
     patch[chave] = valor;
     mudancas.push({ campo: chave, anterior, novo, vios: item.origem === "vios" });
   }
@@ -379,6 +382,10 @@ export async function atualizarProcesso(id: string, entrada: Record<string, unkn
   if (Object.keys(patchContencioso).length) {
     const { error } = await db().from("proc_contencioso").upsert({ processo_id: id, ...patchContencioso }, { onConflict: "processo_id" });
     if (error) falhou("salvar os dados do contencioso", error);
+  }
+  if (Object.keys(patchEntrada).length) {
+    const { error } = await db().from("proc_entrada_dados").upsert({ processo_id: id, ...patchEntrada }, { onConflict: "processo_id" });
+    if (error) falhou("salvar os dados da entrada do cliente", error);
   }
   const { error: erroHistorico } = await db()
     .from("proc_alteracoes")
