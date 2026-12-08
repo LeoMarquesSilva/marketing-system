@@ -176,6 +176,23 @@ async function marcarLeitura(itemId: string, leitura: Record<string, unknown>): 
   if (error) console.error("[processos] marcar a leitura da entrada:", error.message);
 }
 
+/**
+ * Autos novos chegaram do robô: o processo que está numa entrada de cliente é lido de novo para a entrada (campos de
+ * transferência e prazos em curso), sem esperar alguém clicar em "Ler os autos". Erro fica marcado na linha.
+ */
+export async function lerEntradasDoProcesso(processoId: string): Promise<number> {
+  const { data, error } = await db().from("proc_entrada_itens").select("id").eq("processo_id", processoId).is("repetida_de", null);
+  if (error) falhou("procurar o processo nas entradas", error);
+  for (const item of (data ?? []) as { id: string }[]) {
+    try {
+      await lerEntradaDoProcesso(item.id);
+    } catch (erro) {
+      await marcarLeitura(item.id, { erro: erro instanceof Error ? erro.message : String(erro) });
+    }
+  }
+  return (data ?? []).length;
+}
+
 /** Lê as linhas escolhidas (ou as que têm autos e ainda não foram lidas), uma por vez, até `limiteMs`. */
 export async function lerEntrada(entradaId: string, itemIds: string[] | null, limiteMs = 240_000): Promise<{ lidas: number; prazos: number; sugestoes: number; falhas: string[]; restantes: number }> {
   const inicio = Date.now();
