@@ -504,3 +504,43 @@ export function lerRegrasDeArea(valor: unknown): RegraDeArea[] {
   });
   return regras.length ? regras : REGRAS_PADRAO_DE_AREA;
 }
+
+/** Onde estão os autos de um processo da entrada. */
+export type EstadoDosAutos = "baixado" | "na_fila" | "erro" | "sem_pedido";
+
+/** Situações de pedido ao robô que ainda vão andar. */
+export const PEDIDO_ABERTO = ["pendente", "em_andamento", "aguardando_pessoa"] as const;
+
+/**
+ * O estado dos autos pelo que existe: pedido aberto (inclusive o resto de um processo enorme do Jus.br) = na fila;
+ * documento anexado ou pedido concluído = baixado; o último pedido com erro = erro; nada disso = sem pedido.
+ */
+export function estadoDosAutos(documentos: number, pedidos: readonly { status: string; criadoEm: string }[]): EstadoDosAutos {
+  if (pedidos.some((pedido) => (PEDIDO_ABERTO as readonly string[]).includes(pedido.status))) return "na_fila";
+  if (documentos > 0 || pedidos.some((pedido) => pedido.status === "concluido")) return "baixado";
+  const ultimo = [...pedidos].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm))[0];
+  return ultimo?.status === "erro" ? "erro" : "sem_pedido";
+}
+
+export interface ProgressoDosAutos {
+  processos: number;
+  baixados: number;
+  naFila: number;
+  comErro: number;
+  semPedido: number;
+  /** Baixados sobre o total, de 0 a 100, arredondado para baixo (100 só quando todos vieram). */
+  percentual: number;
+}
+
+export function progressoDosAutos(estados: readonly EstadoDosAutos[]): ProgressoDosAutos {
+  const conta = (estado: EstadoDosAutos) => estados.filter((item) => item === estado).length;
+  const baixados = conta("baixado");
+  return {
+    processos: estados.length,
+    baixados,
+    naFila: conta("na_fila"),
+    comErro: conta("erro"),
+    semPedido: conta("sem_pedido"),
+    percentual: estados.length ? Math.floor((baixados / estados.length) * 100) : 0,
+  };
+}
