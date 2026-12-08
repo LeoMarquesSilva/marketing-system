@@ -74,6 +74,7 @@ export function instrucoesDaLeituraDeEntrada(): string {
     "- O 'hoje' é informado: prazo cuja intimação é muito antiga e que já venceu ainda pode ser listado (a equipe confere), com confiança baixa.",
     "",
     "OUTROS CAMPOS:",
+    "- Identifique o cliente nos autos pelo nome dado (ou pelo autor/réu da lista). Ele pode ser credor numa recuperação judicial ou falência de outra empresa: aí a parte contrária é a recuperanda ou a massa, e as defesas são as do cliente como credor (habilitação, impugnação, objeção ao plano).",
     "- contrario_principal: a principal parte contrária ao cliente.",
     "- pedido_bloqueio: houve pedido de bloqueio/penhora/arresto (de qualquer parte)? detalhe: o que foi pedido, contra quem e o resultado.",
     "- bens_penhorados: só o que foi efetivamente constrito.",
@@ -90,7 +91,18 @@ export function blocosDaEntrada(blocos: BlocoDeTexto[], ultimos = 2): BlocoDeTex
 }
 
 export function entradaDaLeituraDeEntrada(
-  dados: { cnj: string | null; cliente: string | null; polo: string | null; area: string | null; classe: string | null; hoje: string; tarefas: string[] },
+  dados: {
+    cnj: string | null;
+    cliente: string | null;
+    polo: string | null;
+    area: string | null;
+    classe: string | null;
+    hoje: string;
+    tarefas: string[];
+    /** Autor e réu como vieram na lista do cliente. */
+    autor?: string | null;
+    reu?: string | null;
+  },
   blocos: BlocoDeTexto[],
   total: number
 ): string {
@@ -98,6 +110,7 @@ export function entradaDaLeituraDeEntrada(
   return [
     `Processo: ${dados.cnj ?? "?"}; classe: ${dados.classe ?? "?"}; área: ${dados.area ?? "?"}.`,
     `Cliente: ${dados.cliente ?? "?"}${dados.polo ? ` (polo ${dados.polo}, segundo a lista do cliente)` : ""}.`,
+    ...(dados.autor || dados.reu ? [`Na lista do cliente: autor ${dados.autor ?? "?"}; réu ${dados.reu ?? "?"}.`] : []),
     `Hoje: ${dados.hoje}. Os autos têm ${total} páginas; seguem o começo e o fim.`,
     `Tipos de tarefa de Prazo da área no VIOS: ${lista}.`,
     "",

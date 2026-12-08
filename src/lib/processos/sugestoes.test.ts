@@ -352,6 +352,13 @@ describe("entradaDaLeitura", () => {
     expect(entrada).toContain("Maria Advogada (advogado, polo ativo)");
     expect(entrada).toContain("Páginas 1 a 4 de 4");
     expect(entrada).toContain("[[PÁGINA 4]]");
+    expect(entrada).not.toContain("lista de processos que o cliente mandou");
+  });
+
+  it("processo de entrada de cliente: leva o autor e o réu da lista", () => {
+    const [bloco] = dividirEmBlocos(PAGINAS);
+    const entrada = entradaDaLeitura({ ...contexto(), lista: { autor: "Fictícia Serviços Ltda", reu: "Outra S.A." } }, bloco, PAGINAS.length, "contencioso");
+    expect(entrada).toContain("Na lista de processos que o cliente mandou: autor Fictícia Serviços Ltda; réu Outra S.A.");
   });
 });
 

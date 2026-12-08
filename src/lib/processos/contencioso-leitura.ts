@@ -164,7 +164,7 @@ export const ESQUEMA_SINTESE_CONTENCIOSO = ESQUEMA_SINTESE.extend({
 /** Troca, nas instruções da síntese, o ponto de vista do credor pelo do contencioso (cliente em qualquer polo). */
 const TROCAS_DA_SINTESE_CONTENCIOSO: [RegExp, string][] = [
   [/^Você redige a síntese.*$/, "Você redige a síntese de um processo judicial para a ficha de um escritório de advocacia. O cliente do escritório pode ser autor ou réu: a entrada diz quem é e em que polo está."],
-  [/^Duas a quatro frases: quem move.*$/, "Duas a quatro frases: quem move a ação contra quem, o que se pede, com que fundamento e de quanto, e de que lado está o cliente do escritório."],
+  [/^Duas a quatro frases: quem move.*$/, "Duas a quatro frases: quem move a ação contra quem, o que se pede, com que fundamento e de quanto, e em que posição o cliente do escritório figura, pelo nome (autor, réu, executado, credor habilitado, terceiro)."],
   [
     /^Só se os fatos trouxerem: citação frustrada.*$/,
     "Só se os fatos trouxerem: tutela ou liminar contra o cliente, sentença ou acórdão desfavorável, condenação com valor, penhora ou bloqueio, garantia exigida, prazo de cumprimento, prescrição ou decadência alegada, acordo descumprido. Sem nada disso, omita o bloco.",

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx-js-style";
 import {
   areaDaEntrada,
+  clienteDaLinha,
   coresDaFonte,
   dvDoCnjConfere,
   estadoDosAutos,
@@ -126,20 +127,31 @@ describe("areaDaEntrada", () => {
   it("execução fiscal → Tributário", () => {
     expect(areaDaEntrada({ cnj: A, classe: "Execução Fiscal" }).area).toBe("Tributário");
   });
-  it("falência, RJ e incidentes → Insolvência", () => {
+  it("falência e RJ sem o cliente como credor → Insolvência", () => {
     expect(areaDaEntrada({ cnj: A, classe: "Recuperação Judicial" }).area).toBe("Insolvência");
-    expect(areaDaEntrada({ cnj: A, classe: "Habilitação de Crédito", polo: "ativo" }).area).toBe("Insolvência");
+    expect(areaDaEntrada({ cnj: A, classe: "Falência de Empresários", polo: "passivo" }).area).toBe("Insolvência");
     expect(areaDaEntrada({ cnj: A, classe: "Petição Cível", assuntos: ["Impugnação de Crédito"] }).area).toBe("Insolvência");
   });
-  it("cliente cobrando → Cível | Insolvência", () => {
-    const sugerida = areaDaEntrada({ cnj: A, classe: "Execução de Título Extrajudicial", polo: "ativo" });
-    expect(sugerida.area).toBe("Cível | Insolvência");
-    expect(sugerida.incerta).toBe(false);
+  it("cliente credor numa RJ ou falência → Recuperação de Crédito", () => {
+    expect(areaDaEntrada({ cnj: A, classe: "Recuperação Judicial", polo: "ativo" }).area).toBe("Recuperação de Crédito");
+    expect(areaDaEntrada({ cnj: A, classe: "Habilitação de Crédito", polo: "ativo" }).area).toBe("Recuperação de Crédito");
   });
-  it("cliente executado ou ação comum → Cível", () => {
-    expect(areaDaEntrada({ cnj: A, classe: "Execução de Título Extrajudicial", polo: "passivo" }).area).toBe("Cível");
-    const comum = areaDaEntrada({ cnj: A, classe: "Procedimento Comum Cível", polo: "passivo" });
-    expect(comum).toMatchObject({ area: "Cível", incerta: false });
+  it("cliente cobrando → Recuperação de Crédito", () => {
+    const sugerida = areaDaEntrada({ cnj: A, classe: "Execução de Título Extrajudicial", polo: "ativo" });
+    expect(sugerida.area).toBe("Recuperação de Crédito");
+    expect(sugerida.incerta).toBe(false);
+    expect(areaDaEntrada({ cnj: A, classe: "Monitória", polo: "ativo" }).area).toBe("Recuperação de Crédito");
+  });
+  it("cliente cobrado depois da sentença ou com risco de constrição → Cível | Insolvência", () => {
+    expect(areaDaEntrada({ cnj: A, classe: "Execução de Título Extrajudicial", polo: "passivo" }).area).toBe("Cível | Insolvência");
+    expect(areaDaEntrada({ cnj: A, classe: "Cumprimento de sentença", polo: "passivo" }).area).toBe("Cível | Insolvência");
+    expect(areaDaEntrada({ cnj: A, classe: "Busca e Apreensão em Alienação Fiduciária", polo: "passivo" }).area).toBe("Cível | Insolvência");
+    expect(areaDaEntrada({ cnj: A, classe: "Embargos à Execução", polo: "ativo" }).area).toBe("Cível | Insolvência");
+  });
+  it("ação comum, em qualquer polo → Cível", () => {
+    expect(areaDaEntrada({ cnj: A, classe: "Procedimento Comum Cível", polo: "passivo" })).toMatchObject({ area: "Cível", incerta: false });
+    expect(areaDaEntrada({ cnj: A, classe: "Procedimento Comum Cível", polo: "ativo" }).area).toBe("Cível");
+    expect(areaDaEntrada({ cnj: A, classe: "Cobrança", polo: "passivo" }).area).toBe("Cível");
   });
   it("sem classe nem polo: Cível, marcado como incerto", () => {
     expect(areaDaEntrada({ cnj: A })).toMatchObject({ area: "Cível", incerta: true });
@@ -149,6 +161,17 @@ describe("areaDaEntrada", () => {
     expect(regras).toHaveLength(2);
     expect(areaDaEntrada({ cnj: A, assuntos: ["Locação de Imóvel"] }, regras).area).toBe("Contratos");
     expect(lerRegrasDeArea("lixo")).toBe(REGRAS_PADRAO_DE_AREA);
+  });
+});
+
+describe("clienteDaLinha", () => {
+  it("o nome da entrada, o do processo, a parte da lista no polo do cliente e, por último, as palavras", () => {
+    expect(clienteDaLinha({ cliente: "Fictícia Ltda", autor: "Outra", polo: "ativo" })).toBe("Fictícia Ltda");
+    expect(clienteDaLinha({ clienteDoProcesso: "Fictícia S.A.", autor: "Outra", polo: "ativo" })).toBe("Fictícia S.A.");
+    expect(clienteDaLinha({ autor: "Fictícia Serviços Ltda", reu: "Fulano", polo: "ativo" })).toBe("Fictícia Serviços Ltda");
+    expect(clienteDaLinha({ autor: "Fulano", reu: "Fictícia Serviços Ltda", polo: "passivo" })).toBe("Fictícia Serviços Ltda");
+    expect(clienteDaLinha({ autor: "Fulano", reu: "Beltrano", polo: null, palavras: ["ficticia"] })).toBe("ficticia");
+    expect(clienteDaLinha({})).toBeNull();
   });
 });
 
