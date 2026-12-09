@@ -3,6 +3,7 @@ import { campoPorChave, formatarValor, type Valores } from "./campos";
 import { celulasDoProcesso, colunasDoPerfil, type ColunaPlanilha, type ProcessoDaPlanilha, type ValorDaCelula } from "./planilha";
 import { ROTULO_ORIGEM_DIAS, ROTULO_SITUACAO_PRAZO } from "./prazos";
 import { SITUACOES_PEDIDO } from "./rec-credito";
+import { acaoDaClasse } from "./entrada";
 import type { ItemDaEntrada } from "./entrada-server";
 import type { PrazoDoProcesso } from "./prazos-server";
 
@@ -121,8 +122,22 @@ function textoDoEnvio(envio: Record<string, unknown> | null): string {
   return [rotulo, envio.pastaCi ? `CI ${envio.pastaCi}` : null, envio.erro ? String(envio.erro) : null].filter(Boolean).join(" · ");
 }
 
+/**
+ * Os valores do processo com as sugestões da IA ainda não decididas nos campos vazios: o Excel da entrada é o
+ * pré-cadastro da pasta e mostra tudo o que se sabe, aprovado ou não.
+ */
+export function valoresComSugestoes(valores: Valores, sugeridos: Record<string, string> | undefined): Valores {
+  if (!sugeridos) return valores;
+  const juntos: Valores = { ...valores };
+  for (const [chave, valor] of Object.entries(sugeridos)) {
+    const atual = juntos[chave];
+    if (atual === null || atual === undefined || atual === "" || (Array.isArray(atual) && !atual.length)) juntos[chave] = valor;
+  }
+  return juntos;
+}
+
 export function celulasDaEntrada(colunas: ColunaPlanilha[], linha: LinhaDaEntrada): ValorDaCelula[] {
-  const valores: Valores = linha.processo?.valores ?? {};
+  const valores: Valores = valoresComSugestoes(linha.processo?.valores ?? {}, linha.sugeridos);
   const emCurso = prazosEmCurso(linha.prazos);
   const varios = (montar: (prazo: LinhaDaEntrada["prazos"][number]) => string) => emCurso.map(montar).filter(Boolean).join("\n");
   const original = linha.item.dadosOriginais ?? {};
@@ -135,7 +150,7 @@ export function celulasDaEntrada(colunas: ColunaPlanilha[], linha: LinhaDaEntrad
       const outro = linha.item.polo === "ativo" ? original.reu : linha.item.polo === "passivo" ? original.autor : null;
       return typeof outro === "string" ? outro : "";
     },
-    acao: () => (typeof valores.acao === "string" && valores.acao) || linha.item.classe || "",
+    acao: () => (typeof valores.acao === "string" && valores.acao) || acaoDaClasse(linha.item.classe) || "",
     valor_acao: () => {
       const valor = valores.valor_acao ?? original.valor_causa;
       return typeof valor === "number" ? valor : valor ? Number(valor) || String(valor) : "";
@@ -163,7 +178,10 @@ export function celulasDaEntrada(colunas: ColunaPlanilha[], linha: LinhaDaEntrad
     _pendencia: () => linha.item.pendencia ?? "",
     _envio: () => textoDoEnvio(linha.item.envio),
   };
-  const doPerfil = linha.processo ? celulasDoProcesso(colunas, linha.processo) : colunas.map(() => "");
+  // O percentual e o que falta do saneamento contam só o aprovado; o resto mostra também as sugestões.
+  const aprovado = linha.processo ? celulasDoProcesso(colunas, linha.processo) : colunas.map(() => "");
+  const comSugestoes = linha.processo ? celulasDoProcesso(colunas, { ...linha.processo, valores }) : aprovado;
+  const doPerfil = colunas.map((coluna, c) => (coluna.chave === "_percentual" || coluna.chave === "_faltando" ? aprovado[c] : comSugestoes[c]));
   return colunas.map((coluna, c) => {
     const especial = especiais[coluna.chave];
     if (especial) return especial();
@@ -374,7 +392,7 @@ export function celulasDoSaneamento(linha: LinhaDaEntrada): ValorDaCelula[] {
     cnj: () => linha.item.cnj ?? linha.item.numeroOriginal ?? "",
     cliente: () => campo("cliente") || nomes(polo).join("; ") || linha.clienteDaEntrada || (polo === "ativo" ? daLista("autor") : polo === "passivo" ? daLista("reu") : ""),
     contrario_principal: () => campo("contrario_principal") || nomes(contrario).join("; ") || (polo === "ativo" ? daLista("reu") : polo === "passivo" ? daLista("autor") : ""),
-    acao: () => campo("acao") || linha.item.classe || "",
+    acao: () => campo("acao") || acaoDaClasse(linha.item.classe) || "",
     uf: () => campo("uf"),
     cidade: () => campo("cidade"),
     orgao_julgador: () => vara,

@@ -9,7 +9,7 @@ import {
   enviarItemAoRobo,
   pedirAutosDaEntrada,
 } from "@/lib/processos/entrada-server";
-import { lerEntrada } from "@/lib/processos/entrada-leitura-server";
+import { acoesDaEntrada, lerEntrada } from "@/lib/processos/entrada-leitura-server";
 import { ProcessosError } from "@/lib/processos/errors";
 import { comAcesso, lerJson } from "@/lib/processos/http";
 
@@ -49,6 +49,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         return { resultado: await completarCapasDaEntrada(id) };
       case "classificar":
         return { resultado: await classificarEntrada(id) };
+      case "acoes":
+        return { resultado: await acoesDaEntrada(id) };
       case "partes":
         return { resultado: await partesDoClienteNaEntrada(id, ator) };
       case "autos":

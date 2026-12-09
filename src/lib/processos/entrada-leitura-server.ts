@@ -2,6 +2,7 @@ import "server-only";
 
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateObject } from "ai";
+import { z } from "zod";
 import { openAIKey } from "@/lib/openai-keys";
 import { OPENAI_DEFAULT_MODEL, isOpenAIReasoningModel } from "@/lib/openai-models";
 import { custoDaChamada } from "@/lib/vistagem/sugestao-ia";
@@ -15,7 +16,8 @@ import {
   prazosDaEntrada,
   sugestoesDaEntrada,
 } from "./entrada-leitura";
-import { classeInformativa, clienteDaLinha, type PoloCliente } from "./entrada";
+import { classeEhRito, classeInformativa, clienteDaLinha, type PoloCliente } from "./entrada";
+import { opcoesDaLista } from "./opcoes-server";
 import { classeNaEntrada } from "./entrada-server";
 import { ProcessosError } from "./errors";
 import { extrairPaginas } from "./leitura-pdf";
@@ -78,7 +80,9 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
   }
 
   const area = (item.area as string | null) ?? null;
-  const [processo, contexto, existentes] = await Promise.all([detalharProcesso(processoId), contextoDoPrazo(processoId, area), listarPrazos(processoId)]);
+  const [processo, contexto, existentes, listaDeAcoes] = await Promise.all([detalharProcesso(processoId), contextoDoPrazo(processoId, area), listarPrazos(processoId), opcoesDaLista("acao").catch(() => [])]);
+  // Os tipos de ação do VIOS, sem os ritos (Procedimento Comum…) e os recursos, que não dizem o que se pede.
+  const acoes = listaDeAcoes.filter((opcao) => opcao.ativo !== false && classeInformativa(opcao.valor) && !classeEhRito(opcao.valor)).map((opcao) => opcao.valor);
   const entrada = (Array.isArray(item.entrada) ? item.entrada[0] : item.entrada) as { cliente?: string | null; palavras_cliente?: string[] | null } | null;
   const originais = (item.dados_originais ?? {}) as Record<string, unknown>;
   const daLista = (chave: string) => (typeof originais[chave] === "string" && (originais[chave] as string).trim() ? (originais[chave] as string).trim() : null);
@@ -109,6 +113,7 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
         classe: (item.classe as string | null) || null,
         hoje: hojeEmSaoPaulo(),
         tarefas: contexto.tarefas.map((tarefa) => tarefa.nomeVios ?? tarefa.nome),
+        acoes,
       },
       blocos,
       texto.total
@@ -129,7 +134,7 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
   const conferir = criarConferidor(texto.paginas);
 
   // Campos de transferência: sugestões do cadastro (mesma fila de aprovação da ficha).
-  const sugestoes = sugestoesDaEntrada(object, processo.valores, conferir);
+  const sugestoes = sugestoesDaEntrada(object, processo.valores, conferir, acoes);
   let gravadas = 0;
   if (sugestoes.length) {
     const { data, error: erroSug } = await db()
@@ -251,4 +256,116 @@ export async function lerEntrada(entradaId: string, itemIds: string[] | null, li
     }
   }
   return { lidas, prazos, sugestoes, falhas: [...new Set(falhas)].slice(0, 5), restantes: Math.max(paraLer.length - lidas, 0) };
+}
+
+const ESQUEMA_ACAO_DA_SINTESE = z.object({
+  acao: z.string().nullable().describe("O tipo de ação, com o nome exato de um item da lista dada."),
+  objeto: z.string().nullable().describe("Uma frase com o que se pede na ação (o pedido e o motivo)."),
+});
+
+/**
+ * A ação (tipo de ação do VIOS) e o objeto dos processos da entrada que ainda não os têm, tirados do resumo que a
+ * leitura completa dos autos já escreveu (aprovado ou a conferir): só o texto do resumo vai à IA, sem reler o PDF.
+ * Viram sugestões da leitura de entrada (chave "entrada:"), na mesma fila de aprovação da ficha.
+ */
+export async function acoesDaEntrada(entradaId: string, limiteMs = 240_000): Promise<{ sugeridas: number; semResumo: number; restantes: number; custoUS: number }> {
+  const inicio = Date.now();
+  const { data: itens, error } = await db().from("proc_entrada_itens").select("processo_id, classe, assuntos").eq("entrada_id", entradaId).not("processo_id", "is", null).is("repetida_de", null);
+  if (error) falhou("listar as linhas da entrada", error);
+  const linhas = (itens ?? []) as { processo_id: string; classe: string | null; assuntos: string[] | null }[];
+  const ids = linhas.map((linha) => linha.processo_id);
+  const processos = new Map<string, { acao: string | null; objeto: string | null; sintese: string | null }>();
+  const sugeridas = new Map<string, { sintese?: { texto: string; documento: string | null }; acao?: boolean; objeto?: boolean }>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const lote = ids.slice(i, i + 100);
+    const [{ data: dados, error: erroDados }, { data: pendentes, error: erroPendentes }] = await Promise.all([
+      db().from("proc_processos").select("id, acao, objeto, sintese").in("id", lote),
+      db().from("proc_sugestoes").select("processo_id, campo, valor, documento_id, criado_em").in("processo_id", lote).eq("tipo", "campo").eq("situacao", "pendente").in("campo", ["sintese", "acao", "objeto"]).order("criado_em", { ascending: false }),
+    ]);
+    if (erroDados) falhou("ler os processos da entrada", erroDados);
+    if (erroPendentes) falhou("ler as sugestões da entrada", erroPendentes);
+    for (const linha of dados ?? []) processos.set(String(linha.id), { acao: (linha.acao as string | null) || null, objeto: (linha.objeto as string | null) || null, sintese: (linha.sintese as string | null) || null });
+    for (const linha of pendentes ?? []) {
+      const id = String(linha.processo_id);
+      const atual = sugeridas.get(id) ?? {};
+      const texto = (linha.valor as { valor?: unknown } | null)?.valor;
+      if (linha.campo === "sintese" && !atual.sintese && typeof texto === "string" && texto.trim()) atual.sintese = { texto, documento: (linha.documento_id as string | null) ?? null };
+      if (linha.campo === "acao") atual.acao = true;
+      if (linha.campo === "objeto") atual.objeto = true;
+      sugeridas.set(id, atual);
+    }
+  }
+
+  const listaDeAcoes = await opcoesDaLista("acao").catch(() => []);
+  const acoes = listaDeAcoes.filter((opcao) => opcao.ativo !== false && classeInformativa(opcao.valor) && !classeEhRito(opcao.valor)).map((opcao) => opcao.valor);
+  const chave = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const apiKey = openAIKey("processos");
+  if (!apiKey) throw new ProcessosError("A chave da OpenAI não está configurada.", 503);
+  const modelo = OPENAI_DEFAULT_MODEL;
+  const raciocinio = isOpenAIReasoningModel(modelo);
+
+  const fila = linhas.filter((linha) => {
+    const processo = processos.get(linha.processo_id);
+    const pendente = sugeridas.get(linha.processo_id);
+    return !(processo?.acao || pendente?.acao) || !(processo?.objeto || pendente?.objeto);
+  });
+  let sugeridasAgora = 0;
+  let semResumo = 0;
+  let restantes = 0;
+  let custoUS = 0;
+  let posicao = 0;
+  const trabalhar = async () => {
+    while (posicao < fila.length) {
+      const linha = fila[posicao++];
+      if (Date.now() - inicio > limiteMs) {
+        restantes += 1;
+        continue;
+      }
+      const processo = processos.get(linha.processo_id);
+      const pendente = sugeridas.get(linha.processo_id);
+      const resumo = processo?.sintese || pendente?.sintese?.texto || null;
+      if (!resumo) {
+        semResumo += 1;
+        continue;
+      }
+      try {
+        const { object, usage } = await generateObject({
+          model: createOpenAI({ apiKey })(modelo),
+          schema: ESQUEMA_ACAO_DA_SINTESE,
+          schemaName: "acao_da_sintese",
+          system: [
+            "Você cadastra processos no VIOS de um escritório de advocacia. Pelo resumo do processo, diga o tipo de ação e o objeto.",
+            "acao: o tipo de ação pelo pedido principal da inicial, com o nome exato de um item da lista dada (o mais próximo). A classe Procedimento Comum, Ordinário, Sumário ou do Juizado Especial é só o rito e nunca é a ação. Ex.: dano moral ou material, Indenizatória; cobrança de dívida, Cobrança; declarar inexigível um débito ou anular título, Declaratória; obrigar a fazer, Obrigação de Fazer/ Não Fazer. Null só se o resumo não disser o que se pede.",
+            "objeto: uma frase com o que se pede e por quê, sem nomes de advogados. Null se o resumo não disser.",
+          ].join("\n"),
+          prompt: [
+            `Classe: ${linha.classe || "não informada"}.${linha.assuntos?.length ? ` Assuntos: ${linha.assuntos.join(", ")}.` : ""}`,
+            `Lista de ações do VIOS: ${acoes.join("; ")}.`,
+            "",
+            "Resumo do processo:",
+            resumo.slice(0, 4000),
+          ].join("\n"),
+          temperature: raciocinio ? undefined : 0,
+          providerOptions: { openai: { ...(raciocinio ? { reasoningEffort: "low" as const } : {}), promptCacheKey: "processos-entrada-acao", store: false } },
+        });
+        custoUS += custoDaChamada({ entrada: usage.inputTokens ?? 0, cache: usage.inputTokenDetails?.cacheReadTokens ?? 0, saida: usage.outputTokens ?? 0 });
+        const acao = object.acao ? acoes.find((item) => chave(item) === chave(object.acao as string)) ?? null : null;
+        const objeto = object.objeto?.trim() || null;
+        const novas: Record<string, unknown>[] = [];
+        const base = { processo_id: linha.processo_id, documento_id: pendente?.sintese?.documento ?? null, fonte: "autos", tipo: "campo", parte_id: null, pagina: null, trecho: resumo.slice(0, 600), trecho_conferido: false, confianca: "media" };
+        if (acao && !processo?.acao && !pendente?.acao) novas.push({ ...base, campo: "acao", item: "acao", chave: `entrada:acao:${acao.slice(0, 120)}`, resumo: `Ação: ${acao}`, valor: { valor: acao } });
+        if (objeto && !processo?.objeto && !pendente?.objeto) novas.push({ ...base, campo: "objeto", item: "objeto", chave: `entrada:objeto:${objeto.slice(0, 120)}`, resumo: `Objeto: ${objeto}`.slice(0, 500), valor: { valor: objeto } });
+        if (novas.length) {
+          const { data, error: erroGravar } = await db().from("proc_sugestoes").upsert(novas, { onConflict: "processo_id,chave", ignoreDuplicates: true }).select("id");
+          if (erroGravar) falhou("gravar a ação e o objeto sugeridos", erroGravar);
+          sugeridasAgora += data?.length ?? 0;
+        }
+      } catch (erro) {
+        console.error("[processos] ação pelo resumo:", erro instanceof Error ? erro.message : erro);
+        restantes += 1;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, trabalhar));
+  return { sugeridas: sugeridasAgora, semResumo, restantes, custoUS: Number(custoUS.toFixed(4)) };
 }

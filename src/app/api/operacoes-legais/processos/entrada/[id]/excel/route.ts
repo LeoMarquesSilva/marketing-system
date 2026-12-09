@@ -7,26 +7,6 @@ import { carregarParaPlanilha } from "@/lib/processos/processos-server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-/** Os campos da aba Saneamento que podem vir de uma sugestão ainda não aprovada. */
-const CAMPOS_DO_SANEAMENTO = [
-  "cliente",
-  "contrario_principal",
-  "acao",
-  "uf",
-  "cidade",
-  "orgao_julgador",
-  "tipo_orgao_julgador",
-  "objeto",
-  "pedido_bloqueio",
-  "pedido_bloqueio_detalhe",
-  "bens_penhorados",
-  "defesas_adotadas",
-  "ultima_movimentacao",
-  "ultima_movimentacao_data",
-  "renuncia_comunicada",
-  "renuncia_data",
-];
-
 /** GET — o Excel do saneamento da entrada: saneamento (o modelo), resumo, uma aba por área, prazos em curso e pendências. */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   return comAcessoBruto(async () => {
@@ -35,7 +15,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const ids = [...new Set(entrada.itens.map((item) => item.processoId).filter((valor): valor is string => Boolean(valor)))];
     const [carregados, sugeridos, pedidos] = await Promise.all([
       ids.length ? carregarParaPlanilha(ids) : Promise.resolve([]),
-      sugestoesPendentesDosProcessos(ids, CAMPOS_DO_SANEAMENTO),
+      sugestoesPendentesDosProcessos(ids),
       pedidosDeExecucao(ids),
     ]);
     const processos = new Map(carregados.map((processo) => [processo.id, processo]));
