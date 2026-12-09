@@ -225,10 +225,13 @@ async function encerrar(documentoId: string, patch: Record<string, unknown>): Pr
   if (error) console.error("[processos] gravar o resultado da leitura:", error.message);
 }
 
-/** Sugestões do documento que ninguém decidiu saem (releitura); as novas entram sem repetir proposta já feita. */
+/**
+ * Sugestões do documento que ninguém decidiu saem (releitura); as novas entram sem repetir proposta já feita. As da
+ * leitura de entrada (chave "entrada:") ficam: são de outra leitura do mesmo documento, que esta não refaz.
+ */
 async function gravarSugestoes(processoId: string, documentoId: string, sugestoes: SugestaoNova[]): Promise<number> {
   const banco = db();
-  const { error: erroLimpeza } = await banco.from("proc_sugestoes").delete().eq("documento_id", documentoId).eq("situacao", "pendente");
+  const { error: erroLimpeza } = await banco.from("proc_sugestoes").delete().eq("documento_id", documentoId).eq("situacao", "pendente").not("chave", "like", "entrada:%");
   if (erroLimpeza) falhou("limpar as sugestões anteriores", erroLimpeza);
   if (!sugestoes.length) return 0;
   const { data, error } = await banco

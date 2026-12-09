@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -505,7 +505,7 @@ function Entrada({ id }: { id: string }) {
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={() => void baixar()} disabled={ocupado}>
-          {etapa === "excel" ? <LoaderCircle className="animate-spin" /> : <Download />} Excel da entrada
+          {etapa === "excel" ? <LoaderCircle className="animate-spin" /> : <Download />} Exportar saneamento
         </Button>
       </div>
 
@@ -787,51 +787,103 @@ function LinhaDaEntrada({
 
       {aberta ? (
         <div className="space-y-4 border-t border-[#e6eef0] bg-[#fafcfc] px-4 py-4">
-          <div className="grid gap-4 lg:grid-cols-3">
-            <BlocoDaArea item={item} areas={areas} pode={pode} onAlterar={onAlterar} />
-            <div className="space-y-2 text-sm">
-              <p className="font-medium text-[#10293a]">Polo do cliente e conferência</p>
-              <select className={campoClasse} value={item.polo ?? ""} onChange={(evento) => void onAlterar({ acao: "item", item: item.id, polo: evento.target.value || null })} aria-label="Polo do cliente">
-                <option value="">Polo a conferir</option>
-                <option value="ativo">Ativo (o cliente é autor / credor)</option>
-                <option value="passivo">Passivo (o cliente é réu / devedor)</option>
-              </select>
-              <select className={campoClasse} value={item.situacao} onChange={(evento) => void onAlterar({ acao: "item", item: item.id, situacao: evento.target.value })} aria-label="Situação da linha">
-                {Object.entries(SITUACAO_LINHA).map(([valor, { rotulo }]) => (
-                  <option key={valor} value={valor}>
-                    {rotulo}
-                  </option>
-                ))}
-              </select>
-              <div className="flex gap-2">
-                <Input value={pendencia} onChange={(evento) => setPendencia(evento.target.value)} placeholder="Pendência (o que falta)" />
-                <Button size="sm" variant="outline" disabled={pendencia === (item.pendencia ?? "")} onClick={() => void onAlterar({ acao: "item", item: item.id, pendencia, ...(pendencia.trim() ? { situacao: "pendencia" } : {}) })}>
-                  Salvar
-                </Button>
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+            <section className="space-y-4 rounded-lg border border-[#e6eef0] bg-white p-4" aria-label="Conferência da linha">
+              <div>
+                <h3 className="text-sm font-semibold text-[#10293a]">Conferência</h3>
+                <p className="text-xs text-muted-foreground">O que a equipe decide antes de abrir a pasta.</p>
               </div>
-            </div>
-            <div className="space-y-2 text-sm">
-              <p className="font-medium text-[#10293a]">Cadastro</p>
-              <ul className="space-y-0.5 text-xs text-muted-foreground">
-                <li>Ação: {item.processo?.acao ?? "— (precisa para abrir a pasta)"}</li>
-                <li>Órgão: {[item.processo?.orgao, item.processo?.cidade, item.processo?.uf].filter(Boolean).join(" · ") || "—"}</li>
-                <li>Último andamento: {item.processo?.ultimoAndamentoData ? `${dataBr(item.processo.ultimoAndamentoData)} — ` : ""}{item.processo?.ultimoAndamento ?? "—"}</li>
-                <li>Autos: {item.autos.documentos ? `${item.autos.documentos} documento(s)` : item.autos.pedidoAberto ? "pedidos ao robô" : "não baixados"}</li>
-                {typeof item.dadosOriginais.observacao === "string" && item.dadosOriginais.observacao ? <li>Observação do cliente: {item.dadosOriginais.observacao}</li> : null}
-                {envio?.pastaCi ? <li>Pasta aberta: CI {String(envio.pastaCi)}</li> : null}
-                {envio?.erro ? <li className="text-red-700">Robô: {String(envio.erro)}</li> : null}
-              </ul>
+              <Passo numero={1} titulo="Área" feito={Boolean(item.areaConfirmadaEm)}>
+                <BlocoDaArea item={item} areas={areas} pode={pode} onAlterar={onAlterar} />
+              </Passo>
+              <Passo numero={2} titulo="Polo do cliente" feito={Boolean(item.polo)}>
+                <Opcoes
+                  rotulo="Polo do cliente"
+                  valor={item.polo ?? ""}
+                  opcoes={[
+                    { valor: "ativo", rotulo: "Ativo", dica: "autor / credor" },
+                    { valor: "passivo", rotulo: "Passivo", dica: "réu / devedor" },
+                  ]}
+                  onEscolher={(polo) => void onAlterar({ acao: "item", item: item.id, polo: polo === item.polo ? null : polo })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Na lista do cliente: {typeof item.dadosOriginais.autor === "string" && item.dadosOriginais.autor ? <>autor <span className="text-[#10293a]">{item.dadosOriginais.autor}</span></> : "autor não informado"} ·{" "}
+                  {typeof item.dadosOriginais.reu === "string" && item.dadosOriginais.reu ? <>réu <span className="text-[#10293a]">{item.dadosOriginais.reu}</span></> : "réu não informado"}
+                </p>
+              </Passo>
+              <Passo numero={3} titulo="Situação" feito={item.situacao === "conferido"} ultimo>
+                <Opcoes
+                  rotulo="Situação da linha"
+                  valor={item.situacao}
+                  opcoes={Object.entries(SITUACAO_LINHA).map(([valor, { rotulo }]) => ({ valor, rotulo }))}
+                  onEscolher={(situacao) => void onAlterar({ acao: "item", item: item.id, situacao })}
+                />
+                {item.situacao === "pendencia" || item.pendencia ? (
+                  <div className="space-y-1.5">
+                    <label htmlFor={`pendencia-${item.id}`} className="text-xs font-medium text-[#10293a]">
+                      O que falta
+                    </label>
+                    <textarea
+                      id={`pendencia-${item.id}`}
+                      className={cn(campoClasse, "min-h-16 resize-y py-2 text-sm")}
+                      value={pendencia}
+                      onChange={(evento) => setPendencia(evento.target.value)}
+                      placeholder="Ex.: confirmar com o cliente o número do processo"
+                    />
+                    <div className="flex justify-end gap-2">
+                      {pendencia !== (item.pendencia ?? "") ? (
+                        <Button size="sm" variant="ghost" onClick={() => setPendencia(item.pendencia ?? "")}>
+                          Desfazer
+                        </Button>
+                      ) : null}
+                      <Button size="sm" variant="outline" disabled={pendencia === (item.pendencia ?? "")} onClick={() => void onAlterar({ acao: "item", item: item.id, pendencia, ...(pendencia.trim() ? { situacao: "pendencia" } : {}) })}>
+                        Salvar pendência
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </Passo>
+            </section>
+
+            <aside className="space-y-3 rounded-lg border border-[#e6eef0] bg-white p-4" aria-label="Dados do processo">
+              <h3 className="text-sm font-semibold text-[#10293a]">Dados do processo</h3>
+              <dl className="space-y-2.5 text-sm">
+                <Dado rotulo="Ação">
+                  {item.processo?.acao ?? (item.classe ? <>{item.classe} <span className="text-xs text-amber-700">(classe; a ação ainda não está no cadastro)</span></> : <span className="text-amber-700">Falta: precisa para abrir a pasta</span>)}
+                </Dado>
+                <Dado rotulo="Órgão">{[item.processo?.orgao, item.processo?.cidade, item.processo?.uf].filter(Boolean).join(" · ") || "—"}</Dado>
+                <Dado rotulo="Valor da causa">{valorDaCausa(item)}</Dado>
+                <Dado rotulo="Último andamento">
+                  {item.processo?.ultimoAndamento ? (
+                    <>
+                      {item.processo.ultimoAndamentoData ? <span className="tabular-nums">{dataBr(item.processo.ultimoAndamentoData)} · </span> : null}
+                      {item.processo.ultimoAndamento}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </Dado>
+                <Dado rotulo="Autos">{item.autos.documentos ? `${item.autos.documentos} documento${item.autos.documentos === 1 ? "" : "s"} baixado${item.autos.documentos === 1 ? "" : "s"}` : item.autos.pedidoAberto ? "Na fila do robô" : "Não baixados"}</Dado>
+                {typeof item.dadosOriginais.observacao === "string" && item.dadosOriginais.observacao ? <Dado rotulo="Observação do cliente">{item.dadosOriginais.observacao}</Dado> : null}
+                {envio?.pastaCi ? <Dado rotulo="Pasta aberta">CI {String(envio.pastaCi)}</Dado> : null}
+                {envio?.erro ? (
+                  <Dado rotulo="Robô de agendamento">
+                    <span className="text-red-700">{String(envio.erro)}</span>
+                  </Dado>
+                ) : null}
+              </dl>
               {item.processoId ? (
-                <Button asChild size="sm" variant="outline">
+                <Button asChild size="sm" className="w-full">
                   <Link href={fichaDaLinha(item.processoId)}>
-                    Abrir a ficha{item.sugestoesAConferir ? ` (${item.sugestoesAConferir} sugestões a conferir)` : " (campos da entrada e sugestões)"}
+                    Abrir a ficha
+                    {item.sugestoesAConferir ? <span className="ml-1 rounded-full bg-white/20 px-1.5 text-xs">{item.sugestoesAConferir} a conferir</span> : null}
                   </Link>
                 </Button>
               ) : null}
-            </div>
+            </aside>
           </div>
           {item.processoId ? (
-            <div className="rounded-md border border-[#e6eef0] bg-white">
+            <div className="rounded-lg border border-[#e6eef0] bg-white">
               <PainelPrazos processoId={item.processoId} area={item.area} semMoldura onFeito={onFeito} onPrazos={onPrazos} />
             </div>
           ) : null}
@@ -899,6 +951,73 @@ function DialogoEnvio({
 }
 
 const fichaDaLinha = (processoId: string) => `/operacoes-legais/processos/${processoId}?de=entrada`;
+
+function valorDaCausa(item: ItemDaEntrada): string {
+  const valor = item.processo?.valorAcao ?? item.dadosOriginais.valor_causa;
+  const numero = typeof valor === "number" ? valor : Number(valor);
+  return valor !== null && valor !== undefined && valor !== "" && Number.isFinite(numero) ? numero.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : "—";
+}
+
+/** Um passo da conferência: número (ou check quando feito), título e o que decidir. */
+function Passo({ numero, titulo, feito, ultimo, children }: { numero: number; titulo: string; feito: boolean; ultimo?: boolean; children: ReactNode }) {
+  return (
+    <div className="relative flex gap-3">
+      {!ultimo ? <span className="absolute bottom-0 left-3 top-7 w-px bg-[#e6eef0]" aria-hidden /> : null}
+      <span
+        className={cn(
+          "relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+          feito ? "bg-[#1f8a70] text-white" : "border border-[#c9d9de] bg-white text-[#347796]"
+        )}
+        aria-hidden
+      >
+        {feito ? <Check className="size-3.5" /> : numero}
+      </span>
+      <div className={cn("min-w-0 flex-1 space-y-2", !ultimo && "pb-1")}>
+        <p className="text-sm font-medium leading-6 text-[#10293a]">
+          {titulo}
+          {feito ? <span className="sr-only"> (feito)</span> : null}
+        </p>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** Escolha de uma opção entre poucas, em botões (no lugar de uma lista suspensa sem rótulo). */
+function Opcoes({ rotulo, valor, opcoes, onEscolher }: { rotulo: string; valor: string; opcoes: { valor: string; rotulo: string; dica?: string }[]; onEscolher: (valor: string) => void }) {
+  return (
+    <div role="radiogroup" aria-label={rotulo} className="inline-flex flex-wrap gap-1 rounded-lg border border-[#e6eef0] bg-[#f6f9fa] p-1">
+      {opcoes.map((opcao) => {
+        const ativa = opcao.valor === valor;
+        return (
+          <button
+            key={opcao.valor}
+            type="button"
+            role="radio"
+            aria-checked={ativa}
+            onClick={() => onEscolher(opcao.valor)}
+            className={cn(
+              "rounded-md px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]",
+              ativa ? "bg-white font-medium text-[#10293a] shadow-sm ring-1 ring-[#c9d9de]" : "text-muted-foreground hover:text-[#10293a]"
+            )}
+          >
+            {opcao.rotulo}
+            {opcao.dica ? <span className="ml-1 text-xs font-normal text-muted-foreground">· {opcao.dica}</span> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Dado({ rotulo, children }: { rotulo: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{rotulo}</dt>
+      <dd className="text-[#10293a]">{children}</dd>
+    </div>
+  );
+}
 
 /** O que falta para a coluna de prazos dizer algo: autos, leitura, ou o resultado da leitura. */
 function SituacaoDaLeitura({ item }: { item: ItemDaEntrada }) {
@@ -970,40 +1089,43 @@ function BlocoDaArea({ item, areas, pode, onAlterar }: { item: ItemDaEntrada; ar
   ].filter(Boolean);
   return (
     <div className="space-y-2 text-sm">
-      <p className="font-medium text-[#10293a]">Área</p>
-      <SeloDaArea item={item} />
-      <dl className="space-y-1 text-xs">
-        <div>
-          <dt className="inline font-medium text-[#10293a]">Quem sugeriu: </dt>
-          <dd className="inline text-muted-foreground">{explicacao.fonte}</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium text-[#10293a]">Por quê: </dt>
-          <dd className="inline text-muted-foreground">{explicacao.porque}</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium text-[#10293a]">Com base em: </dt>
-          <dd className="inline text-muted-foreground">{base.join(" · ")}</dd>
-        </div>
-        {item.areaConfirmadaEm ? (
+      <div className="flex flex-wrap items-center gap-2">
+        <SeloDaArea item={item} />
+        <span className="text-xs text-muted-foreground">{explicacao.porque}</span>
+      </div>
+      <details className="group text-xs">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 font-medium text-[#347796] hover:underline">
+          <ChevronRight className="size-3.5 transition-transform group-open:rotate-90" aria-hidden /> Por que essa área
+        </summary>
+        <dl className="mt-1.5 space-y-1 border-l-2 border-[#e6eef0] pl-3">
           <div>
-            <dt className="inline font-medium text-[#10293a]">Confirmada: </dt>
-            <dd className="inline text-muted-foreground">
-              por {item.areaConfirmadaPorNome ?? "—"} em {formatarDataHora(item.areaConfirmadaEm)}
-            </dd>
+            <dt className="inline font-medium text-[#10293a]">Quem sugeriu: </dt>
+            <dd className="inline text-muted-foreground">{explicacao.fonte}</dd>
           </div>
-        ) : null}
-      </dl>
+          <div>
+            <dt className="inline font-medium text-[#10293a]">Com base em: </dt>
+            <dd className="inline text-muted-foreground">{base.join(" · ")}</dd>
+          </div>
+          {item.areaConfirmadaEm ? (
+            <div>
+              <dt className="inline font-medium text-[#10293a]">Confirmada: </dt>
+              <dd className="inline text-muted-foreground">
+                por {item.areaConfirmadaPorNome ?? "—"} em {formatarDataHora(item.areaConfirmadaEm)}
+              </dd>
+            </div>
+          ) : null}
+        </dl>
+      </details>
       {semBase ? <p className="text-xs text-amber-700">Antes de confirmar: rode &quot;1. Completar capas&quot; ou espere os autos (a classe do Jus.br entra sozinha), ou escolha a área abaixo.</p> : null}
       {pode ? (
         <div className="flex flex-wrap items-center gap-2">
           {item.area && !item.areaConfirmadaEm && !semBase ? (
-            <Button size="sm" variant="outline" onClick={() => void onAlterar({ acao: "area", itens: [item.id], area: null })}>
+            <Button size="sm" onClick={() => void onAlterar({ acao: "area", itens: [item.id], area: null })}>
               <Check /> Confirmar {item.area}
             </Button>
           ) : null}
           <select
-            className={cn(campoClasse, "h-8 w-auto text-xs")}
+            className={cn(campoClasse, "h-8 w-auto text-sm")}
             value=""
             onChange={(evento) => {
               if (evento.target.value) void onAlterar({ acao: "area", itens: [item.id], area: evento.target.value });

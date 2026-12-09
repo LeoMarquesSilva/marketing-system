@@ -6,18 +6,20 @@ import {
   COLUNAS_PENDENCIAS,
   COLUNAS_PRAZOS,
   COLUNAS_RESUMO,
+  COLUNAS_SANEAMENTO,
   abasDaEntrada,
   celulasDaEntrada,
   colunasDaAbaDaEntrada,
   linhasDePendencias,
   linhasDePrazos,
   linhasDoResumo,
+  linhasDoSaneamento,
   type LinhaDaEntrada,
 } from "./entrada-planilha";
 import { nomeDeAba } from "./planilha";
 
 /**
- * O Excel da entrada de cliente: Resumo, uma aba por área (as 19 colunas do modelo de saneamento de entrada, as da
+ * O Excel do saneamento da entrada: Saneamento (o modelo de saneamento de entrada, um processo por linha), Resumo, uma aba por área (as 19 colunas do modelo de saneamento de entrada, as da
  * conferência e as do perfil da área), Prazos em curso (com a explicação de cada um) e Pendências.
  */
 export function montarPlanilhaDaEntrada(nome: string, linhas: LinhaDaEntrada[], agora: Date = new Date()): Buffer {
@@ -25,6 +27,17 @@ export function montarPlanilhaDaEntrada(nome: string, linhas: LinhaDaEntrada[], 
   const wb = XLSX.utils.book_new();
   const usados = new Set<string>();
   const aba = (titulo: string) => nomeDeAba(titulo, usados);
+  const saneamento = linhasDoSaneamento(linhas);
+  XLSX.utils.book_append_sheet(
+    wb,
+    montarTabela(
+      `RELATÓRIO PROCESSOS — ${nome}`,
+      `Gerada em ${geradaEm} · ${saneamento.length} processo${saneamento.length === 1 ? "" : "s"} · "(a conferir)": achado pela leitura dos autos e ainda não aprovado pela equipe`,
+      COLUNAS_SANEAMENTO,
+      saneamento
+    ),
+    aba("Saneamento")
+  );
   const resumo = linhasDoResumo(linhas);
   XLSX.utils.book_append_sheet(wb, montarTabela(`Entrada de cliente — ${nome}`, `Gerada em ${geradaEm} · resumo da conferência`, COLUNAS_RESUMO, resumo), aba("Resumo"));
   for (const area of abasDaEntrada(linhas)) {

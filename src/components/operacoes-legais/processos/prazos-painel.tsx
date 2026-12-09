@@ -118,37 +118,50 @@ function Fluxo({ fatal, enviar, revisar, protocolar }: { fatal: string | null; e
   );
 }
 
-/** Por que a IA (ou a equipe) achou este prazo. */
+/** Por que a IA (ou a equipe) achou este prazo: a intimação e o trecho, os dias e por que segue em curso. */
 function PorQue({ prazo }: { prazo: PrazoDoProcesso }) {
   const contagem = prazo.contagem === "corridos" ? "corridos" : prazo.contagem === "uteis" ? "úteis" : "";
+  const origem = prazo.origemDias ? ROTULO_ORIGEM_DIAS[prazo.origemDias] : null;
+  // O fundamento repete a origem quando os dias estão na decisão ("fixado na decisão").
+  const fundamento = prazo.fundamento && prazo.fundamento.trim().toLowerCase() !== origem?.toLowerCase() ? prazo.fundamento : null;
+  // "Lido nos autos, p. X" só repete a página: não diz o que foi pedido.
+  const pedido = prazo.motivo && !/^lido nos autos\b/i.test(prazo.motivo.trim()) ? prazo.motivo : null;
   return (
-    <div className="space-y-2 text-sm text-[#10293a]">
-      <p>
-        <span className="font-medium">Intimação:</span> {dataBr(prazo.dataIntimacao)}
-        {prazo.formaIntimacao ? ` (${prazo.formaIntimacao})` : ""}
-        {prazo.pagina ? ` · página ${prazo.pagina} dos autos` : ""}
-      </p>
+    <div className="space-y-3 text-sm text-[#10293a]">
+      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+        <div>
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Intimação</dt>
+          <dd>
+            {dataBr(prazo.dataIntimacao)}
+            {prazo.formaIntimacao ? ` · ${prazo.formaIntimacao}` : ""}
+            {prazo.pagina ? <span className="text-muted-foreground"> · p. {prazo.pagina} dos autos</span> : null}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Prazo</dt>
+          <dd>
+            {prazo.dias ? `${prazo.dias} dias ${contagem}` : "dias não informados"}
+            {origem ? <span className="text-muted-foreground"> · {origem}</span> : null}
+            {fundamento ? <span className="text-muted-foreground"> ({fundamento})</span> : null}
+          </dd>
+        </div>
+      </dl>
       {prazo.trecho ? (
         <blockquote className="flex gap-2 rounded-md border-l-2 border-[#47cdd0] bg-[#f2fbfb] px-3 py-2 text-xs text-[#285f7a]">
           <Quote className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <span className="whitespace-pre-line">{prazo.trecho}</span>
         </blockquote>
       ) : null}
-      {prazo.motivo ? (
+      {pedido ? (
         <p>
-          <span className="font-medium">O que foi pedido:</span> {prazo.motivo}
+          <span className="font-medium">O que foi pedido:</span> {pedido}
         </p>
       ) : null}
       {prazo.semManifestacao ? (
-        <p>
-          <span className="font-medium">Por que está em curso:</span> {prazo.semManifestacao}
+        <p className="text-[13px]">
+          <span className="font-medium">Por que segue em curso:</span> <span className="text-muted-foreground">{prazo.semManifestacao}</span>
         </p>
       ) : null}
-      <p>
-        <span className="font-medium">Dias:</span> {prazo.dias ? `${prazo.dias} ${contagem}` : "não informados"}
-        {prazo.origemDias ? ` — ${ROTULO_ORIGEM_DIAS[prazo.origemDias]}` : ""}
-        {prazo.fundamento ? ` (${prazo.fundamento})` : ""}
-      </p>
     </div>
   );
 }
