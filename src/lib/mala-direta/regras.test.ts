@@ -23,6 +23,7 @@ import {
   valoresDoItem,
   chaveDeNome,
   motivoDeNaoIrAoRobo,
+  ehEprocDoTjsp,
   type ProcessoParaORobo,
 } from "./regras";
 import type { Item } from "./tipos";
@@ -239,10 +240,28 @@ describe("motivoDeNaoIrAoRobo", () => {
     expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "fila" })).toMatch(/fila/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, protocoloStatus: "protocolada" })).toMatch(/protocolada/);
   });
-  it("eproc, STJ e processo sem Peticionar ficam à mão", () => {
-    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "eproc" })).toMatch(/eproc/);
+  it("eproc de outro tribunal, STJ e processo sem Peticionar ficam à mão", () => {
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "eproc" })).toMatch(/eproc de outro tribunal/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "eproc", jusbrTribunal: "TRF4" })).toMatch(/eproc de outro tribunal/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "stj" })).toMatch(/STJ/);
     expect(motivoDeNaoIrAoRobo({ ...pronto, jusbrSituacao: "nao_permite" })).toMatch(/não deixa/);
+  });
+  it("eproc do TJSP vai ao robô do eproc, pela rota do SIOE ou pela consulta ao Jus.br", () => {
+    const eproc = { ...pronto, cnj: "1008167-98.2024.8.26.0405", jusbrSituacao: "eproc" as const, jusbrTribunal: "TJSP" };
+    expect(motivoDeNaoIrAoRobo(eproc)).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...eproc, rota: "eproc" })).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...eproc, protocoloStatus: "erro" })).toBeNull();
+    expect(motivoDeNaoIrAoRobo({ ...eproc, temPeca: false })).toMatch(/peça/);
+    // A rota do SIOE diz eproc, mas a consulta ao Jus.br ainda não saiu: espera.
+    expect(motivoDeNaoIrAoRobo({ ...pronto, rota: "eproc", jusbrSituacao: null })).toMatch(/espere a consulta/);
+    expect(motivoDeNaoIrAoRobo({ ...pronto, rota: "eproc", jusbrSituacao: "pode" })).toMatch(/protocole à mão/);
+  });
+  it("ehEprocDoTjsp: só a situação eproc com o TJSP", () => {
+    expect(ehEprocDoTjsp("eproc", "TJSP")).toBe(true);
+    expect(ehEprocDoTjsp("eproc", " tjsp ")).toBe(true);
+    expect(ehEprocDoTjsp("eproc", "TRF4")).toBe(false);
+    expect(ehEprocDoTjsp("eproc", null)).toBe(false);
+    expect(ehEprocDoTjsp("pode", "TJSP")).toBe(false);
   });
 });
 

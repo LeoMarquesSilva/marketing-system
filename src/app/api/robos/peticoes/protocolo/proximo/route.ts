@@ -6,8 +6,9 @@ import { respostaDeErro } from "@/lib/mala-direta/server";
 export const dynamic = "force-dynamic";
 
 /**
- * O robô do Jus.br pede o próximo processo que a controladoria mandou protocolar (ou montar o rascunho), já reservado
- * para ele, com os links da peça e dos anexos. Corpo: { robo } → { item } (null: fila vazia).
+ * O robô pede o próximo processo que a controladoria mandou protocolar (ou montar o rascunho), já reservado para ele,
+ * com os links da peça e dos anexos. Corpo: { robo, sistema? } → { item } (null: fila vazia). sistema "eproc:TJSP" é
+ * o robô do eproc; sem ele, o do Jus.br.
  */
 export async function POST(request: Request) {
   try {

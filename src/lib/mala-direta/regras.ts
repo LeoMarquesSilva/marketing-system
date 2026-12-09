@@ -346,7 +346,7 @@ export function nomeDoComprovante(numero: string | null): string {
   return nomeSeguro(`COMPROVANTE - ${numero?.trim() || "PROTOCOLO"}.pdf`);
 }
 
-/** O que decide se um processo pode ir ao robô do Jus.br (do banco ou da tela). */
+/** O que decide se um processo pode ir ao robô (do banco ou da tela). */
 export interface ProcessoParaORobo {
   decisao: Decisao;
   cnj: string | null;
@@ -354,22 +354,34 @@ export interface ProcessoParaORobo {
   temPeca: boolean;
   protocoloStatus: StatusProtocolo;
   jusbrSituacao: SituacaoJusbr | null;
+  /** O tribunal da consulta ao Jus.br ("TJSP"…): o eproc do TJSP vai ao robô do eproc. */
+  jusbrTribunal?: string | null;
+}
+
+/**
+ * A petição termina no eproc do TJSP (o Jus.br só abre o sistema do tribunal): quem protocola é o robô do eproc
+ * (robo-autos-eproc-tjsp), que já entra no eproc com o login do advogado. Um login por tribunal: o robô do Jus.br
+ * não entra no eproc. Decisão de 09/12/2026.
+ */
+export function ehEprocDoTjsp(situacao: SituacaoJusbr | null | undefined, tribunal: string | null | undefined): boolean {
+  return situacao === "eproc" && (tribunal ?? "").trim().toUpperCase() === "TJSP";
 }
 
 /** Situações do protocolo em que a controladoria pode mandar o processo ao robô. */
 export const PODE_IR_AO_ROBO: StatusProtocolo[] = ["aguardando", "erro", "rascunho"];
 
-/** Por que o processo não pode ir ao robô do Jus.br (null: pode). */
+/** Por que o processo não pode ir ao robô (null: pode). */
 export function motivoDeNaoIrAoRobo(p: ProcessoParaORobo): string | null {
+  const eprocDoTjsp = ehEprocDoTjsp(p.jusbrSituacao, p.jusbrTribunal);
   if (p.decisao !== "recebe") return "não recebe a mala direta";
   if (!p.cnj) return "não tem CNJ";
   if (p.rota === "manual") return "a rota é manual";
-  if (p.rota === "eproc") return "a rota é o eproc: protocole à mão";
+  if (p.rota === "eproc" && !eprocDoTjsp) return p.jusbrSituacao ? "a rota é o eproc: protocole à mão" : "a rota é o eproc: espere a consulta ao Jus.br";
   if (!p.temPeca) return "a peça ainda não foi gerada";
   if (!PODE_IR_AO_ROBO.includes(p.protocoloStatus)) return `o protocolo está como "${p.protocoloStatus}"`;
-  if (p.jusbrSituacao === "eproc") return "no Jus.br a petição termina no eproc: protocole à mão";
+  if (p.jusbrSituacao === "eproc" && !eprocDoTjsp) return "no Jus.br a petição termina no eproc de outro tribunal: protocole à mão";
   if (p.jusbrSituacao === "stj") return "no Jus.br a petição termina no STJ: protocole à mão";
-  if (p.jusbrSituacao && p.jusbrSituacao !== "pode" && p.jusbrSituacao !== "erro") return "o Jus.br não deixa peticionar neste processo";
+  if (p.jusbrSituacao && p.jusbrSituacao !== "pode" && p.jusbrSituacao !== "erro" && !eprocDoTjsp) return "o Jus.br não deixa peticionar neste processo";
   return null;
 }
 
@@ -382,5 +394,6 @@ export function itemParaORobo(item: Item): ProcessoParaORobo {
     temPeca: Boolean(item.pecaGeradaEm),
     protocoloStatus: item.protocoloStatus,
     jusbrSituacao: item.jusbr?.situacao ?? null,
+    jusbrTribunal: item.jusbr?.tribunal ?? null,
   };
 }

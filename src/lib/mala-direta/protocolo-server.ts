@@ -4,6 +4,7 @@ import { detalheDoLote, lerItensRow, lerLoteRow, validar, type ItemRow } from ".
 import { concluirSePronto, enviarComprovante } from "./sharepoint-server";
 import { MalaDiretaError, baixarDoBucket, db, exigirQueTrata, falhou, registrar, texto, urlAssinada } from "./server";
 import { PODE_IR_AO_ROBO, motivoDeNaoIrAoRobo, nomeDoComprovante } from "./regras";
+import { tribunalDaSondagem } from "./robo-protocolo-server";
 import type { Ator, LoteComItens } from "./tipos";
 
 /**
@@ -84,6 +85,7 @@ function motivoDoItem(item: ItemRow): string | null {
     temPeca: Boolean(item.peca_path),
     protocoloStatus: item.protocolo_status,
     jusbrSituacao: item.jusbr_situacao,
+    jusbrTribunal: tribunalDaSondagem(item),
   });
 }
 

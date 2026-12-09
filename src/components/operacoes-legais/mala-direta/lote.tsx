@@ -666,7 +666,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
 
   if (lote.status === "validacao") {
     const prontas = lote.contagem.pecas === lote.contagem.recebe && !lote.contagem.pecasComErro && lote.contagem.recebe > 0;
-    // Os que o robô do Jus.br protocola assim que a mala for validada (os outros ficam para o protocolo à mão).
+    // Os que o robô protocola assim que a mala for validada (Jus.br ou eproc do TJSP; os outros ficam para o protocolo à mão).
     const vaoAoRobo = recebem.filter((i) => !motivoDeNaoIrAoRobo(itemParaORobo(i))).length;
     return (
       <Painel>
@@ -679,8 +679,8 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
                 : semPeca.length
                   ? `Gere as peças (${semPeca.length} faltando), confira na prévia e valide. A validação cria a pasta no SharePoint.`
                   : vaoAoRobo
-                    ? `Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças, e o robô do Jus.br protocola ${vaoAoRobo} processo(s) e traz os recibos.`
-                    : "Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças. Nenhum processo sai direto no Jus.br: o protocolo é à mão."}
+                    ? `Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças, e o robô protocola ${vaoAoRobo} processo(s) e traz os recibos.`
+                    : "Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças. Nenhum processo vai ao robô: o protocolo é à mão."}
             </p>
           </div>
           {semPeca.length ? (
@@ -723,13 +723,13 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             <DialogHeader>
               <DialogTitle>Validar e protocolar</DialogTitle>
               <DialogDescription>
-                O Orquestra cria a pasta no SharePoint e o robô do Jus.br protocola {vaoAoRobo === 1 ? "1 processo" : `${vaoAoRobo} processos`} com o login do escritório, um por vez,
+                O Orquestra cria a pasta no SharePoint e o robô protocola {vaoAoRobo === 1 ? "1 processo" : `${vaoAoRobo} processos`} com o login do escritório (no Jus.br, ou no eproc do TJSP), um por vez,
                 usando a peça e os anexos desta mala direta. O recibo de cada um vai para a subpasta do processo.
               </DialogDescription>
             </DialogHeader>
             {recebem.length > vaoAoRobo ? (
               <Aviso tom="info">
-                {recebem.length - vaoAoRobo} processo(s) não saem direto no Jus.br (eproc, STJ, rota manual ou sem peça): o protocolo desses é à mão.
+                {recebem.length - vaoAoRobo} processo(s) não vão ao robô (eproc de outro tribunal, STJ, rota manual ou sem peça): o protocolo desses é à mão.
               </Aviso>
             ) : null}
             {avisosDoModelo.length ? <AvisosDoModelo avisos={avisosDoModelo} /> : null}
@@ -773,7 +773,7 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             <p className="text-sm text-muted-foreground">
               {pendenteSharePoint
                 ? `Falta completar o SharePoint${foraDoSharePoint.length ? ` (${foraDoSharePoint.length} processo(s) sem a peça lá)` : ""}.`
-                : "O robô do Jus.br protocola os processos que saem direto no portal e traz o recibo. Os outros (eproc, STJ, rota manual) e os que derem erro: protocole à mão e registre em “Protocolei”, ou mande de novo ao robô. O comprovante vai para a subpasta do processo."}
+                : "O robô protocola os processos que saem direto no Jus.br e os do eproc do TJSP, e traz o comprovante. Os outros (eproc de outro tribunal, STJ, rota manual) e os que derem erro: protocole à mão e registre em “Protocolei”, ou mande de novo ao robô. O comprovante vai para a subpasta do processo."}
             </p>
             {lote.sharepointErro ? <p className="mt-1 text-sm text-red-700">SharePoint: {lote.sharepointErro}</p> : null}
           </div>
@@ -794,10 +794,10 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
                 variant="outline"
                 disabled={salvando || paraORobo.length === 0}
                 onClick={() => props.dialogos.setDialogoRobo(paraORobo)}
-                title={paraORobo.length ? "Mandar ao robô protocolar (os que deram erro ou ainda não foram)" : "Nenhum processo pode ir ao robô agora (já protocolado, na fila, sem peça, eproc/STJ ou rota manual)"}
+                title={paraORobo.length ? "Mandar ao robô protocolar (os que deram erro ou ainda não foram)" : "Nenhum processo pode ir ao robô agora (já protocolado, na fila, sem peça, eproc de outro tribunal, STJ ou rota manual)"}
               >
                 <Bot />
-                Robô do Jus.br{paraORobo.length ? ` (${paraORobo.length})` : ""}
+                Robô{paraORobo.length ? ` (${paraORobo.length})` : ""}
               </Button>
             </>
           ) : null}
@@ -1009,7 +1009,7 @@ function LinhaProcesso({
                 </Button>
               ) : null}
               {podeIrAoRobo ? (
-                <Button variant="outline" size="xs" onClick={onRobo} disabled={salvando} title="Mandar ao robô do Jus.br protocolar">
+                <Button variant="outline" size="xs" onClick={onRobo} disabled={salvando} title="Mandar ao robô protocolar">
                   <Bot />
                   Robô
                 </Button>
@@ -1441,9 +1441,9 @@ function DialogoRobo({
     <Dialog open={Boolean(itens)} onOpenChange={(v) => (!v && !salvando ? onFechar() : null)}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Protocolar pelo robô do Jus.br</DialogTitle>
+          <DialogTitle>Protocolar pelo robô</DialogTitle>
           <DialogDescription>
-            {quais}: o robô protocola no Jus.br com o login do escritório, usando a peça e os anexos desta mala direta, e traz o recibo para o Orquestra e para a
+            {quais}: o robô protocola com o login do escritório (no Jus.br, ou no eproc do TJSP), usando a peça e os anexos desta mala direta, e traz o recibo para o Orquestra e para a
             subpasta do SharePoint. Se ele já tiver montado a petição numa volta anterior, protocola essa mesma (não cria outra).
           </DialogDescription>
         </DialogHeader>

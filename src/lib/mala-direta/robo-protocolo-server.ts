@@ -2,14 +2,16 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { lerLoteRow, type ItemRow } from "./lotes-server";
-import { nomeDoComprovante } from "./regras";
+import { ehEprocDoTjsp, nomeDoComprovante } from "./regras";
 import { sondagemQueCabe } from "./robo-server";
 import { MalaDiretaError, db, falhou, registrar, subirNoBucket, texto, urlAssinada } from "./server";
 import { concluirSePronto, enviarComprovante } from "./sharepoint-server";
 import type { ModoDoProtocolo } from "./tipos";
 
 /**
- * O lado do Orquestra do protocolo pelo robô do Jus.br (fase 2). O robô só pega o que a controladoria mandou (fila),
+ * O lado do Orquestra do protocolo pelo robô (fase 2). Duas filas, uma por robô: a do Jus.br (robo-mala-direta) e a do
+ * eproc do TJSP (robo-autos-eproc-tjsp, que já entra no eproc com o login do advogado; um login por tribunal). O robô
+ * diz a sua no pedido ({ sistema }); sem ela, é o do Jus.br. O robô só pega o que a controladoria mandou (fila),
  * um processo por vez, e conta cada passo: o id do rascunho assim que ele existe (para nunca protocolar duas vezes:
  * na volta, o robô confere a situação desse rascunho antes de tudo), o rascunho pronto, o protocolo com o recibo, ou
  * o erro. Mesmas regras de acesso da sondagem: só o token do robô (exigirRobo).
@@ -28,8 +30,25 @@ export interface ArquivoParaORobo {
   url: string;
 }
 
+/** A fila de cada robô: o do Jus.br, ou o do eproc do TJSP. */
+export type SistemaDoProtocolo = "jusbr" | "eproc:TJSP";
+
+/** O tribunal da consulta ao Jus.br guardada no processo ("TJSP"…). */
+export function tribunalDaSondagem(item: Pick<ItemRow, "jusbr_sondagem">): string | null {
+  const tribunal = item.jusbr_sondagem?.tribunal;
+  return typeof tribunal === "string" && tribunal.trim() ? tribunal.trim() : null;
+}
+
+function ehDoEproc(item: Pick<ItemRow, "jusbr_situacao" | "jusbr_sondagem">): boolean {
+  return ehEprocDoTjsp(item.jusbr_situacao, tribunalDaSondagem(item));
+}
+
 export interface ProtocoloParaORobo {
   id: string;
+  /** Por onde protocolar: Jus.br ou eproc do TJSP (o robô confere que é a fila dele). */
+  sistema: SistemaDoProtocolo;
+  /** O que a consulta ao Jus.br disse (grau e sistema do tribunal: no eproc, a instalação onde procurar). */
+  ficha: { tribunal: string | null; grau: string | null; sistema: string | null; orgao: string | null } | null;
   loteId: string;
   numeroLote: number;
   cnj: string;
@@ -57,18 +76,24 @@ function filtroDaFila(): string {
 /** O próximo processo para o robô, já reservado para ele. { robo } → { item } (null: fila vazia). */
 export async function proximoProtocolo(corpo: Record<string, unknown>): Promise<{ item: ProtocoloParaORobo | null }> {
   const robo = texto(corpo.robo, 80) || "robô";
+  const sistema: SistemaDoProtocolo = texto(corpo.sistema, 20) === "eproc:TJSP" ? "eproc:TJSP" : "jusbr";
   // Só malas com a pasta no SharePoint: o comprovante do robô vai para a subpasta do processo.
   const { data: validados, error: erroLotes } = await db().from("mala_direta_lotes").select("id, sharepoint").eq("status", "validado").limit(200);
   if (erroLotes) falhou("ler as malas diretas", erroLotes);
   const lotes = (validados ?? []).filter((l) => Boolean((l.sharepoint as { pastaId?: string } | null)?.pastaId));
   if (!lotes.length) return { item: null };
-  const { data: candidatos, error } = await db()
+  const consulta = db()
     .from("mala_direta_itens")
     .select("id")
     .in("lote_id", lotes.map((l) => l.id as string))
-    .or(filtroDaFila())
-    .order("atualizado_em")
-    .limit(1);
+    .or(filtroDaFila());
+  // eproc do TJSP: só o robô do eproc. Jus.br: o resto, depois da consulta ao Jus.br (sem ela, não se sabe se o
+  // processo termina no eproc; a consulta sai em poucos minutos).
+  const doSistema =
+    sistema === "eproc:TJSP"
+      ? consulta.eq("jusbr_situacao", "eproc").eq("jusbr_sondagem->>tribunal", "TJSP")
+      : consulta.not("jusbr_situacao", "is", null).or("jusbr_situacao.neq.eproc,jusbr_sondagem->>tribunal.neq.TJSP,jusbr_sondagem->>tribunal.is.null");
+  const { data: candidatos, error } = await doSistema.order("atualizado_em").limit(1);
   if (error) falhou("ler a fila do robô", error);
   const candidato = candidatos?.[0];
   if (!candidato) return { item: null };
@@ -88,7 +113,7 @@ export async function proximoProtocolo(corpo: Record<string, unknown>): Promise<
     // Sem a peça ou o CNJ, o robô não teria o que fazer: o processo vira "erro" com o motivo.
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     await db().from("mala_direta_itens").update({ protocolo_status: "erro", protocolo_erro: mensagem, protocolo_reservado_em: null }).eq("id", item.id);
-    await registrar(item.lote_id, "Robô do Jus.br", "Protocolo não começou", mensagem, item.id);
+    await registrar(item.lote_id, sistema === "eproc:TJSP" ? "Robô do eproc" : "Robô do Jus.br", "Protocolo não começou", mensagem, item.id);
     return { item: null };
   }
 }
@@ -98,8 +123,12 @@ async function paraORobo(item: ItemRow): Promise<ProtocoloParaORobo> {
   if (!item.cnj) throw new MalaDiretaError("O processo não tem CNJ.", 409);
   if (!item.peca_path) throw new MalaDiretaError("A peça ainda não foi gerada.", 409);
   const anexos = Array.isArray(lote.anexos) ? lote.anexos : [];
+  const s = item.jusbr_sondagem ?? {};
+  const campo = (valor: unknown) => (typeof valor === "string" && valor.trim() ? valor.trim() : null);
   return {
     id: item.id,
+    sistema: ehDoEproc(item) ? "eproc:TJSP" : "jusbr",
+    ficha: item.jusbr_situacao ? { tribunal: campo(s.tribunal), grau: campo(s.grau), sistema: campo(s.sistema), orgao: campo(s.orgao) } : null,
     loteId: lote.id,
     numeroLote: Number(lote.numero),
     cnj: item.cnj,
@@ -143,7 +172,8 @@ export async function gravarProtocolo(corpo: Record<string, unknown>): Promise<{
   const mensagem = texto(corpo.mensagem, 600);
   const detalhe = { ...(item.protocolo_detalhe ?? {}), ...detalheValido(corpo.detalhe), ultimaEtapa: etapa, em: agora, robo };
   const base = { peticao_id_jusbr: peticaoId, protocolo_detalhe: detalhe, protocolo_robo: robo, atualizado_em: agora };
-  const quem = "Robô do Jus.br";
+  const doEproc = ehDoEproc(item);
+  const quem = doEproc ? "Robô do eproc" : "Robô do Jus.br";
   const processo = item.cnj ?? item.ci ?? "";
 
   const atualizar = async (campos: Record<string, unknown>) => {
@@ -185,7 +215,11 @@ export async function gravarProtocolo(corpo: Record<string, unknown>): Promise<{
         protocolo_numero: numero,
         protocolo_em: protocoladoEm && !Number.isNaN(Date.parse(protocoladoEm)) ? new Date(protocoladoEm).toISOString() : agora,
         protocolo_por: quem,
-        protocolo_erro: reciboPath ? null : "O recibo não veio do Jus.br: baixe em Minhas petições e registre o comprovante.",
+        protocolo_erro: reciboPath
+          ? null
+          : doEproc
+            ? "O comprovante não veio do eproc: baixe no evento do processo e registre o comprovante."
+            : "O recibo não veio do Jus.br: baixe em Minhas petições e registre o comprovante.",
         protocolo_reservado_em: null,
         ...(reciboPath ? { recibo_path: reciboPath } : {}),
       };
