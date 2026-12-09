@@ -6,6 +6,7 @@ import { COLUNAS_PEDIDO, jaVeioDoEproc, paraPedido, pecasBaixadas, prepararUploa
 import { lerRepasse } from "./autos-repasse";
 import { MOTIVOS_ESPERA, TAMANHO_MAXIMO_AUTOS, type DocumentoAutos, type PedidoAutos } from "./autos-types";
 import { completarCapaPeloJusbr } from "./capa-server";
+import { classeInformativa } from "./entrada";
 import { classeDoJusbrNaEntrada } from "./entrada-server";
 import { ProcessosError } from "./errors";
 import { registrarNoHistorico } from "./processos-server";
@@ -218,7 +219,7 @@ async function capaDoJusbr(processoId: string, capa: z.infer<typeof esquemaCapaJ
   }
   try {
     // Processo de entrada de cliente sem a capa do DataJud: a classe do Jus.br refina a área sugerida.
-    await classeDoJusbrNaEntrada(processoId, capa.tramitacoes.map((t) => t.classe).find(Boolean));
+    await classeDoJusbrNaEntrada(processoId, capa.tramitacoes.map((t) => t.classe).find((classe) => classeInformativa(classe)));
   } catch (erro) {
     console.error("[robos/autos] classe do Jus.br na entrada:", erro instanceof Error ? erro.message : erro);
   }

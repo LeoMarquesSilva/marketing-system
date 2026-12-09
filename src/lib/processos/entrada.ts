@@ -407,6 +407,19 @@ export function clienteDaLinha(dados: {
   return dados.palavras?.length ? dados.palavras.join(" ") : null;
 }
 
+/**
+ * A classe diz algo sobre a ação? Não diz a classe vazia, a de erro do tribunal ("Código de movimento inválido na
+ * origem") nem a de recurso (Apelação, Recurso Especial, Agravo, Embargos de Declaração), que vem da tramitação no
+ * segundo grau e esconde a ação de origem. Uma classe informativa (da capa de primeiro grau ou lida nos autos) troca
+ * uma que não é.
+ */
+export function classeInformativa(classe: string | null | undefined): boolean {
+  const texto = semAcento(classe ?? "").trim();
+  if (!texto) return false;
+  if (/invalid|codigo de movimento|nao informad|desconhecid/.test(texto)) return false;
+  return !/^(apelacao|recurso|agravo|embargos de declaracao|embargos infringentes|remessa necessaria|reexame necessario|conflito de competencia)/.test(texto);
+}
+
 // ---------------------------------------------------------------- área da entrada
 
 /** Segmento da Justiça pelo dígito J do CNJ. */

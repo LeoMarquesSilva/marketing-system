@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx-js-style";
 import {
   areaDaEntrada,
+  classeInformativa,
   clienteDaLinha,
   coresDaFonte,
   dvDoCnjConfere,
@@ -161,6 +162,21 @@ describe("areaDaEntrada", () => {
     expect(regras).toHaveLength(2);
     expect(areaDaEntrada({ cnj: A, assuntos: ["Locação de Imóvel"] }, regras).area).toBe("Contratos");
     expect(lerRegrasDeArea("lixo")).toBe(REGRAS_PADRAO_DE_AREA);
+  });
+});
+
+describe("classeInformativa", () => {
+  it("a classe de erro do tribunal e a de recurso não dizem a ação", () => {
+    expect(classeInformativa("Execução de Título Extrajudicial")).toBe(true);
+    expect(classeInformativa("Recuperação Judicial")).toBe(true);
+    expect(classeInformativa("Código de movimento inválido na origem")).toBe(false);
+    expect(classeInformativa("Apelação Cível")).toBe(false);
+    expect(classeInformativa("Recurso Especial")).toBe(false);
+    expect(classeInformativa("Agravo em Recurso Especial")).toBe(false);
+    expect(classeInformativa("Embargos de Declaração Cível")).toBe(false);
+    expect(classeInformativa("Embargos à Execução")).toBe(true);
+    expect(classeInformativa("")).toBe(false);
+    expect(classeInformativa(null)).toBe(false);
   });
 });
 
