@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COLUNAS_DO_MODELO, abasDaEntrada, celulasDaEntrada, colunasDaAbaDaEntrada, linhasDePendencias, linhasDePrazos, linhasDoResumo, type LinhaDaEntrada } from "./entrada-planilha";
+import { COLUNAS_DO_MODELO, COLUNAS_SANEAMENTO, abasDaEntrada, celulasDoSaneamento, linhasDoSaneamento, celulasDaEntrada, colunasDaAbaDaEntrada, linhasDePendencias, linhasDePrazos, linhasDoResumo, type LinhaDaEntrada } from "./entrada-planilha";
 
 // Dados fictícios (CNJs com dígito verificador válido, partes inventadas).
 const A = "0000001-68.2026.8.26.0100";
@@ -98,5 +98,52 @@ describe("Excel da entrada", () => {
     const resumo = linhasDoResumo(linhas);
     expect(resumo[0]).toEqual(["Processos na lista", 2, 2000]);
     expect(resumo.find((item) => item[0] === "Com prazo em curso")?.[1]).toBe(1);
+  });
+});
+
+describe("aba Saneamento", () => {
+  const coluna = (chave: string) => COLUNAS_SANEAMENTO.findIndex((item) => item.chave === chave);
+
+  it("tem as 19 colunas do modelo, na ordem, mais área e polo", () => {
+    expect(COLUNAS_SANEAMENTO.slice(0, 19).map((item) => item.chave)).toEqual(COLUNAS_DO_MODELO.map((item) => item.chave));
+    expect(COLUNAS_SANEAMENTO[1].rotulo).toBe("PROCESSO");
+    expect(COLUNAS_SANEAMENTO.slice(19).map((item) => item.rotulo)).toEqual(["ÁREA", "POLO DO CLIENTE"]);
+  });
+
+  it("usa o aprovado, depois a sugestão (a conferir), depois partes, classe e pedidos de execução", () => {
+    const processo = {
+      valores: { defesas_adotadas: "Contestação em 01/02/2026" },
+      partes: [
+        { polo: "ativo", papel: "parte", nome: "Empresa Exemplo Ltda" },
+        { polo: "passivo", papel: "parte", nome: "Fulano de Tal" },
+        { polo: "passivo", papel: "advogado", nome: "Advogada Inventada" },
+      ],
+    } as unknown as LinhaDaEntrada["processo"];
+    const celulas = celulasDoSaneamento({
+      ...linha({ assuntos: ["Duplicata"] }, processo, [prazo({})]),
+      sugeridos: { renuncia_comunicada: "sim", orgao_julgador: "2ª", tipo_orgao_julgador: "Vara Cível", defesas_adotadas: "outra" },
+      pedidos: [{ tipo: "SISBAJUD", situacao: "deferido", pedidoEm: "2026-03-10", resultado: "Bloqueio parcial", valorObtido: 1500 }],
+    });
+    expect(celulas[coluna("cliente")]).toBe("Empresa Exemplo Ltda");
+    expect(celulas[coluna("contrario_principal")]).toBe("Fulano de Tal");
+    expect(celulas[coluna("acao")]).toBe("Execução de Título Extrajudicial");
+    expect(celulas[coluna("orgao_julgador")]).toBe("2ª Vara Cível (a conferir)");
+    expect(celulas[coluna("objeto")]).toBe("Duplicata");
+    expect(celulas[coluna("defesas_adotadas")]).toBe("Contestação em 01/02/2026");
+    expect(celulas[coluna("renuncia_comunicada")]).toBe("Sim (a conferir)");
+    expect(celulas[coluna("_bloqueio")]).toBe("Sim\n10/03/2026 SISBAJUD: Deferido (Bloqueio parcial)");
+    expect(String(celulas[coluna("bens_penhorados")])).toMatch(/^SISBAJUD: R\$\s?1\.500,00$/);
+    expect(celulas[coluna("_prazo_em_curso")]).toBe("Sim (a conferir)");
+    expect(celulas[coluna("_prazo_fatal")]).toBe("02/12/2026 (a conferir)");
+    expect(celulas[coluna("_area")]).toBe("Cível (a conferir)");
+    expect(celulas[coluna("_polo")]).toBe("Ativo");
+  });
+
+  it("sem cadastro, cliente e contrário vêm da lista; repetidas ficam de fora", () => {
+    const linhas = linhasDoSaneamento([linha({}), linha({ linha: 3, repetidaDe: 2 }), linha({ linha: 4, cnj: B, polo: "passivo" })]);
+    expect(linhas).toHaveLength(2);
+    expect(linhas[0][coluna("cliente")]).toBe("Empresa Exemplo");
+    expect(linhas[1][coluna("cliente")]).toBe("Fulano de Tal");
+    expect(linhas[1][coluna("contrario_principal")]).toBe("Empresa Exemplo");
   });
 });

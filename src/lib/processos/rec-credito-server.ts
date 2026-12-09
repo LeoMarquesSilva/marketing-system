@@ -96,6 +96,13 @@ async function lerTabela(tipo: TipoItem, processos: string[] | null): Promise<Li
   return linhas;
 }
 
+/** Os pedidos de execução (SISBAJUD, penhora, RENAJUD…) já gravados de cada processo, para o Excel da entrada. */
+export async function pedidosDeExecucao(processos: string[]): Promise<Map<string, ItensRecCredito["pedidos"]>> {
+  if (!processos.length) return new Map();
+  const itens = await itensPorProcesso(processos);
+  return new Map([...itens.entries()].map(([id, doProcesso]) => [id, doProcesso.pedidos]));
+}
+
 async function itensPorProcesso(processos: string[] | null): Promise<Map<string, ItensRecCredito>> {
   const [titulos, citacoes, pedidos, lancamentos] = await Promise.all([lerTabela("titulo", processos), lerTabela("citacao", processos), lerTabela("pedido", processos), lerTabela("lancamento", processos)]);
   const mapa = new Map<string, ItensRecCredito>();

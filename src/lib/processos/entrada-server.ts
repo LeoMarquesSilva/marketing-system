@@ -942,3 +942,42 @@ export async function partesDoClienteNaEntrada(entradaId: string, ator: Ator, li
 function semAcentoMinusculo(texto: string): string {
   return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 }
+
+/**
+ * As sugestões de campo ainda não decididas de cada processo (o que a leitura dos autos, a de entrada e a capa
+ * acharam e ninguém aprovou), para o Excel do saneamento mostrar como está, marcado "a conferir". Por campo, fica a
+ * da leitura de entrada; depois, a mais recente.
+ */
+export async function sugestoesPendentesDosProcessos(processos: string[], campos: string[]): Promise<Map<string, Record<string, string>>> {
+  const mapa = new Map<string, Record<string, string>>();
+  const prioridade = new Map<string, number>();
+  for (const lote of emLotes(processos, 100)) {
+    for (let inicio = 0; ; inicio += 1000) {
+      const { data, error } = await db()
+        .from("proc_sugestoes")
+        .select("processo_id, campo, chave, valor, criado_em")
+        .in("processo_id", lote)
+        .eq("tipo", "campo")
+        .eq("situacao", "pendente")
+        .in("campo", campos)
+        .order("criado_em", { ascending: false })
+        .range(inicio, inicio + 999);
+      if (error) falhou("ler as sugestões a conferir", error);
+      for (const linha of data ?? []) {
+        const valor = (linha.valor as { valor?: unknown } | null)?.valor;
+        if (valor === null || valor === undefined || valor === "") continue;
+        const id = String(linha.processo_id);
+        const campo = String(linha.campo);
+        const nivel = String(linha.chave ?? "").startsWith("entrada:") ? 2 : 1;
+        const chave = `${id}:${campo}`;
+        if ((prioridade.get(chave) ?? 0) >= nivel) continue;
+        prioridade.set(chave, nivel);
+        const doProcesso = mapa.get(id) ?? {};
+        doProcesso[campo] = String(valor);
+        mapa.set(id, doProcesso);
+      }
+      if (!data || data.length < 1000) break;
+    }
+  }
+  return mapa;
+}

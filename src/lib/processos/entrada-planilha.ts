@@ -2,6 +2,7 @@ import { perfilDaArea, ROTULO_DO_PERFIL, type PerfilArea } from "./areas";
 import { campoPorChave, formatarValor, type Valores } from "./campos";
 import { celulasDoProcesso, colunasDoPerfil, type ColunaPlanilha, type ProcessoDaPlanilha, type ValorDaCelula } from "./planilha";
 import { ROTULO_ORIGEM_DIAS, ROTULO_SITUACAO_PRAZO } from "./prazos";
+import { SITUACOES_PEDIDO } from "./rec-credito";
 import type { ItemDaEntrada } from "./entrada-server";
 import type { PrazoDoProcesso } from "./prazos-server";
 
@@ -15,7 +16,13 @@ export interface LinhaDaEntrada {
   item: Pick<
     ItemDaEntrada,
     "linha" | "cnj" | "numeroOriginal" | "cnjCorrigido" | "cor" | "area" | "areaOrigem" | "areaMotivo" | "areaConfirmadaEm" | "polo" | "classe" | "situacao" | "pendencia" | "envio" | "dadosOriginais" | "repetidaDe" | "problema"
-  >;
+  > & { assuntos?: string[] };
+  /** O que a leitura achou e ninguém aprovou ainda, por campo (sai "a conferir" na aba Saneamento). */
+  sugeridos?: Record<string, string>;
+  /** Pedidos de execução já gravados (SISBAJUD, penhora…). */
+  pedidos?: { tipo: string; situacao: string; pedidoEm: string | null; resultado: string | null; valorObtido: number | null }[];
+  /** O cliente da entrada, quando foi informado. */
+  clienteDaEntrada?: string | null;
   processo: ProcessoDaPlanilha | null;
   prazos: Pick<
     PrazoDoProcesso,
@@ -290,4 +297,112 @@ export function abasDaEntrada(linhas: LinhaDaEntrada[]): { titulo: string; perfi
       const perfil = perfilDaArea(area === "Sem área" ? null : area);
       return { titulo: area === "Sem área" ? `Sem área (${ROTULO_DO_PERFIL[perfil]})` : area, perfil, linhas: grupo };
     });
+}
+
+// ------------------------------------------------------------------- aba Saneamento (o modelo, uma linha por processo)
+
+const A_CONFERIR = " (a conferir)";
+
+/** As colunas do modelo de saneamento de entrada, com os nomes dele, mais a área e o polo do cliente. */
+export const COLUNAS_SANEAMENTO: ColunaPlanilha[] = [
+  ...COLUNAS_DO_MODELO.map((coluna) => ({ ...coluna, rotulo: coluna.rotulo.toUpperCase(), origem: "vios" as const })),
+  { chave: "_area", rotulo: "ÁREA", origem: "vios" },
+  { chave: "_polo", rotulo: "POLO DO CLIENTE", origem: "vios" },
+];
+
+const SITUACAO_DO_PEDIDO: Record<string, string> = Object.fromEntries(SITUACOES_PEDIDO.map((item) => [item.valor, item.rotulo]));
+
+function real(valor: number): string {
+  return valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
+/**
+ * Uma linha da aba Saneamento: o que está aprovado no cadastro; sem isso, o que a leitura achou e ninguém aprovou
+ * (com "(a conferir)"); sem isso, o que já se sabe por outro caminho (partes, classe, assuntos, pedidos de execução).
+ */
+export function celulasDoSaneamento(linha: LinhaDaEntrada): ValorDaCelula[] {
+  const valores: Valores = linha.processo?.valores ?? {};
+  const sugeridos = linha.sugeridos ?? {};
+  const original = linha.item.dadosOriginais ?? {};
+  const partes = linha.processo?.partes ?? [];
+  const polo = linha.item.polo;
+  const campo = (chave: string): string => {
+    const aprovado = formatarValor(campoPorChave(chave), valores[chave]);
+    if (aprovado) return aprovado;
+    const sugerido = sugeridos[chave] ? formatarValor(campoPorChave(chave), sugeridos[chave]) : "";
+    return sugerido ? `${sugerido}${A_CONFERIR}` : "";
+  };
+  const nomes = (doPolo: string | null) => (doPolo ? partes.filter((parte) => parte.papel === "parte" && parte.polo === doPolo).map((parte) => parte.nome) : []);
+  const daLista = (chave: "autor" | "reu") => (typeof original[chave] === "string" ? (original[chave] as string) : "");
+  const contrario = polo === "ativo" ? "passivo" : polo === "passivo" ? "ativo" : null;
+  const pedidos = (linha.pedidos ?? []).filter((pedido) => pedido.tipo);
+  const emCurso = prazosEmCurso(linha.prazos);
+  const aConferir = (prazo: LinhaDaEntrada["prazos"][number]) => (prazo.situacao === "sugerido" ? A_CONFERIR : "");
+
+  const bloqueio = (() => {
+    const houve = campo("pedido_bloqueio");
+    const detalhe = campo("pedido_bloqueio_detalhe");
+    const lista = pedidos.map((pedido) => `${pedido.pedidoEm ? `${dataBr(pedido.pedidoEm)} ` : ""}${pedido.tipo}: ${SITUACAO_DO_PEDIDO[pedido.situacao] ?? pedido.situacao}${pedido.resultado ? ` (${pedido.resultado})` : ""}`);
+    if (!houve && !detalhe && !lista.length) return "";
+    return [houve || (lista.length ? "Sim" : ""), detalhe, ...lista].filter(Boolean).join("\n");
+  })();
+  const bens = (() => {
+    const lido = campo("bens_penhorados");
+    const obtidos = pedidos.filter((pedido) => pedido.valorObtido && pedido.valorObtido > 0).map((pedido) => `${pedido.tipo}: ${real(pedido.valorObtido as number)}`);
+    return [lido, ...obtidos].filter(Boolean).join("\n");
+  })();
+  const vara = (() => {
+    const aprovada = [valores.orgao_julgador, valores.tipo_orgao_julgador].filter((valor) => typeof valor === "string" && valor).join(" ");
+    if (aprovada) return aprovada;
+    const sugerida = [sugeridos.orgao_julgador, sugeridos.tipo_orgao_julgador].filter(Boolean).join(" ");
+    return sugerida ? `${sugerida}${A_CONFERIR}` : "";
+  })();
+  const ultima = (() => {
+    const data = campo("ultima_movimentacao_data");
+    const texto = campo("ultima_movimentacao");
+    if (data || texto) {
+      const marcado = data.endsWith(A_CONFERIR) || texto.endsWith(A_CONFERIR);
+      return [data.replace(A_CONFERIR, ""), texto.replace(A_CONFERIR, "")].filter(Boolean).join(" — ") + (marcado ? A_CONFERIR : "");
+    }
+    const andamento = valores.ultimo_andamento_texto;
+    const dataAndamento = valores.ultimo_andamento_data;
+    return [dataAndamento ? dataBr(String(dataAndamento)) : null, andamento ? String(andamento) : null].filter(Boolean).join(" — ");
+  })();
+
+  const celulas: Record<string, () => ValorDaCelula> = {
+    ci: () => campo("ci"),
+    cnj: () => linha.item.cnj ?? linha.item.numeroOriginal ?? "",
+    cliente: () => campo("cliente") || nomes(polo).join("; ") || linha.clienteDaEntrada || (polo === "ativo" ? daLista("autor") : polo === "passivo" ? daLista("reu") : ""),
+    contrario_principal: () => campo("contrario_principal") || nomes(contrario).join("; ") || (polo === "ativo" ? daLista("reu") : polo === "passivo" ? daLista("autor") : ""),
+    acao: () => campo("acao") || linha.item.classe || "",
+    uf: () => campo("uf"),
+    cidade: () => campo("cidade"),
+    orgao_julgador: () => vara,
+    valor_acao: () => {
+      const valor = valores.valor_acao ?? original.valor_causa;
+      return typeof valor === "number" ? valor : valor ? Number(valor) || String(valor) : "";
+    },
+    objeto: () => campo("objeto") || (linha.item.assuntos ?? []).join("; "),
+    _bloqueio: () => bloqueio,
+    bens_penhorados: () => bens,
+    defesas_adotadas: () => campo("defesas_adotadas"),
+    _ultima_movimentacao: () => ultima,
+    renuncia_comunicada: () => campo("renuncia_comunicada"),
+    renuncia_data: () => campo("renuncia_data"),
+    _prazo_em_curso: () => (emCurso.length ? `Sim${emCurso.every((prazo) => prazo.situacao === "sugerido") ? A_CONFERIR : ""}` : linha.processo ? "Não" : ""),
+    _prazo_ato: () => emCurso.map((prazo) => `${prazo.ato}${aConferir(prazo)}`).join("\n"),
+    _prazo_fatal: () => emCurso.map((prazo) => `${dataBr(prazo.dataFatal)}${aConferir(prazo)}`).join("\n"),
+    _area: () => (linha.item.area ? `${linha.item.area}${linha.item.areaConfirmadaEm ? "" : A_CONFERIR}` : ""),
+    _polo: () => (polo === "ativo" ? "Ativo" : polo === "passivo" ? "Passivo" : ""),
+  };
+  return COLUNAS_SANEAMENTO.map((coluna) => celulas[coluna.chave]?.() ?? "");
+}
+
+/** As linhas da aba Saneamento: um processo por linha (sem as repetidas), por área e pela ordem da lista. */
+export function linhasDoSaneamento(linhas: LinhaDaEntrada[]): ValorDaCelula[][] {
+  const ordem = new Map(abasDaEntrada(linhas).map((aba, i) => [aba.titulo, i]));
+  return linhas
+    .filter((linha) => linha.item.cnj && linha.item.repetidaDe === null)
+    .sort((a, b) => (ordem.get(a.item.area ?? "") ?? 99) - (ordem.get(b.item.area ?? "") ?? 99) || a.item.linha - b.item.linha)
+    .map(celulasDoSaneamento);
 }
