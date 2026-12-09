@@ -22,7 +22,7 @@ export const ESQUEMA_LEITURA_ENTRADA = z.object({
     .string()
     .nullable()
     .describe("A classe processual como está na capa, no cabeçalho ou na autuação (ex.: Recuperação Judicial; Execução de Título Extrajudicial; Procedimento Comum Cível; Habilitação de Crédito). Null se não aparecer."),
-  acao: TEXTO.describe("O tipo de ação pelo pedido da inicial, com o nome exato da lista de ações do VIOS dada; nunca o rito (Procedimento Comum, Juizado Especial). Null se nenhum da lista servir."),
+  acao: TEXTO.describe("O tipo de ação pelo pedido da inicial, com o nome exato da lista de ações do VIOS dada (o mais próximo do pedido principal); nunca o rito (Procedimento Comum, Juizado Especial)."),
   objeto: TEXTO.describe("O objeto da ação: uma frase com o que se pede na inicial (ex.: indenização por danos morais por negativação indevida; cobrança de notas fiscais de serviços não pagas)."),
   contrario_principal: TEXTO.describe("A principal parte contrária ao cliente (nome como nos autos)."),
   polo_cliente: z.enum(["ativo", "passivo"]).nullable().describe("Em que polo o cliente está."),
@@ -81,7 +81,7 @@ export function instrucoesDaLeituraDeEntrada(): string {
     "",
     "OUTROS CAMPOS:",
     "- classe: a classe processual da ação de origem (primeiro grau) escrita nos autos (capa, cabeçalho das decisões, autuação), como está escrita; não a do recurso (Apelação, Agravo, Recurso Especial). Não deduza pelo assunto: se não estiver escrita, null.",
-    "- acao: o tipo de ação pelo que se pede na petição inicial (e não pela classe), escolhido da lista de ações do VIOS dada abaixo, com o nome exato dela. A classe Procedimento Comum, Ordinário, Sumário ou do Juizado Especial é só o rito: nunca é a ação. Ex.: pedido de dano moral, Indenizatória; cobrança de dívida, Cobrança; declarar inexistência de débito, Declaratória; obrigar a fazer, Obrigação de Fazer/ Não Fazer. Se nenhum nome da lista servir, null.",
+    "- acao: o tipo de ação pelo que se pede na petição inicial (e não pela classe), escolhido da lista de ações do VIOS dada abaixo, com o nome exato dela. A classe Procedimento Comum, Ordinário, Sumário ou do Juizado Especial é só o rito: nunca é a ação. Ex.: pedido de dano moral ou material, Indenizatória; cobrança de dívida, Cobrança; declarar inexistência de débito, Declaratória; obrigar a fazer, Obrigação de Fazer/ Não Fazer; despejo, Despejo; execução de título, Execução de Título Extrajudicial. A ação é obrigatória no cadastro da pasta: escolha sempre o nome da lista que mais se aproxima do pedido principal; null só se a inicial não estiver nos trechos e nada indicar o pedido.",
     "- objeto: uma frase com o que se pede na inicial (o pedido e o motivo), sem nomes de advogados.",
     "- Identifique o cliente nos autos pelo nome dado (ou pelo autor/réu da lista). Ele pode ser credor numa recuperação judicial ou falência de outra empresa: aí a parte contrária é a recuperanda ou a massa, e as defesas são as do cliente como credor (habilitação, impugnação, objeção ao plano).",
     "- contrario_principal: a principal parte contrária ao cliente.",

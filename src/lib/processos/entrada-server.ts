@@ -945,23 +945,17 @@ function semAcentoMinusculo(texto: string): string {
 
 /**
  * As sugestões de campo ainda não decididas de cada processo (o que a leitura dos autos, a de entrada e a capa
- * acharam e ninguém aprovou), para o Excel do saneamento mostrar como está, marcado "a conferir". Por campo, fica a
- * da leitura de entrada; depois, a mais recente.
+ * acharam e ninguém aprovou), para o Excel do saneamento (o pré-cadastro da pasta) mostrar tudo o que se sabe. Por
+ * campo, fica a da leitura de entrada; depois, a mais recente. Sem `campos`, todos.
  */
-export async function sugestoesPendentesDosProcessos(processos: string[], campos: string[]): Promise<Map<string, Record<string, string>>> {
+export async function sugestoesPendentesDosProcessos(processos: string[], campos: string[] | null = null): Promise<Map<string, Record<string, string>>> {
   const mapa = new Map<string, Record<string, string>>();
   const prioridade = new Map<string, number>();
   for (const lote of emLotes(processos, 100)) {
     for (let inicio = 0; ; inicio += 1000) {
-      const { data, error } = await db()
-        .from("proc_sugestoes")
-        .select("processo_id, campo, chave, valor, criado_em")
-        .in("processo_id", lote)
-        .eq("tipo", "campo")
-        .eq("situacao", "pendente")
-        .in("campo", campos)
-        .order("criado_em", { ascending: false })
-        .range(inicio, inicio + 999);
+      let consulta = db().from("proc_sugestoes").select("processo_id, campo, chave, valor, criado_em").in("processo_id", lote).eq("tipo", "campo").eq("situacao", "pendente");
+      if (campos) consulta = consulta.in("campo", campos);
+      const { data, error } = await consulta.order("criado_em", { ascending: false }).range(inicio, inicio + 999);
       if (error) falhou("ler as sugestões a conferir", error);
       for (const linha of data ?? []) {
         const valor = (linha.valor as { valor?: unknown } | null)?.valor;

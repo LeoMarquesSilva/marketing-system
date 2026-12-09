@@ -122,8 +122,22 @@ function textoDoEnvio(envio: Record<string, unknown> | null): string {
   return [rotulo, envio.pastaCi ? `CI ${envio.pastaCi}` : null, envio.erro ? String(envio.erro) : null].filter(Boolean).join(" · ");
 }
 
+/**
+ * Os valores do processo com as sugestões da IA ainda não decididas nos campos vazios: o Excel da entrada é o
+ * pré-cadastro da pasta e mostra tudo o que se sabe, aprovado ou não.
+ */
+export function valoresComSugestoes(valores: Valores, sugeridos: Record<string, string> | undefined): Valores {
+  if (!sugeridos) return valores;
+  const juntos: Valores = { ...valores };
+  for (const [chave, valor] of Object.entries(sugeridos)) {
+    const atual = juntos[chave];
+    if (atual === null || atual === undefined || atual === "" || (Array.isArray(atual) && !atual.length)) juntos[chave] = valor;
+  }
+  return juntos;
+}
+
 export function celulasDaEntrada(colunas: ColunaPlanilha[], linha: LinhaDaEntrada): ValorDaCelula[] {
-  const valores: Valores = linha.processo?.valores ?? {};
+  const valores: Valores = valoresComSugestoes(linha.processo?.valores ?? {}, linha.sugeridos);
   const emCurso = prazosEmCurso(linha.prazos);
   const varios = (montar: (prazo: LinhaDaEntrada["prazos"][number]) => string) => emCurso.map(montar).filter(Boolean).join("\n");
   const original = linha.item.dadosOriginais ?? {};
@@ -164,7 +178,10 @@ export function celulasDaEntrada(colunas: ColunaPlanilha[], linha: LinhaDaEntrad
     _pendencia: () => linha.item.pendencia ?? "",
     _envio: () => textoDoEnvio(linha.item.envio),
   };
-  const doPerfil = linha.processo ? celulasDoProcesso(colunas, linha.processo) : colunas.map(() => "");
+  // O percentual e o que falta do saneamento contam só o aprovado; o resto mostra também as sugestões.
+  const aprovado = linha.processo ? celulasDoProcesso(colunas, linha.processo) : colunas.map(() => "");
+  const comSugestoes = linha.processo ? celulasDoProcesso(colunas, { ...linha.processo, valores }) : aprovado;
+  const doPerfil = colunas.map((coluna, c) => (coluna.chave === "_percentual" || coluna.chave === "_faltando" ? aprovado[c] : comSugestoes[c]));
   return colunas.map((coluna, c) => {
     const especial = especiais[coluna.chave];
     if (especial) return especial();

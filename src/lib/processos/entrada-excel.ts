@@ -32,7 +32,7 @@ export function montarPlanilhaDaEntrada(nome: string, linhas: LinhaDaEntrada[], 
     wb,
     montarTabela(
       `RELATÓRIO PROCESSOS — ${nome}`,
-      `Gerada em ${geradaEm} · ${saneamento.length} processo${saneamento.length === 1 ? "" : "s"} · "(a conferir)": achado pela leitura dos autos e ainda não aprovado pela equipe`,
+      `Gerada em ${geradaEm} · ${saneamento.length} processo${saneamento.length === 1 ? "" : "s"} · pré-cadastro da pasta · "(a conferir)": lido nos autos pela IA e ainda não aprovado pela equipe`,
       COLUNAS_SANEAMENTO,
       saneamento
     ),
@@ -47,7 +47,7 @@ export function montarPlanilhaDaEntrada(nome: string, linhas: LinhaDaEntrada[], 
       wb,
       montarTabela(
         `${nome} · ${area.titulo}`,
-        `Gerada em ${geradaEm} · ${n} processo${n === 1 ? "" : "s"} · cabeçalho escuro: já no VIOS · verde-água: informação nova da entrada`,
+        `Gerada em ${geradaEm} · ${n} processo${n === 1 ? "" : "s"} · pré-cadastro: inclui o que a IA leu e ainda não foi aprovado · cabeçalho escuro: já no VIOS · verde-água: informação nova da entrada`,
         colunas,
         area.linhas.map((linha) => celulasDaEntrada(colunas, linha))
       ),
