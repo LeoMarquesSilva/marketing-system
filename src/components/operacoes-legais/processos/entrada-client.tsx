@@ -36,6 +36,7 @@ import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Campo, CabecalhoLista, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, campoClasse, type TomSelo } from "../vistagem/ui";
 import { AcessoProcessos } from "./acesso-processos";
+import { AgenteDasFalhas } from "./falhas-robo-painel";
 import { PainelPrazos, dataBr } from "./prazos-painel";
 import { abrirAutos, formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
 import { VisualizadorAutos } from "./visualizador-autos";
@@ -614,6 +615,8 @@ function Entrada({ id }: { id: string }) {
 
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
       {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+
+      <AgenteDasFalhas entradaId={id} dias={60} recolhido onPedidos={() => void carregar()} />
 
       <BarraAba
         resumo={

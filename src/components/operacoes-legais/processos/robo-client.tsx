@@ -29,6 +29,7 @@ import { cn } from "@/lib/utils";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { Aviso, CabecalhoLista, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, type TomSelo } from "../vistagem/ui";
 import { AcessoProcessos } from "./acesso-processos";
+import { AgenteDasFalhas } from "./falhas-robo-painel";
 import { mensagemDeErro, processosApi } from "./processos-api";
 
 export function RoboClient() {
@@ -762,6 +763,8 @@ function Robo() {
           </div>
         </Painel>
       </div>
+
+      <AgenteDasFalhas sempre onPedidos={() => setTentativa((atual) => atual + 1)} />
 
       <DialogoAcao
         aberto={Boolean(confirmar)}
