@@ -11,6 +11,7 @@ import {
   lerListaDeProcessos,
   lerRegrasDeArea,
   lerValor,
+  nomesDaParte,
   nomeDaCor,
   poloDoCliente,
   posicaoDaCelula,
@@ -177,6 +178,15 @@ describe("classeInformativa", () => {
     expect(classeInformativa("Embargos à Execução")).toBe(true);
     expect(classeInformativa("")).toBe(false);
     expect(classeInformativa(null)).toBe(false);
+  });
+});
+
+describe("nomesDaParte", () => {
+  it("separa duas empresas e mantém o nome com 'e' no meio", () => {
+    expect(nomesDaParte("Fictícia Serviços Ltda e Fictícia Gerais Ltda")).toEqual(["Fictícia Serviços Ltda", "Fictícia Gerais Ltda"]);
+    expect(nomesDaParte("Comércio e Indústria Fantasia Ltda")).toEqual(["Comércio e Indústria Fantasia Ltda"]);
+    expect(nomesDaParte("Fulano de Tal e outros")).toEqual(["Fulano de Tal e outros"]);
+    expect(nomesDaParte("  ")).toEqual([]);
   });
 });
 

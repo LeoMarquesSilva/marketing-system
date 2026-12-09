@@ -2,6 +2,7 @@ import {
   acompanharEnviosDaEntrada,
   alterarItem,
   classificarEntrada,
+  partesDoClienteNaEntrada,
   completarCapasDaEntrada,
   confirmarArea,
   detalharEntrada,
@@ -48,6 +49,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         return { resultado: await completarCapasDaEntrada(id) };
       case "classificar":
         return { resultado: await classificarEntrada(id) };
+      case "partes":
+        return { resultado: await partesDoClienteNaEntrada(id, ator) };
       case "autos":
         return { resultado: await pedirAutosDaEntrada(id, itens, ator) };
       case "ler":

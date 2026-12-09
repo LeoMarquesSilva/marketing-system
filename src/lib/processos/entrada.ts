@@ -420,6 +420,19 @@ export function classeInformativa(classe: string | null | undefined): boolean {
   return !/^(apelacao|recurso|agravo|embargos de declaracao|embargos infringentes|remessa necessaria|reexame necessario|conflito de competencia)/.test(texto);
 }
 
+/**
+ * Os nomes de uma célula de parte da lista ("Empresa A Ltda e Empresa B Ltda"). Só separa quando cada pedaço termina
+ * como nome de empresa (Ltda, S.A., EIRELI, ME, EPP): "Comércio e Indústria Ltda" continua um nome só.
+ */
+export function nomesDaParte(texto: string | null | undefined): string[] {
+  const limpo = (texto ?? "").replace(/\s+/g, " ").trim();
+  if (!limpo) return [];
+  const pedacos = limpo.split(/\s*;\s*|\s+e\s+|\s*\/\s*/).map((pedaco) => pedaco.trim()).filter(Boolean);
+  const empresa = /(ltda|s\.?\s?\/?a|eireli|\bme|\bepp)\.?$/i;
+  if (pedacos.length > 1 && pedacos.every((pedaco) => empresa.test(pedaco))) return pedacos;
+  return [limpo];
+}
+
 // ---------------------------------------------------------------- área da entrada
 
 /** Segmento da Justiça pelo dígito J do CNJ. */
