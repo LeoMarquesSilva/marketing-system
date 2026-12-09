@@ -8,6 +8,7 @@ import { pedirAtualizacoes } from "./autos-server";
 import { completarCapa } from "./capa-server";
 import {
   areaDaEntrada,
+  nomesDaParte,
   classeInformativa,
   coresDaFonte,
   estadoDosAutos,
@@ -25,6 +26,7 @@ import {
   type RegraDeArea,
 } from "./entrada";
 import { ProcessosError } from "./errors";
+import { criarParte } from "./partes-server";
 import { observacaoDaTarefa } from "./prazos";
 import { gravarEnvioDoPrazo, moverPrazosParaArea, prazosDosProcessos, type PrazoDoProcesso } from "./prazos-server";
 import { registrarNoHistorico } from "./processos-server";
@@ -260,6 +262,11 @@ export async function criarEntrada(arquivo: Uint8Array, dados: DadosDaEntradaNov
   }
 
   if (dados.grupoCliente) await incluirGrupoTodasAreas(dados.grupoCliente);
+  try {
+    await partesDoClienteNaEntrada(entradaId, ator);
+  } catch (erro) {
+    console.error("[processos] partes do cliente na entrada:", erro instanceof Error ? erro.message : erro);
+  }
   return {
     id: entradaId,
     criados: novos.length,
@@ -876,4 +883,49 @@ export async function acompanharEnviosDaEntrada(entradaId: string): Promise<{ at
     atualizadas += 1;
   }
   return { atualizadas };
+}
+
+/**
+ * O cliente entra como parte do processo, no polo dele, com o nome da lista (autor, se ativo; réu, se passivo). A
+ * leitura dos autos só cadastra a parte contrária, e o processo criado pela entrada não tem a parte do cliente que
+ * a pasta do VIOS traria. Processo que já tem, no polo do cliente, uma parte com o nome dele fica como está.
+ */
+export async function partesDoClienteNaEntrada(entradaId: string, ator: Ator, limiteMs = 240_000): Promise<{ incluidas: number; restantes: number }> {
+  const inicio = Date.now();
+  const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && (item.polo_cliente === "ativo" || item.polo_cliente === "passivo"));
+  let incluidas = 0;
+  let restantes = 0;
+  for (const item of itens) {
+    if (Date.now() - inicio > limiteMs) {
+      restantes += 1;
+      continue;
+    }
+    const polo = item.polo_cliente as PoloCliente;
+    const originais = (item.dados_originais ?? {}) as Record<string, unknown>;
+    const nomes = nomesDaParte(typeof originais[polo === "ativo" ? "autor" : "reu"] === "string" ? (originais[polo === "ativo" ? "autor" : "reu"] as string) : null);
+    if (!nomes.length) continue;
+    const processoId = item.processo_id as string;
+    const { data: partes, error: erroPartes } = await db().from("proc_partes").select("polo, papel, pessoa:proc_pessoas(nome)").eq("processo_id", processoId).eq("polo", polo).eq("papel", "parte");
+    if (erroPartes) falhou("ler as partes do processo", erroPartes);
+    const nomesNoPolo = (partes ?? []).map((parte) => {
+      const pessoa = (Array.isArray(parte.pessoa) ? parte.pessoa[0] : parte.pessoa) as { nome?: string } | null;
+      return semAcentoMinusculo(pessoa?.nome ?? "");
+    });
+    const curta = (texto: string) => texto.split(" ").slice(0, 3).join(" ");
+    const jaTem = (nome: string) => {
+      const chave = semAcentoMinusculo(nome);
+      return nomesNoPolo.some((existente) => existente === chave || curta(existente) === curta(chave));
+    };
+    for (const nome of nomes) {
+      if (jaTem(nome)) continue;
+      await criarParte(processoId, { polo, papel: "parte", nome: nome.slice(0, 300), enderecos: [], contatos: [] }, ator, "manual", `Incluída pela entrada do cliente (lista): ${nome} (cliente, polo ${polo})`);
+      nomesNoPolo.push(semAcentoMinusculo(nome));
+      incluidas += 1;
+    }
+  }
+  return { incluidas, restantes };
+}
+
+function semAcentoMinusculo(texto: string): string {
+  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
 }
