@@ -20,8 +20,12 @@ function SheetClose(props: React.ComponentProps<typeof DialogPrimitive.Close>) {
 function SheetContent({
   className,
   children,
+  semFechar = false,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+  /** Sem o botão de fechar do canto: o conteúdo traz o seu. */
+  semFechar?: boolean;
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[#071a27]/55 backdrop-blur-[2px] data-[state=closed]:animate-out data-[state=closed]:fade-out data-[state=open]:animate-in data-[state=open]:fade-in" />
@@ -34,12 +38,14 @@ function SheetContent({
         {...props}
       >
         {children}
+        {semFechar ? null : (
         <DialogPrimitive.Close
           aria-label="Fechar painel"
           className="absolute right-4 top-4 grid size-9 place-items-center rounded-full border border-black/10 bg-white/80 text-[#173d4d] transition hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d9b56c]"
         >
           <X className="size-4" />
         </DialogPrimitive.Close>
+        )}
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
   );

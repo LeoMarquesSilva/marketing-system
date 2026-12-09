@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Ban,
+  Maximize2,
   Check,
   CircleDashed,
   CloudUpload,
@@ -24,6 +25,7 @@ import {
   UserRoundSearch,
   Users,
   Landmark,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AutosDoProcesso } from "@/lib/processos/autos-types";
@@ -85,6 +87,14 @@ export function FichaClient({ id, de = null }: { id: string; de?: string | null 
       <Ficha id={id} de={de} />
     </AcessoProcessos>
   );
+}
+
+/**
+ * A ficha num painel por cima de outra tela (a entrada de clientes): fecha e volta para onde estava, sem perder a
+ * lista. A página inteira abre em outra aba. Quem a usa já passou pelo controle de acesso de Processos.
+ */
+export function FichaNoPainel({ id, de, onFechar }: { id: string; de: keyof typeof ORIGENS; onFechar: () => void }) {
+  return <Ficha id={id} de={de} onFechar={onFechar} />;
 }
 
 function ValorDoCampo({ item, processo }: { item: CampoProcesso; processo: ProcessoDetalhe }) {
@@ -244,9 +254,23 @@ function useOrigemDaFicha(de: string | null) {
   return { origem: ORIGENS[chave ?? "processos"], voltar };
 }
 
-function Ficha({ id, de }: { id: string; de: string | null }) {
+function Ficha({ id, de, onFechar }: { id: string; de: string | null; onFechar?: () => void }) {
   const tituloId = useId();
   const { origem, voltar } = useOrigemDaFicha(de);
+  /** Voltar à lista; no painel, fechar (e abrir a página inteira em outra aba). */
+  const botoesDeSaida = (classe?: string) =>
+    onFechar ? (
+      <>
+        <Button asChild size="sm" variant="outline" className={classe}>
+          <Link href={`/operacoes-legais/processos/${id}${de ? `?de=${de}` : ""}`} target="_blank" rel="noopener" title="Abrir a ficha numa aba nova, em página inteira">
+            <Maximize2 /> Página inteira
+          </Link>
+        </Button>
+        <Button size="sm" variant="outline" className={classe} onClick={onFechar}>
+          <X /> Fechar
+        </Button>
+      </>
+    ) : null;
   const [processo, setProcesso] = useState<ProcessoDetalhe | null>(null);
   const [autos, setAutos] = useState<AutosDoProcesso | null>(null);
   const [erro, setErro] = useState("");
@@ -354,11 +378,13 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
             <Button variant="outline" onClick={() => void carregar()}>
               <RefreshCw /> Tentar de novo
             </Button>
-            <Button asChild variant="outline">
-              <Link href={origem.href} onClick={voltar}>
-                <ArrowLeft /> Voltar à lista
-              </Link>
-            </Button>
+            {botoesDeSaida() ?? (
+              <Button asChild variant="outline">
+                <Link href={origem.href} onClick={voltar}>
+                  <ArrowLeft /> Voltar à lista
+                </Link>
+              </Button>
+            )}
           </div>
         </Vazio>
       </Painel>
@@ -420,11 +446,13 @@ function Ficha({ id, de }: { id: string; de: string | null }) {
             </>
           }
         >
-          <Button asChild size="sm" variant="outline" className={BOTAO_FAIXA}>
-            <Link href={origem.href} onClick={voltar}>
-              <ArrowLeft /> {origem.rotulo}
-            </Link>
-          </Button>
+          {botoesDeSaida(BOTAO_FAIXA) ?? (
+            <Button asChild size="sm" variant="outline" className={BOTAO_FAIXA}>
+              <Link href={origem.href} onClick={voltar}>
+                <ArrowLeft /> {origem.rotulo}
+              </Link>
+            </Button>
+          )}
         </FaixaDoProcesso>
         <CabecalhoDoProcesso
           processo={processo}
