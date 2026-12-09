@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { EntradaDetalhe, EntradaResumo, EnvioDaLinha, ItemDaEntrada, PreviaDaEntrada } from "@/lib/processos/entrada-server";
 import type { PrazoDoProcesso } from "@/lib/processos/prazos-server";
+import { acaoDaClasse, classeEhRito } from "@/lib/processos/classe";
 import { cn } from "@/lib/utils";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
@@ -849,7 +850,18 @@ function LinhaDaEntrada({
               <h3 className="text-sm font-semibold text-[#10293a]">Dados do processo</h3>
               <dl className="space-y-2.5 text-sm">
                 <Dado rotulo="Ação">
-                  {item.processo?.acao ?? (item.classe ? <>{item.classe} <span className="text-xs text-amber-700">(classe; a ação ainda não está no cadastro)</span></> : <span className="text-amber-700">Falta: precisa para abrir a pasta</span>)}
+                  {item.processo?.acao ? (
+                    item.processo.acao
+                  ) : acaoDaClasse(item.classe) ? (
+                    <>
+                      {acaoDaClasse(item.classe)} <span className="text-xs text-amber-700">(pela classe; a ação ainda não está no cadastro)</span>
+                    </>
+                  ) : (
+                    <span className="text-amber-700">
+                      A definir: precisa para abrir a pasta
+                      {item.classe && classeEhRito(item.classe) ? <span className="block text-xs text-muted-foreground">{item.classe} é o rito, não a ação: a ação vem do pedido da inicial (sugestão na ficha).</span> : null}
+                    </span>
+                  )}
                 </Dado>
                 <Dado rotulo="Órgão">{[item.processo?.orgao, item.processo?.cidade, item.processo?.uf].filter(Boolean).join(" · ") || "—"}</Dado>
                 <Dado rotulo="Valor da causa">{valorDaCausa(item)}</Dado>
@@ -943,7 +955,7 @@ function DialogoEnvio({
           {jaFoi ? <li className="text-muted-foreground">{jaFoi} já foi{jaFoi === 1 ? "" : "ram"} ao robô e fica{jaFoi === 1 ? "" : "m"} de fora.</li> : null}
         </ul>
         <Campo rotulo="Ação (lista do VIOS)" dica={semAcao ? `${semAcao} linha${semAcao === 1 ? "" : "s"} sem ação no cadastro: usa esta. As demais ficam com a do cadastro.` : "Todas as linhas já têm a ação no cadastro; deixe em branco."}>
-          <Input value={tipoAcao} onChange={(evento) => setTipoAcao(evento.target.value)} placeholder="Ex.: Execução de Título Extrajudicial" />
+          <Input value={tipoAcao} onChange={(evento) => setTipoAcao(evento.target.value)} placeholder="Ex.: Indenizatória, Cobrança, Execução de Título Extrajudicial" />
         </Campo>
       </div>
     </DialogoAcao>

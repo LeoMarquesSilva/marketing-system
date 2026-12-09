@@ -15,7 +15,8 @@ import {
   prazosDaEntrada,
   sugestoesDaEntrada,
 } from "./entrada-leitura";
-import { classeInformativa, clienteDaLinha, type PoloCliente } from "./entrada";
+import { classeEhRito, classeInformativa, clienteDaLinha, type PoloCliente } from "./entrada";
+import { opcoesDaLista } from "./opcoes-server";
 import { classeNaEntrada } from "./entrada-server";
 import { ProcessosError } from "./errors";
 import { extrairPaginas } from "./leitura-pdf";
@@ -78,7 +79,9 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
   }
 
   const area = (item.area as string | null) ?? null;
-  const [processo, contexto, existentes] = await Promise.all([detalharProcesso(processoId), contextoDoPrazo(processoId, area), listarPrazos(processoId)]);
+  const [processo, contexto, existentes, listaDeAcoes] = await Promise.all([detalharProcesso(processoId), contextoDoPrazo(processoId, area), listarPrazos(processoId), opcoesDaLista("acao").catch(() => [])]);
+  // Os tipos de ação do VIOS, sem os ritos (Procedimento Comum…) e os recursos, que não dizem o que se pede.
+  const acoes = listaDeAcoes.filter((opcao) => opcao.ativo !== false && classeInformativa(opcao.valor) && !classeEhRito(opcao.valor)).map((opcao) => opcao.valor);
   const entrada = (Array.isArray(item.entrada) ? item.entrada[0] : item.entrada) as { cliente?: string | null; palavras_cliente?: string[] | null } | null;
   const originais = (item.dados_originais ?? {}) as Record<string, unknown>;
   const daLista = (chave: string) => (typeof originais[chave] === "string" && (originais[chave] as string).trim() ? (originais[chave] as string).trim() : null);
@@ -109,6 +112,7 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
         classe: (item.classe as string | null) || null,
         hoje: hojeEmSaoPaulo(),
         tarefas: contexto.tarefas.map((tarefa) => tarefa.nomeVios ?? tarefa.nome),
+        acoes,
       },
       blocos,
       texto.total
@@ -129,7 +133,7 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
   const conferir = criarConferidor(texto.paginas);
 
   // Campos de transferência: sugestões do cadastro (mesma fila de aprovação da ficha).
-  const sugestoes = sugestoesDaEntrada(object, processo.valores, conferir);
+  const sugestoes = sugestoesDaEntrada(object, processo.valores, conferir, acoes);
   let gravadas = 0;
   if (sugestoes.length) {
     const { data, error: erroSug } = await db()

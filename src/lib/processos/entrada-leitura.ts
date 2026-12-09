@@ -22,6 +22,8 @@ export const ESQUEMA_LEITURA_ENTRADA = z.object({
     .string()
     .nullable()
     .describe("A classe processual como está na capa, no cabeçalho ou na autuação (ex.: Recuperação Judicial; Execução de Título Extrajudicial; Procedimento Comum Cível; Habilitação de Crédito). Null se não aparecer."),
+  acao: TEXTO.describe("O tipo de ação pelo pedido da inicial, com o nome exato da lista de ações do VIOS dada; nunca o rito (Procedimento Comum, Juizado Especial). Null se nenhum da lista servir."),
+  objeto: TEXTO.describe("O objeto da ação: uma frase com o que se pede na inicial (ex.: indenização por danos morais por negativação indevida; cobrança de notas fiscais de serviços não pagas)."),
   contrario_principal: TEXTO.describe("A principal parte contrária ao cliente (nome como nos autos)."),
   polo_cliente: z.enum(["ativo", "passivo"]).nullable().describe("Em que polo o cliente está."),
   pedido_bloqueio: z
@@ -79,6 +81,8 @@ export function instrucoesDaLeituraDeEntrada(): string {
     "",
     "OUTROS CAMPOS:",
     "- classe: a classe processual da ação de origem (primeiro grau) escrita nos autos (capa, cabeçalho das decisões, autuação), como está escrita; não a do recurso (Apelação, Agravo, Recurso Especial). Não deduza pelo assunto: se não estiver escrita, null.",
+    "- acao: o tipo de ação pelo que se pede na petição inicial (e não pela classe), escolhido da lista de ações do VIOS dada abaixo, com o nome exato dela. A classe Procedimento Comum, Ordinário, Sumário ou do Juizado Especial é só o rito: nunca é a ação. Ex.: pedido de dano moral, Indenizatória; cobrança de dívida, Cobrança; declarar inexistência de débito, Declaratória; obrigar a fazer, Obrigação de Fazer/ Não Fazer. Se nenhum nome da lista servir, null.",
+    "- objeto: uma frase com o que se pede na inicial (o pedido e o motivo), sem nomes de advogados.",
     "- Identifique o cliente nos autos pelo nome dado (ou pelo autor/réu da lista). Ele pode ser credor numa recuperação judicial ou falência de outra empresa: aí a parte contrária é a recuperanda ou a massa, e as defesas são as do cliente como credor (habilitação, impugnação, objeção ao plano).",
     "- contrario_principal: a principal parte contrária ao cliente.",
     "- pedido_bloqueio: houve pedido de bloqueio/penhora/arresto (de qualquer parte)? detalhe: o que foi pedido, contra quem e o resultado.",
@@ -104,6 +108,8 @@ export function entradaDaLeituraDeEntrada(
     classe: string | null;
     hoje: string;
     tarefas: string[];
+    /** Os tipos de ação do VIOS (sem os ritos e os recursos). */
+    acoes?: string[];
     /** Autor e réu como vieram na lista do cliente. */
     autor?: string | null;
     reu?: string | null;
@@ -118,6 +124,7 @@ export function entradaDaLeituraDeEntrada(
     ...(dados.autor || dados.reu ? [`Na lista do cliente: autor ${dados.autor ?? "?"}; réu ${dados.reu ?? "?"}.`] : []),
     `Hoje: ${dados.hoje}. Os autos têm ${total} páginas; seguem o começo e o fim.`,
     `Tipos de tarefa de Prazo da área no VIOS: ${lista}.`,
+    `Lista de ações do VIOS (para o campo acao): ${dados.acoes?.length ? dados.acoes.join("; ") : "(lista indisponível: acao = null)"}.`,
     "",
     ...blocos.map((bloco) => `===== PÁGINAS ${bloco.inicio} a ${bloco.fim} =====\n${bloco.texto}`),
   ].join("\n");
@@ -127,7 +134,7 @@ const DATA = /^\d{4}-\d{2}-\d{2}$/;
 const data = (valor: string | null | undefined) => (valor && DATA.test(valor) ? valor : null);
 
 /** Os campos de entrada lidos viram sugestões do cadastro (só o que falta ou mudou), com página e trecho conferidos. */
-export function sugestoesDaEntrada(leitura: LeituraDeEntrada, valores: Valores, conferir: Conferidor): SugestaoNova[] {
+export function sugestoesDaEntrada(leitura: LeituraDeEntrada, valores: Valores, conferir: Conferidor, acoes: string[] = []): SugestaoNova[] {
   const sugestoes: SugestaoNova[] = [];
   const propor = (campo: string, valor: string | null, pagina: number | null, trecho: string | null, confianca: "alta" | "media" | "baixa" = "media") => {
     const item = campoPorChave(campo);
@@ -148,6 +155,12 @@ export function sugestoesDaEntrada(leitura: LeituraDeEntrada, valores: Valores, 
     });
   };
   const t = (valor: string | null | undefined) => (valor ?? "").trim() || null;
+  // A ação só entra com o nome exato de um item da lista do VIOS (o que a IA escreveu fora dela não serve ao cadastro).
+  const chaveDaAcao = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  const lida = t(leitura.acao?.valor);
+  const acao = lida ? acoes.find((item) => chaveDaAcao(item) === chaveDaAcao(lida)) ?? null : null;
+  if (acao && !estaPreenchido(valores.acao)) propor("acao", acao, leitura.acao.pagina, leitura.acao.trecho);
+  if (!estaPreenchido(valores.objeto)) propor("objeto", t(leitura.objeto?.valor), leitura.objeto?.pagina ?? null, leitura.objeto?.trecho ?? null);
   propor("contrario_principal", t(leitura.contrario_principal.valor), leitura.contrario_principal.pagina, leitura.contrario_principal.trecho);
   if (leitura.pedido_bloqueio.houve) propor("pedido_bloqueio", leitura.pedido_bloqueio.houve, leitura.pedido_bloqueio.pagina, leitura.pedido_bloqueio.trecho);
   propor("pedido_bloqueio_detalhe", t(leitura.pedido_bloqueio.detalhe), leitura.pedido_bloqueio.pagina, leitura.pedido_bloqueio.trecho);

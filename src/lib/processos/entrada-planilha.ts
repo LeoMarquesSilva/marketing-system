@@ -3,6 +3,7 @@ import { campoPorChave, formatarValor, type Valores } from "./campos";
 import { celulasDoProcesso, colunasDoPerfil, type ColunaPlanilha, type ProcessoDaPlanilha, type ValorDaCelula } from "./planilha";
 import { ROTULO_ORIGEM_DIAS, ROTULO_SITUACAO_PRAZO } from "./prazos";
 import { SITUACOES_PEDIDO } from "./rec-credito";
+import { acaoDaClasse } from "./entrada";
 import type { ItemDaEntrada } from "./entrada-server";
 import type { PrazoDoProcesso } from "./prazos-server";
 
@@ -135,7 +136,7 @@ export function celulasDaEntrada(colunas: ColunaPlanilha[], linha: LinhaDaEntrad
       const outro = linha.item.polo === "ativo" ? original.reu : linha.item.polo === "passivo" ? original.autor : null;
       return typeof outro === "string" ? outro : "";
     },
-    acao: () => (typeof valores.acao === "string" && valores.acao) || linha.item.classe || "",
+    acao: () => (typeof valores.acao === "string" && valores.acao) || acaoDaClasse(linha.item.classe) || "",
     valor_acao: () => {
       const valor = valores.valor_acao ?? original.valor_causa;
       return typeof valor === "number" ? valor : valor ? Number(valor) || String(valor) : "";
@@ -374,7 +375,7 @@ export function celulasDoSaneamento(linha: LinhaDaEntrada): ValorDaCelula[] {
     cnj: () => linha.item.cnj ?? linha.item.numeroOriginal ?? "",
     cliente: () => campo("cliente") || nomes(polo).join("; ") || linha.clienteDaEntrada || (polo === "ativo" ? daLista("autor") : polo === "passivo" ? daLista("reu") : ""),
     contrario_principal: () => campo("contrario_principal") || nomes(contrario).join("; ") || (polo === "ativo" ? daLista("reu") : polo === "passivo" ? daLista("autor") : ""),
-    acao: () => campo("acao") || linha.item.classe || "",
+    acao: () => campo("acao") || acaoDaClasse(linha.item.classe) || "",
     uf: () => campo("uf"),
     cidade: () => campo("cidade"),
     orgao_julgador: () => vara,

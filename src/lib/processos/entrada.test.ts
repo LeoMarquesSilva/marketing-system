@@ -12,6 +12,8 @@ import {
   lerRegrasDeArea,
   lerValor,
   nomesDaParte,
+  acaoDaClasse,
+  classeEhRito,
   nomeDaCor,
   poloDoCliente,
   posicaoDaCelula,
@@ -178,6 +180,21 @@ describe("classeInformativa", () => {
     expect(classeInformativa("Embargos à Execução")).toBe(true);
     expect(classeInformativa("")).toBe(false);
     expect(classeInformativa(null)).toBe(false);
+  });
+});
+
+describe("classeEhRito / acaoDaClasse", () => {
+  it("o rito não é ação; execução, monitória e despejo são", () => {
+    for (const rito of ["Procedimento Comum Cível", "PROCEDIMENTO COMUM", "Procedimento Ordinário", "Procedimento do Juizado Especial Cível", "Procedimento Comum - Contratos Administrativos", "Petição Cível"]) {
+      expect(classeEhRito(rito)).toBe(true);
+      expect(acaoDaClasse(rito)).toBeNull();
+    }
+    for (const acao of ["Execução de Título Extrajudicial", "Monitória", "Despejo por Falta de Pagamento", "Consignação em Pagamento"]) {
+      expect(classeEhRito(acao)).toBe(false);
+      expect(acaoDaClasse(acao)).toBe(acao);
+    }
+    expect(acaoDaClasse("Apelação Cível")).toBeNull();
+    expect(acaoDaClasse(null)).toBeNull();
   });
 });
 
