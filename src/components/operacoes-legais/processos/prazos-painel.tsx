@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, Check, ChevronDown, ChevronRight, LoaderCircle, PencilLine, Plus, Quote, Undo2, X } from "lucide-react";
+import { CalendarClock, Check, ChevronDown, ChevronRight, History, LoaderCircle, PencilLine, Plus, Quote, TriangleAlert, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ROTULO_ORIGEM_DIAS, ROTULO_SITUACAO_PRAZO, type SituacaoPrazo } from "@/lib/processos/prazos";
@@ -162,6 +162,146 @@ function PorQue({ prazo }: { prazo: PrazoDoProcesso }) {
           <span className="font-medium">Por que segue em curso:</span> <span className="text-muted-foreground">{prazo.semManifestacao}</span>
         </p>
       ) : null}
+    </div>
+  );
+}
+
+/** Hoje em Brasília, AAAA-MM-DD. */
+const hojeIso = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+
+/** "há 8 anos e 2 meses", "há 3 meses", "há 12 dias". */
+function haQuanto(desde: string, ate: string): string {
+  const [a1, m1, d1] = desde.split("-").map(Number);
+  const [a2, m2, d2] = ate.split("-").map(Number);
+  let meses = (a2 - a1) * 12 + (m2 - m1) - (d2 < d1 ? 1 : 0);
+  if (meses < 1) {
+    const dias = Math.round((Date.parse(ate) - Date.parse(desde)) / 86_400_000);
+    return `há ${dias} dia${dias === 1 ? "" : "s"}`;
+  }
+  const anos = Math.floor(meses / 12);
+  meses %= 12;
+  const partes = [anos ? `${anos} ano${anos === 1 ? "" : "s"}` : "", meses ? `${meses} ${meses === 1 ? "mês" : "meses"}` : ""].filter(Boolean);
+  return `há ${partes.join(" e ")}`;
+}
+
+/** Os autos dizem que o prazo já correu (certidão de decurso, preclusão): pode não estar mais em curso. */
+const DECURSO = /decurso|decorreu|transcorr|preclus|precluso|escoou|esgotou o prazo/i;
+
+/**
+ * Prazo lido em autos antigos cuja fatal já passou: em vez de agendar uma data retroativa, pergunta de que dia contar,
+ * com o motivo. O padrão é o dia seguinte a hoje (os autos acabaram de chegar ao escritório, na entrada do cliente); dá
+ * para escolher outra data (ex.: a da procuração ou da habilitação) ou recusar o prazo como já perdido.
+ */
+function ContarDeQuando({
+  prazo,
+  processoId,
+  area,
+  ocupado,
+  onDecidir,
+}: {
+  prazo: PrazoDoProcesso;
+  processoId: string;
+  area: string | null;
+  ocupado: boolean;
+  onDecidir: (decisao: string | null, ajustes?: Record<string, unknown>) => void;
+}) {
+  const hoje = hojeIso();
+  const [escolha, setEscolha] = useState<"hoje" | "outra">("hoje");
+  const [outra, setOutra] = useState("");
+  const [conta, setConta] = useState<{ base: string; calculo: Simulacao } | null>(null);
+  const [falha, setFalha] = useState("");
+  const base = escolha === "hoje" ? hoje : /^\d{4}-\d{2}-\d{2}$/.test(outra) ? outra : "";
+  const simulacao = conta?.base === base ? conta.calculo : null;
+  const decorrido = DECURSO.test(`${prazo.semManifestacao ?? ""} ${prazo.motivo ?? ""}`);
+
+  useEffect(() => {
+    if (!base || !prazo.dias) return;
+    let ativo = true;
+    processosApi
+      .post<{ calculo: Simulacao }>(`/${processoId}/prazos`, { simular: true, dataIntimacao: base, dias: prazo.dias, contagem: prazo.contagem || null, tarefaId: prazo.tarefaId || null, area })
+      .then(
+        (resposta) => {
+          if (!ativo) return;
+          setConta({ base, calculo: resposta.calculo });
+          setFalha("");
+        },
+        (erro: unknown) => {
+          if (ativo) setFalha(mensagemDeErro(erro));
+        }
+      );
+    return () => {
+      ativo = false;
+    };
+  }, [base, processoId, area, prazo.dias, prazo.contagem, prazo.tarefaId]);
+
+  function aceitar() {
+    if (!base) return;
+    const intimacao = `${dataBr(prazo.dataIntimacao)}${prazo.formaIntimacao ? `, ${prazo.formaIntimacao}` : ""}`;
+    const original = `intimação original: ${intimacao}`;
+    const motivo = escolha === "hoje" ? "recebimento dos autos pelo escritório" : `data escolhida pela equipe`;
+    onDecidir("aceitar", {
+      dataIntimacao: base,
+      formaIntimacao: `Contagem a partir de ${dataBr(base)} (${original})`.slice(0, 120),
+      observacao: [
+        prazo.observacao,
+        `Prazo lido em autos antigos: contado da intimação original (${intimacao}), a fatal seria ${dataBr(prazo.dataFatal)}, já passada. Contagem a partir de ${dataBr(base)} (${motivo}), decidida na conferência em ${dataBr(hoje)}.`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    });
+  }
+
+  return (
+    <div className="space-y-3 rounded-md border border-amber-200 bg-amber-50/60 p-3">
+      <div className="flex items-start gap-2">
+        <History className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden />
+        <div className="min-w-0 space-y-1 text-sm">
+          <p className="font-semibold text-[#10293a]">Contar o prazo a partir de que dia?</p>
+          <p className="text-[13px] leading-5 text-[#4a5a64]">
+            Contado da intimação ({dataBr(prazo.dataIntimacao)}), a fatal seria <span className="font-medium tabular-nums">{dataBr(prazo.dataFatal)}</span>,{" "}
+            {haQuanto(String(prazo.dataFatal), hoje)}. Agendar essa data não serve: o prazo ficaria vencido no VIOS. Como os autos acabaram de chegar ao escritório,
+            a contagem costuma partir do dia seguinte ao recebimento; se o prazo já se perdeu, recuse.
+          </p>
+        </div>
+      </div>
+      {decorrido ? (
+        <p className="flex items-start gap-1.5 rounded-md bg-white px-2.5 py-1.5 text-[13px] text-amber-800">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          Os autos registram o decurso desse prazo: ele pode já ter se encerrado. Confira antes de contar de novo.
+        </p>
+      ) : null}
+      <div className="space-y-2" role="radiogroup" aria-label="Contar a partir de">
+        <label className="flex cursor-pointer items-start gap-2 text-sm">
+          <input type="radio" className="mt-1 accent-[#347796]" checked={escolha === "hoje"} onChange={() => setEscolha("hoje")} />
+          <span>
+            Do dia seguinte a hoje <span className="text-muted-foreground">(recebimento dos autos em {dataBr(hoje)})</span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
+          <input type="radio" className="accent-[#347796]" checked={escolha === "outra"} onChange={() => setEscolha("outra")} />
+          <span>De outra data</span>
+          <span className="text-xs text-muted-foreground">(ex.: a da procuração ou da habilitação nos autos)</span>
+          <Input type="date" className="h-8 w-40" value={outra} max={hoje} onChange={(evento) => {
+            setOutra(evento.target.value);
+            setEscolha("outra");
+          }} />
+        </label>
+      </div>
+      {simulacao ? (
+        <div className="space-y-1.5">
+          <p className="text-xs text-muted-foreground">Contando do dia seguinte a {dataBr(base)}:</p>
+          <Fluxo fatal={simulacao.fatal} enviar={simulacao.enviar} revisar={simulacao.revisar} protocolar={simulacao.protocolar} />
+        </div>
+      ) : null}
+      {falha ? <Aviso tom="erro">{falha}</Aviso> : null}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button size="sm" variant="outline" disabled={ocupado} onClick={() => onDecidir("recusar")}>
+          <X /> Recusar: o prazo já se perdeu
+        </Button>
+        <Button size="sm" disabled={ocupado || !base || !simulacao} onClick={aceitar} title={!prazo.tarefaId ? "Escolha o tipo de tarefa em Ajustar" : undefined}>
+          {ocupado ? <LoaderCircle className="animate-spin" /> : <Check />} Aceitar contando de {base ? dataBr(base) : "…"}
+        </Button>
+      </div>
     </div>
   );
 }
@@ -332,6 +472,8 @@ function CartaoDoPrazo({
   }
 
   const faixa = prazo.calculo?.faixa && aberto ? FAIXA[prazo.calculo.faixa] : null;
+  // Fatal já passada num prazo ainda a decidir (lido em autos antigos): pergunta de que dia contar.
+  const retroativo = prazo.situacao === "sugerido" && !travado && Boolean(prazo.dataFatal && prazo.dataFatal < hojeIso());
 
   return (
     <li className="space-y-3 px-4 py-3">
@@ -358,8 +500,13 @@ function CartaoDoPrazo({
       </div>
 
       <PorQue prazo={prazo} />
-      {prazo.dataFatal ? <Fluxo fatal={prazo.dataFatal} enviar={prazo.dataEnviar} revisar={prazo.dataRevisar} protocolar={prazo.dataProtocolar} /> : <Aviso tom="alerta">Sem data da intimação ou sem os dias: a fatal não foi calculada.</Aviso>}
-      <Memoria linhas={prazo.calculo?.explicacao ?? []} />
+      {retroativo && !editando ? null : prazo.dataFatal ? (
+        <Fluxo fatal={prazo.dataFatal} enviar={prazo.dataEnviar} revisar={prazo.dataRevisar} protocolar={prazo.dataProtocolar} />
+      ) : (
+        <Aviso tom="alerta">Sem data da intimação ou sem os dias: a fatal não foi calculada.</Aviso>
+      )}
+      {retroativo && !editando ? null : <Memoria linhas={prazo.calculo?.explicacao ?? []} />}
+      {prazo.observacao ? <p className="whitespace-pre-line text-xs text-muted-foreground">{prazo.observacao}</p> : null}
       {prazo.responsavel || prazo.revisor ? (
         <p className="text-xs text-muted-foreground">
           Responsável: {prazo.responsavel ?? "—"} · Revisor: {prazo.revisor ?? "—"}
@@ -391,6 +538,15 @@ function CartaoDoPrazo({
             </>
           )}
         />
+      ) : retroativo ? (
+        <>
+          <ContarDeQuando prazo={prazo} processoId={processoId} area={area} ocupado={ocupado} onDecidir={(decisao, ajustes) => void decidir(decisao, ajustes)} />
+          <div className="flex justify-end">
+            <Button size="sm" variant="ghost" disabled={ocupado || !opcoes} onClick={() => setEditando(true)}>
+              <PencilLine /> Ajustar outros dados
+            </Button>
+          </div>
+        </>
       ) : aberto && !travado ? (
         <div className="flex flex-wrap justify-end gap-2">
           <Button size="sm" variant="outline" disabled={ocupado || !opcoes} onClick={() => setEditando(true)}>
