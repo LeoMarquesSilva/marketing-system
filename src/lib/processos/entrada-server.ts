@@ -27,6 +27,7 @@ import {
 } from "./entrada";
 import { ProcessosError } from "./errors";
 import { criarParte } from "./partes-server";
+import { chaveNome } from "./pessoas";
 import { observacaoDaTarefa } from "./prazos";
 import { gravarEnvioDoPrazo, moverPrazosParaArea, prazosDosProcessos, type PrazoDoProcesso } from "./prazos-server";
 import { registrarNoHistorico } from "./processos-server";
@@ -902,15 +903,27 @@ export async function partesDoClienteNaEntrada(entradaId: string, ator: Ator, li
     }
     const polo = item.polo_cliente as PoloCliente;
     const originais = (item.dados_originais ?? {}) as Record<string, unknown>;
-    const nomes = nomesDaParte(typeof originais[polo === "ativo" ? "autor" : "reu"] === "string" ? (originais[polo === "ativo" ? "autor" : "reu"] as string) : null);
+    const celula = typeof originais[polo === "ativo" ? "autor" : "reu"] === "string" ? (originais[polo === "ativo" ? "autor" : "reu"] as string) : null;
+    const nomes = nomesDaParte(celula);
     if (!nomes.length) continue;
     const processoId = item.processo_id as string;
-    const { data: partes, error: erroPartes } = await db().from("proc_partes").select("polo, papel, pessoa:proc_pessoas(nome)").eq("processo_id", processoId).eq("polo", polo).eq("papel", "parte");
+    const { data: partes, error: erroPartes } = await db().from("proc_partes").select("polo, papel, pessoa_id, pessoa:proc_pessoas(nome)").eq("processo_id", processoId).eq("polo", polo).eq("papel", "parte");
     if (erroPartes) falhou("ler as partes do processo", erroPartes);
     const nomesNoPolo = (partes ?? []).map((parte) => {
       const pessoa = (Array.isArray(parte.pessoa) ? parte.pessoa[0] : parte.pessoa) as { nome?: string } | null;
       return semAcentoMinusculo(pessoa?.nome ?? "");
     });
+    // Uma versão anterior incluiu a célula inteira ("A Ltda e B Ltda") como uma parte só: ela vira a primeira empresa.
+    if (nomes.length > 1 && celula) {
+      const inteira = semAcentoMinusculo(celula);
+      const indice = nomesNoPolo.indexOf(inteira);
+      const parte = indice >= 0 ? (partes ?? [])[indice] : null;
+      if (parte?.pessoa_id) {
+        const { error: erroNome } = await db().from("proc_pessoas").update({ nome: nomes[0], nome_chave: chaveNome(nomes[0]) }).eq("id", parte.pessoa_id as string);
+        if (erroNome) falhou("separar o nome do cliente", erroNome);
+        nomesNoPolo[indice] = semAcentoMinusculo(nomes[0]);
+      }
+    }
     const curta = (texto: string) => texto.split(" ").slice(0, 3).join(" ");
     const jaTem = (nome: string) => {
       const chave = semAcentoMinusculo(nome);

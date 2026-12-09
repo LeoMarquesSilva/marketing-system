@@ -184,6 +184,12 @@ describe("classeInformativa", () => {
 describe("nomesDaParte", () => {
   it("separa duas empresas e mantém o nome com 'e' no meio", () => {
     expect(nomesDaParte("Fictícia Serviços Ltda e Fictícia Gerais Ltda")).toEqual(["Fictícia Serviços Ltda", "Fictícia Gerais Ltda"]);
+    expect(nomesDaParte("Fictícia Serviços de Vigilância e Segurança Ltda e Fictícia Serviços Gerais Ltda")).toEqual([
+      "Fictícia Serviços de Vigilância e Segurança Ltda",
+      "Fictícia Serviços Gerais Ltda",
+    ]);
+    expect(nomesDaParte("Alfa S/A; Beta Ltda")).toEqual(["Alfa S/A", "Beta Ltda"]);
+    expect(nomesDaParte("Alfa S/A")).toEqual(["Alfa S/A"]);
     expect(nomesDaParte("Comércio e Indústria Fantasia Ltda")).toEqual(["Comércio e Indústria Fantasia Ltda"]);
     expect(nomesDaParte("Fulano de Tal e outros")).toEqual(["Fulano de Tal e outros"]);
     expect(nomesDaParte("  ")).toEqual([]);
