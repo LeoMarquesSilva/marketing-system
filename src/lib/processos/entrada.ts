@@ -427,8 +427,12 @@ export function classeInformativa(classe: string | null | undefined): boolean {
 export function nomesDaParte(texto: string | null | undefined): string[] {
   const limpo = (texto ?? "").replace(/\s+/g, " ").trim();
   if (!limpo) return [];
-  const pedacos = limpo.split(/\s*;\s*|\s+e\s+|\s*\/\s*/).map((pedaco) => pedaco.trim()).filter(Boolean);
-  const empresa = /(ltda|s\.?\s?\/?a|eireli|\bme|\bepp)\.?$/i;
+  // Separa em ";" e "/" e no " e " que vem logo depois de um fim de nome de empresa ("... Ltda e Outra Ltda").
+  const pedacos = limpo
+    .split(/\s*;\s*|\s*\/\s*(?![aA]\b)|(?<=\b(?:ltda|s\.?\s?\/?a|eireli|me|epp)\.?)\s+e\s+/i)
+    .map((pedaco) => pedaco.trim())
+    .filter(Boolean);
+  const empresa = /\b(ltda|s\.?\s?\/?a|eireli|me|epp)\.?$/i;
   if (pedacos.length > 1 && pedacos.every((pedaco) => empresa.test(pedaco))) return pedacos;
   return [limpo];
 }
