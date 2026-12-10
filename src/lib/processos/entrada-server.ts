@@ -3,7 +3,8 @@ import "server-only";
 import * as XLSX from "xlsx";
 import { criarPedido, mandarAoRobo } from "@/lib/pastas/pedido-server";
 import type { RoboDoPedido } from "@/lib/pastas/tipos";
-import { ESCRITORIOS } from "@/lib/vistagem/triagem";
+import { buscarPastasPorCnj } from "@/lib/vistagem/sioe";
+import { ESCRITORIOS, pastaAtiva, type PastaSioe } from "@/lib/vistagem/triagem";
 import { pedirAtualizacoes } from "./autos-server";
 import { completarCapa } from "./capa-server";
 import {
@@ -202,6 +203,27 @@ export async function criarEntrada(arquivo: Uint8Array, dados: DadosDaEntradaNov
   if (error) falhou("criar a entrada", error);
   const entradaId = String(entrada.id);
 
+  const gravadas = await gravarLinhasDaEntrada(entradaId, leitura, { palavras, grupoCliente: dados.grupoCliente, cliente: dados.cliente, regras, lista: null, base: 0, jaNaEntrada: new Map() });
+  if (dados.grupoCliente) await incluirGrupoTodasAreas(dados.grupoCliente);
+  try {
+    await partesDoClienteNaEntrada(entradaId, ator);
+  } catch (erro) {
+    console.error("[processos] partes do cliente na entrada:", erro instanceof Error ? erro.message : erro);
+  }
+  return { id: entradaId, ...gravadas };
+}
+
+/**
+ * Grava as linhas lidas de uma lista na entrada: cria os processos que faltam (um por CNJ), vincula os que já existem e
+ * sugere a área pela regra. `base` desloca o número das linhas (outra lista na mesma entrada) e `lista` guarda de qual
+ * arquivo a linha veio; o processo que já está na entrada vira linha repetida.
+ */
+async function gravarLinhasDaEntrada(
+  entradaId: string,
+  leitura: LeituraDaLista,
+  dados: { palavras: string[]; grupoCliente: string | null; cliente: string | null; regras: RegraDeArea[]; lista: string | null; base: number; jaNaEntrada: Map<string, number> }
+): Promise<{ criados: number; vinculados: number; pendencias: number; repetidas: number }> {
+  const { palavras, regras } = dados;
   const existentes = await cadastrosPorCnj([...new Set(leitura.itens.map((item) => item.cnj).filter((cnj): cnj is string => Boolean(cnj)))]);
   const processoDe = new Map<string, string>();
   for (const [cnj, cadastro] of existentes) processoDe.set(cnj, cadastro.id);
@@ -236,18 +258,20 @@ export async function criarEntrada(arquivo: Uint8Array, dados: DadosDaEntradaNov
         ? "Linha sem número de processo."
         : "Número de processo inválido: confira com o cliente."
       : item.repetidaDe !== null
-        ? `Repete o processo da linha ${item.repetidaDe}.`
-        : null;
+        ? `Repete o processo da linha ${item.repetidaDe + dados.base}.`
+        : item.cnj && dados.jaNaEntrada.has(item.cnj)
+          ? `Já está nesta entrada (linha ${dados.jaNaEntrada.get(item.cnj)}).`
+          : null;
     return {
       entrada_id: entradaId,
       processo_id: item.cnj ? processoDe.get(item.cnj) ?? null : null,
-      linha: item.linha,
+      linha: item.linha + dados.base,
       cnj: item.cnj ? mascararCnj(item.cnj) : null,
       numero_original: item.numeroOriginal,
       cnj_corrigido: item.cnjCorrigido,
-      dados_originais: dadosOriginais(item),
+      dados_originais: { ...dadosOriginais(item), ...(dados.lista ? { lista: dados.lista, linha_na_lista: item.linha } : {}) },
       cor: item.cor,
-      repetida_de: item.repetidaDe,
+      repetida_de: item.repetidaDe !== null ? item.repetidaDe + dados.base : item.cnj && dados.jaNaEntrada.has(item.cnj) ? dados.jaNaEntrada.get(item.cnj)! : null,
       problema: item.problema,
       area: area?.area ?? null,
       area_origem: area ? "regra" : null,
@@ -262,18 +286,50 @@ export async function criarEntrada(arquivo: Uint8Array, dados: DadosDaEntradaNov
     if (erroItens) falhou("gravar as linhas da entrada", erroItens);
   }
 
-  if (dados.grupoCliente) await incluirGrupoTodasAreas(dados.grupoCliente);
+  return {
+    criados: novos.length,
+    vinculados: [...existentes.keys()].length,
+    pendencias: itens.filter((item) => item.situacao === "pendencia").length,
+    repetidas: itens.filter((item) => item.repetida_de !== null).length,
+  };
+}
+
+/**
+ * Inclui outra lista do mesmo cliente numa entrada que já existe (ex.: processos novos depois da transferência): as
+ * linhas ganham números depois das que já estão (a partir do próximo milhar) e guardam o nome do arquivo.
+ */
+export async function incluirNaEntrada(entradaId: string, arquivo: Uint8Array, dados: { aba: string | null; arquivoNome: string }, ator: Ator) {
+  const { data: entrada, error } = await db().from("proc_entradas").select("id, grupo_cliente, cliente, palavras_cliente").eq("id", entradaId).maybeSingle();
+  if (error) falhou("ler a entrada", error);
+  if (!entrada) throw new ProcessosError("Entrada não encontrada.", 404);
+  const { leitura } = await lerArquivoDaLista(arquivo, dados.aba);
+  if (!leitura.itens.length) throw new ProcessosError(leitura.avisos[0] ?? "Nenhum processo lido na planilha.", 422);
+  const { data: linhas, error: erroLinhas } = await db().from("proc_entrada_itens").select("linha, cnj").eq("entrada_id", entradaId).order("linha");
+  if (erroLinhas) falhou("ler as linhas da entrada", erroLinhas);
+  const jaNaEntrada = new Map<string, number>();
+  let maior = 0;
+  for (const linha of linhas ?? []) {
+    maior = Math.max(maior, Number(linha.linha));
+    const digitos = String(linha.cnj ?? "").replace(/\D/g, "");
+    if (digitos && !jaNaEntrada.has(digitos)) jaNaEntrada.set(digitos, Number(linha.linha));
+  }
+  const base = (Math.floor(maior / 1000) + 1) * 1000;
+  const regras = await regrasDeAreaDaEntrada();
+  const gravadas = await gravarLinhasDaEntrada(entradaId, leitura, {
+    palavras: (entrada.palavras_cliente as string[] | null) ?? [],
+    grupoCliente: (entrada.grupo_cliente as string | null) ?? null,
+    cliente: (entrada.cliente as string | null) ?? null,
+    regras,
+    lista: dados.arquivoNome.replace(/\.(xlsx|xlsm|xls|csv)$/i, ""),
+    base,
+    jaNaEntrada,
+  });
   try {
     await partesDoClienteNaEntrada(entradaId, ator);
   } catch (erro) {
     console.error("[processos] partes do cliente na entrada:", erro instanceof Error ? erro.message : erro);
   }
-  return {
-    id: entradaId,
-    criados: novos.length,
-    vinculados: [...existentes.keys()].length,
-    pendencias: itens.filter((item) => item.situacao === "pendencia").length,
-  };
+  return { ...gravadas, primeiraLinha: base + 1 };
 }
 
 /** O grupo do cliente novo passa a vir com todas as áreas na sincronização do VIOS (proc_configuracoes "saneamento"). */
@@ -413,6 +469,11 @@ export interface ItemDaEntrada {
     datajudConsultadoEm: string | null;
     datajudErro: string | null;
   } | null;
+  /**
+   * A pasta que o processo já tem no VIOS (base do SIOE, pelo CNJ): com ela o robô não abre outra, só lança as tarefas.
+   * null = sem pasta (ou o SIOE não respondeu: `pastaViosErro`).
+   */
+  pastaVios: { ci: string; area: string | null; cliente: string | null; situacao: string | null; advogado: string | null; ativa: boolean; outras: number } | null;
   /** Campos de transferência (proc_entrada_dados). */
   dados: Linha | null;
   autos: { documentos: number; pedidoAberto: boolean; estado: EstadoDosAutos };
@@ -429,6 +490,8 @@ export interface EntradaDetalhe extends Omit<EntradaResumo, "itens" | "porSituac
   totais: Linha;
   itens: ItemDaEntrada[];
   areas: string[];
+  /** O SIOE (espelho do VIOS) não respondeu: não dá para dizer quais já têm pasta. */
+  pastaViosErro: string | null;
 }
 
 const COLUNAS_ITEM =
@@ -463,7 +526,23 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
     for (const linha of (p.data ?? []) as Linha[]) processos.set(String(linha.id), linha);
     for (const linha of (d.data ?? []) as Linha[]) dados.set(String(linha.processo_id), linha);
   }
-  const [autos, prazos, aConferir] = await Promise.all([autosDosProcessos(ids), prazosDosProcessos(ids), sugestoesAConferir(ids)]);
+  const digitos = (cnj: unknown) => String(cnj ?? "").replace(/\D/g, "");
+  let pastaViosErro: string | null = null;
+  const [autos, prazos, aConferir, pastas] = await Promise.all([
+    autosDosProcessos(ids),
+    prazosDosProcessos(ids),
+    sugestoesAConferir(ids),
+    buscarPastasPorCnj(itens.map((item) => digitos(item.cnj))).catch((erro: unknown) => {
+      pastaViosErro = erro instanceof Error ? erro.message : String(erro);
+      return new Map<string, PastaSioe[]>();
+    }),
+  ]);
+  const pastaDoItem = (cnj: unknown): ItemDaEntrada["pastaVios"] => {
+    const lista = pastas.get(digitos(cnj)) ?? [];
+    const pasta = lista.find(pastaAtiva) ?? lista[0];
+    if (!pasta) return null;
+    return { ci: pasta.ci, area: pasta.area, cliente: pasta.cliente, situacao: pasta.situacao, advogado: pasta.advogadoResponsavel, ativa: pastaAtiva(pasta), outras: lista.length - 1 };
+  };
   const texto = (linha: Linha | undefined, chave: string) => (linha?.[chave] as string | null | undefined) ?? null;
   return {
     id: String(entrada.id),
@@ -478,6 +557,7 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
     aba: entrada.aba ?? null,
     totais: (entrada.totais as Linha | null) ?? {},
     areas: [...ESCRITORIOS],
+    pastaViosErro,
     itens: itens.map((item) => {
       const processoId = (item.processo_id as string | null) ?? null;
       const processo = processoId ? processos.get(processoId) : undefined;
@@ -519,6 +599,7 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
               datajudErro: texto(processo, "datajud_erro"),
             }
           : null,
+        pastaVios: pastaDoItem(item.cnj),
         dados: processoId ? dados.get(processoId) ?? null : null,
         sugestoesAConferir: processoId ? aConferir.get(processoId) ?? 0 : 0,
         leitura: (() => {

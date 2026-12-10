@@ -24,6 +24,7 @@ import {
   Shapes,
   Sparkles,
   Upload,
+  FilePlus2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -55,6 +56,46 @@ const FichaNoPainel = dynamic(() => import("./ficha-client").then((modulo) => mo
  */
 
 const BASE = "/operacoes-legais/processos/entrada";
+
+/** De qual lista do cliente a linha veio: a primeira (a da criação da entrada) ou outra incluída depois. */
+function listaDaLinha(item: ItemDaEntrada): string {
+  return typeof item.dadosOriginais.lista === "string" ? item.dadosOriginais.lista : "Lista original";
+}
+
+/** Inclui outra lista do mesmo cliente nesta entrada (processos novos, outra remessa). */
+function IncluirLista({ entradaId, ocupado, onIncluida, onErro }: { entradaId: string; ocupado: boolean; onIncluida: (mensagem: string) => void; onErro: (mensagem: string) => void }) {
+  const [enviando, setEnviando] = useState(false);
+  const campo = useRef<HTMLInputElement>(null);
+  async function incluir(arquivo: File) {
+    setEnviando(true);
+    onErro("");
+    try {
+      const form = new FormData();
+      form.append("arquivo", arquivo);
+      const resposta = await fetch(`/api/operacoes-legais/processos/entrada/${entradaId}/incluir`, { method: "POST", body: form });
+      const corpo = (await resposta.json().catch(() => ({}))) as { incluida?: { criados: number; vinculados: number; repetidas: number; pendencias: number }; error?: string };
+      if (!resposta.ok || !corpo.incluida) throw new Error(corpo.error ?? "Não foi possível incluir a lista.");
+      const { criados, vinculados, repetidas } = corpo.incluida;
+      onIncluida(`Lista incluída: ${criados} processo(s) novo(s), ${vinculados} já no cadastro${repetidas ? `, ${repetidas} que já estavam na entrada` : ""}. Agora complete as capas e peça os autos das linhas novas.`);
+    } catch (falha) {
+      onErro(falha instanceof Error ? falha.message : String(falha));
+    } finally {
+      setEnviando(false);
+      if (campo.current) campo.current.value = "";
+    }
+  }
+  return (
+    <>
+      <input ref={campo} type="file" accept=".xlsx,.xlsm,.xls,.csv" className="hidden" onChange={(evento) => {
+        const arquivo = evento.target.files?.[0];
+        if (arquivo) void incluir(arquivo);
+      }} />
+      <Button variant="outline" size="sm" disabled={ocupado || enviando} onClick={() => campo.current?.click()} title="Outra planilha do mesmo cliente: as linhas entram nesta entrada">
+        {enviando ? <LoaderCircle className="animate-spin" /> : <FilePlus2 />} Incluir outra lista
+      </Button>
+    </>
+  );
+}
 
 const SITUACAO_LINHA: Record<ItemDaEntrada["situacao"], { rotulo: string; tom: TomSelo }> = {
   a_conferir: { rotulo: "A conferir", tom: "neutro" },
@@ -381,6 +422,8 @@ function Entrada({ id }: { id: string }) {
   const [situacao, setSituacao] = useState("");
   const [cor, setCor] = useState("");
   const [filtroPrazo, setFiltroPrazo] = useState("");
+  const [filtroPasta, setFiltroPasta] = useState("");
+  const [lista, setLista] = useState("");
   const [envio, setEnvio] = useState(false);
   const [areaEscolhida, setAreaEscolhida] = useState("");
 
@@ -415,6 +458,9 @@ function Entrada({ id }: { id: string }) {
       if (area && chaveDaArea(item) !== area) return false;
       if (situacao && item.situacao !== situacao) return false;
       if (cor && item.cor !== cor) return false;
+      if (lista && listaDaLinha(item) !== lista) return false;
+      if (filtroPasta === "tem" && !item.pastaVios) return false;
+      if (filtroPasta === "sem" && item.pastaVios) return false;
       const abertos = prazosAbertos(item.prazos);
       if (filtroPrazo === "sugerido" && !abertos.some((prazo) => prazo.situacao === "sugerido")) return false;
       if (filtroPrazo === "aceito" && !abertos.some((prazo) => prazo.situacao === "aceito")) return false;
@@ -425,7 +471,7 @@ function Entrada({ id }: { id: string }) {
       if (digitos.length >= 4 && (item.cnj ?? item.numeroOriginal ?? "").replace(/\D/g, "").includes(digitos)) return true;
       return [item.dadosOriginais.autor, item.dadosOriginais.reu, item.classe].some((valor) => typeof valor === "string" && valor.toLowerCase().includes(termo));
     });
-  }, [itens, busca, area, situacao, cor, filtroPrazo]);
+  }, [itens, busca, area, situacao, cor, filtroPrazo, filtroPasta, lista]);
 
   async function rodar(acao: Etapa, corpo: Record<string, unknown>, repetir?: (resultado: Record<string, unknown>) => boolean, mensagem?: (resultado: Record<string, unknown>) => string) {
     setEtapa(acao);
@@ -500,6 +546,8 @@ function Entrada({ id }: { id: string }) {
   const vencidos = validos.filter((item) => prazosAbertos(item.prazos).some((prazo) => prazo.calculo?.faixa === "vencido" || prazo.calculo?.faixa === "ate_5_dias")).length;
   const enviados = validos.filter((item) => item.envio).length;
   const cores = [...new Set(itens.map((item) => item.cor).filter(Boolean))];
+  const listas = [...new Set(itens.map(listaDaLinha))];
+  const comPasta = validos.filter((item) => item.pastaVios).length;
   const ocupado = Boolean(etapa);
   const opcoesArea: OpcaoSeletor[] = [...porArea.entries()].sort((a, b) => b[1] - a[1]).map(([valor, contagem]) => ({ valor, rotulo: valor, contagem }));
   const todasSelecionadas = filtrados.length > 0 && filtrados.every((item) => selecao.has(item.id));
@@ -518,6 +566,10 @@ function Entrada({ id }: { id: string }) {
             {[entrada.cliente ? `Cliente: ${entrada.cliente}` : "Cliente não informado (precisa para abrir a pasta)", entrada.grupoCliente, entrada.arquivoNome, entrada.criadoPorNome ? `por ${entrada.criadoPorNome}` : null].filter(Boolean).join(" · ")}
           </p>
         </div>
+        <IncluirLista entradaId={id} ocupado={ocupado} onIncluida={(mensagem) => {
+          setFeito(mensagem);
+          void carregar();
+        }} onErro={setErro} />
         <Button variant="outline" size="sm" onClick={() => void baixar()} disabled={ocupado}>
           {etapa === "excel" ? <LoaderCircle className="animate-spin" /> : <Download />} Exportar saneamento
         </Button>
@@ -644,6 +696,21 @@ function Entrada({ id }: { id: string }) {
           <option value="falta_ler">Autos baixados, falta ler</option>
           <option value="sem_autos">Ainda sem autos</option>
         </select>
+        <select className={cn(campoClasse, "sm:w-44")} value={filtroPasta} onChange={(evento) => setFiltroPasta(evento.target.value)} aria-label="Pasta no VIOS">
+          <option value="">Com ou sem pasta no VIOS</option>
+          <option value="tem">Já tem pasta no VIOS ({comPasta})</option>
+          <option value="sem">Sem pasta: abrir ({validos.length - comPasta})</option>
+        </select>
+        {listas.length > 1 ? (
+          <select className={cn(campoClasse, "sm:w-52")} value={lista} onChange={(evento) => setLista(evento.target.value)} aria-label="Lista de origem">
+            <option value="">Todas as listas</option>
+            {listas.map((nome) => (
+              <option key={nome} value={nome}>
+                {nome}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {cores.length > 1 ? (
           <select className={cn(campoClasse, "sm:w-36")} value={cor} onChange={(evento) => setCor(evento.target.value)} aria-label="Cor na lista do cliente">
             <option value="">Qualquer cor</option>
@@ -788,8 +855,8 @@ function LinhaDaEntrada({
               )}
             </span>
             <button type="button" className="block w-full truncate text-left text-xs text-muted-foreground" onClick={onAbrir}>
-              Linha {item.linha}
-              {item.processo?.ci ? ` · CI ${item.processo.ci}` : ""}
+              {typeof item.dadosOriginais.lista === "string" ? `${item.dadosOriginais.lista}, linha ${String(item.dadosOriginais.linha_na_lista ?? item.linha)}` : `Linha ${item.linha}`}
+              {item.pastaVios ? ` · pasta no VIOS: CI ${item.pastaVios.ci}${item.pastaVios.ativa ? "" : ` (${item.pastaVios.situacao ?? "encerrada"})`}` : item.processo?.ci ? ` · CI ${item.processo.ci}` : ""}
               {item.polo ? ` · cliente no polo ${item.polo}` : ""} · {partes || "partes não informadas"}
             </button>
           </span>

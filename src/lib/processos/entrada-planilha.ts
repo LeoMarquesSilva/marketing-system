@@ -17,7 +17,7 @@ export interface LinhaDaEntrada {
   item: Pick<
     ItemDaEntrada,
     "linha" | "cnj" | "numeroOriginal" | "cnjCorrigido" | "cor" | "area" | "areaOrigem" | "areaMotivo" | "areaConfirmadaEm" | "polo" | "classe" | "situacao" | "pendencia" | "envio" | "dadosOriginais" | "repetidaDe" | "problema"
-  > & { assuntos?: string[] };
+  > & { assuntos?: string[]; pastaVios?: ItemDaEntrada["pastaVios"] };
   /** O que a leitura achou e ninguém aprovou ainda, por campo (sai "a conferir" na aba Saneamento). */
   sugeridos?: Record<string, string>;
   /** Pedidos de execução já gravados (SISBAJUD, penhora…). */
@@ -388,7 +388,8 @@ export function celulasDoSaneamento(linha: LinhaDaEntrada): ValorDaCelula[] {
   })();
 
   const celulas: Record<string, () => ValorDaCelula> = {
-    ci: () => campo("ci"),
+    // A pasta que o processo já tem no VIOS (pelo CNJ), mesmo sem o cadastro do ORQESTRAI saber a CI ainda.
+    ci: () => campo("ci") || (linha.item.pastaVios ? `${linha.item.pastaVios.ci} (já no VIOS${linha.item.pastaVios.ativa ? "" : `, ${linha.item.pastaVios.situacao ?? "encerrada"}`})` : ""),
     cnj: () => linha.item.cnj ?? linha.item.numeroOriginal ?? "",
     cliente: () => campo("cliente") || nomes(polo).join("; ") || linha.clienteDaEntrada || (polo === "ativo" ? daLista("autor") : polo === "passivo" ? daLista("reu") : ""),
     contrario_principal: () => campo("contrario_principal") || nomes(contrario).join("; ") || (polo === "ativo" ? daLista("reu") : polo === "passivo" ? daLista("autor") : ""),
