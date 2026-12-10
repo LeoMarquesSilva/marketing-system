@@ -13,7 +13,7 @@ import { decidirSugestao } from "./sugestoes-server";
  */
 
 /** Chave pública do DataJud, publicada pelo CNJ em datajud-wiki.cnj.jus.br/api-publica/acesso (pode mudar: DATAJUD_API_KEY). */
-const CHAVE_PUBLICA_DATAJUD = "cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==";
+const CHAVE_PUBLICA_DATAJUD = "TXpyMllLSUJIOW84aDU4bldtY2M6ZnQxaTN0WkxRcENaanQzWU9aRGw2dw==";
 /** O DataJud leva de 20 a 55 s por consulta (medido em 10/11/2026) e às vezes passa de um minuto. */
 const PRAZO_DATAJUD_MS = 75_000;
 

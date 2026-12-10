@@ -47,10 +47,26 @@ export interface ArquivoLido {
 }
 
 /** Lê a lista do cliente (xlsx, xls ou csv): a aba pedida ou a primeira com número de processo. */
+/** xlsx (zip, "PK") ou xls (OLE, D0 CF 11 E0): o resto é texto (CSV). */
+function ehPlanilhaBinaria(arquivo: Uint8Array): boolean {
+  return (arquivo[0] === 0x50 && arquivo[1] === 0x4b) || (arquivo[0] === 0xd0 && arquivo[1] === 0xcf && arquivo[2] === 0x11 && arquivo[3] === 0xe0);
+}
+
+function textoDoCsv(arquivo: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(arquivo).replace(/^\uFEFF/, "");
+  } catch {
+    return new TextDecoder("latin1").decode(arquivo);
+  }
+}
+
 export async function lerArquivoDaLista(arquivo: Uint8Array, aba?: string | null): Promise<ArquivoLido> {
   let wb: XLSX.WorkBook;
   try {
-    wb = XLSX.read(arquivo, { type: "array" });
+    // CSV chega como texto: lido como UTF-8 (o padrão de hoje); se não for UTF-8 válido, como Latin-1 (Excel antigo).
+    // Sem isso o leitor trata os bytes como Latin-1 e "Réu" vira "RÃ©u" (a coluna não é reconhecida).
+    const texto = ehPlanilhaBinaria(arquivo) ? null : textoDoCsv(arquivo);
+    wb = texto !== null ? XLSX.read(texto, { type: "string" }) : XLSX.read(arquivo, { type: "array" });
   } catch {
     throw new ProcessosError("O arquivo não pôde ser lido como planilha (xlsx, xls ou csv).", 422);
   }
@@ -313,23 +329,53 @@ export async function incluirNaEntrada(entradaId: string, arquivo: Uint8Array, d
     const digitos = String(linha.cnj ?? "").replace(/\D/g, "");
     if (digitos && !jaNaEntrada.has(digitos)) jaNaEntrada.set(digitos, Number(linha.linha));
   }
-  const base = (Math.floor(maior / 1000) + 1) * 1000;
+  const nomeDaLista = dados.arquivoNome.replace(/\.(xlsx|xlsm|xls|csv)$/i, "");
+  // A mesma lista enviada de novo (corrigida): as linhas que já vieram dela são atualizadas, não duplicadas.
+  const { data: daMesmaLista, error: erroMesma } = await db()
+    .from("proc_entrada_itens")
+    .select("id, linha, cnj, processo_id, polo_cliente")
+    .eq("entrada_id", entradaId)
+    .eq("dados_originais->>lista", nomeDaLista);
+  if (erroMesma) falhou("ler as linhas da lista", erroMesma);
+  const jaVieram = new Map((daMesmaLista ?? []).map((linha) => [String(linha.cnj ?? "").replace(/\D/g, ""), linha]));
+  const palavras = (entrada.palavras_cliente as string[] | null) ?? [];
+  let atualizadas = 0;
+  if (jaVieram.size) {
+    for (const item of leitura.itens) {
+      const existente = item.cnj ? jaVieram.get(item.cnj) : undefined;
+      if (!existente) continue;
+      const polo = palavras.length ? poloDoCliente(palavras, item.autor, item.reu) : null;
+      const { error: erroAtualizar } = await db()
+        .from("proc_entrada_itens")
+        .update({ dados_originais: { ...dadosOriginais(item), lista: nomeDaLista, linha_na_lista: item.linha }, polo_cliente: polo })
+        .eq("id", existente.id as string);
+      if (erroAtualizar) falhou("atualizar a linha da lista", erroAtualizar);
+      if (polo && existente.processo_id) {
+        await db().from("proc_processos").update({ polo_cliente: polo === "ativo" ? "Ativo" : "Passivo" }).eq("id", existente.processo_id as string).is("polo_cliente", null);
+      }
+      atualizadas += 1;
+    }
+    leitura.itens = leitura.itens.filter((item) => !(item.cnj && jaVieram.has(item.cnj)));
+  }
+  const base = jaVieram.size ? Math.floor(Math.min(...(daMesmaLista ?? []).map((linha) => Number(linha.linha))) / 1000) * 1000 : (Math.floor(maior / 1000) + 1) * 1000;
+  for (const cnj of jaVieram.keys()) jaNaEntrada.delete(cnj);
   const regras = await regrasDeAreaDaEntrada();
   const gravadas = await gravarLinhasDaEntrada(entradaId, leitura, {
     palavras: (entrada.palavras_cliente as string[] | null) ?? [],
     grupoCliente: (entrada.grupo_cliente as string | null) ?? null,
     cliente: (entrada.cliente as string | null) ?? null,
     regras,
-    lista: dados.arquivoNome.replace(/\.(xlsx|xlsm|xls|csv)$/i, ""),
+    lista: nomeDaLista,
     base,
     jaNaEntrada,
   });
+  if (atualizadas) await classificarEntrada(entradaId);
   try {
     await partesDoClienteNaEntrada(entradaId, ator);
   } catch (erro) {
     console.error("[processos] partes do cliente na entrada:", erro instanceof Error ? erro.message : erro);
   }
-  return { ...gravadas, primeiraLinha: base + 1 };
+  return { ...gravadas, atualizadas, primeiraLinha: base + 1 };
 }
 
 /** O grupo do cliente novo passa a vir com todas as áreas na sincronização do VIOS (proc_configuracoes "saneamento"). */
