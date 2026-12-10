@@ -269,7 +269,10 @@ export function podeReceberCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCienc
   return !(quem.ehOperacoesLegais?.(pessoa) && !ehDaOperacoesLegais(quem.area));
 }
 
-/** Tem a preferência na Ciência: o Advogado Júnior e, na área com responsável fixo, a estagiária fixa dela. */
+/**
+ * Tem a preferência na Ciência, entre os responsáveis da tarefa de origem: o Advogado Júnior e, na área com
+ * responsável fixo, a estagiária fixa dela.
+ */
 function preferidaNaCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): boolean {
   return podeReceberCiencia(pessoa, quem) && (Boolean(quem.ehJunior?.(pessoa)) || ehFixaDaArea(pessoa, quem));
 }
@@ -278,10 +281,12 @@ function preferidaNaCiencia(pessoa: PessoaDaTarefa, quem: QuemRecebeCiencia): bo
  * A pessoa da Ciência dos Agendamentos, uma só (pedido de 07/12/2026: ia para todos os responsáveis da primeira
  * tarefa, e o estagiário junto; 1001226-48 foi para a Laura, estagiária, e o Lucas). Procura, nesta ordem, os
  * responsáveis da tarefa de onde ela sai (`origem`: a primeira que pede a Ciência, ou a que a cria no fluxo), o revisor
- * dela e depois os responsáveis e os revisores das outras tarefas. Fica o primeiro Advogado Júnior (ou a estagiária
- * fixa da área); sem nenhum, o primeiro que pode receber (`podeReceberCiencia`). Pedido de 07/12/2026, 4002131-65:
- * Vinícius Canto (estagiário), Gabriela Bossi (Pleno) e Daniela (Júnior) → Daniela; nas trocas feitas à mão na
- * Conferência com Júnior e Pleno na tarefa, ficou o Júnior em 18 de 20. Sem ninguém das tarefas que possa receber,
+ * dela e depois os responsáveis e os revisores das outras tarefas, e fica o primeiro que pode receber
+ * (`podeReceberCiencia`): normalmente quem faz o Enviar. Entre vários responsáveis da tarefa de origem, o Advogado
+ * Júnior (ou a estagiária fixa da área) tem a preferência. Pedido de 07/12/2026, 4002131-65: INFORMAR CLIENTE com
+ * Vinícius Canto (estagiário), Gabriela Bossi (Pleno) e Daniela (Júnior) → Daniela. A preferência vale só dentro dos
+ * responsáveis da tarefa (pedido de 10/12/2026, 4002051-43: Lucca, Pleno, no Enviar e Ana, Júnior, de revisora → Lucca;
+ * a Conferência: "essa regra é só quando tem mais de um adv e estag na tarefa"). Sem ninguém das tarefas que possa receber,
  * fica o advogado responsável da pasta (pedido de 07/12/2026, 0006445-86: ATUALIZAÇÃO DE CADASTRO só com Operações
  * Legais → Lucca; das Ciências que saíram só com Operações Legais e foram trocadas à mão, 18 de 20 foram para ele);
  * se nem ele pode, o primeiro responsável da tarefa de origem. `deFora`: os estagiários da tarefa de origem que
@@ -305,7 +310,9 @@ export function pessoaDaCiencia(
   ];
   const daPasta = quem.advogadoDaPasta && podeReceberCiencia(quem.advogadoDaPasta, quem) ? quem.advogadoDaPasta : undefined;
   const escolhida =
-    candidatas.find((pessoa) => preferidaNaCiencia(pessoa, quem)) ?? candidatas.find((pessoa) => podeReceberCiencia(pessoa, quem)) ?? daPasta;
+    primeira.responsaveis.find((pessoa) => preferidaNaCiencia(pessoa, quem)) ??
+    candidatas.find((pessoa) => podeReceberCiencia(pessoa, quem)) ??
+    daPasta;
   const daOrigem = primeira.responsaveis.filter((pessoa) => pessoa.nome.trim());
   const pessoa = escolhida ?? daOrigem[0];
   if (!pessoa) return null;

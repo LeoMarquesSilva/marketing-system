@@ -303,7 +303,7 @@ describe("pessoaDaCienciaDoFluxo: a Ciência que o fluxo do VIOS cria vai para u
     expect(pessoaDaCiencia(tarefas, quem, 0)).toEqual({ pessoa: { id: null, nome: "Lucas Advogado" }, deFora: ["Laura Estagiária"] });
   });
 
-  it("o Advogado Júnior tem a preferência (4002131-65, pedido de 07/12/2026)", () => {
+  it("entre os responsáveis da tarefa, o Advogado Júnior tem a preferência (4002131-65, pedido de 07/12/2026)", () => {
     const cargos: Record<string, string> = {
       "Vinícius Canto Heckher": "Estagiário",
       "Gabriela Bossi Leme": "Advogado Pleno",
@@ -324,9 +324,16 @@ describe("pessoaDaCienciaDoFluxo: a Ciência que o fluxo do VIOS cria vai para u
       revisor: null,
     };
     expect(pessoaDaCiencia([informar], quem)).toEqual({ pessoa: pessoa("Daniela Lagoeiro dos Santos"), deFora: ["Vinícius Canto Heckher"] });
-    // O júnior que é revisor também passa na frente do Pleno responsável.
-    const recurso: TarefaParaCiencia = { tarefa: "RECURSO ESPECIAL/EXTRAORDINÁRIO", tarefaId: "2", responsaveis: [pessoa("Lucca Martinelli dos Santos Mattos")], revisor: pessoa("Ana Nunes Galvão") };
-    expect(pessoaDaCiencia([recurso], quem)?.pessoa.nome).toBe("Ana Nunes Galvão");
+    // A preferência é só entre os responsáveis da tarefa: o júnior revisor não passa na frente de quem faz o Enviar
+    // (4002051-43, pedido de 10/12/2026: Lucca no Enviar, Ana de revisora → Lucca).
+    const comprovar: TarefaParaCiencia = { tarefa: "COMPROVAR PAGAMENTO", tarefaId: "2", responsaveis: [pessoa("Lucca Martinelli dos Santos Mattos")], revisor: pessoa("Ana Nunes Galvão") };
+    expect(pessoaDaCiencia([comprovar], quem)?.pessoa.nome).toBe("Lucca Martinelli dos Santos Mattos");
+    // Nem o júnior responsável de outra tarefa da vistagem.
+    const outraComJunior: TarefaParaCiencia = { tarefa: "MANIFESTAÇÃO", tarefaId: "3", responsaveis: [pessoa("Daniela Lagoeiro dos Santos")], revisor: null };
+    expect(pessoaDaCiencia([comprovar, outraComJunior], quem)?.pessoa.nome).toBe("Lucca Martinelli dos Santos Mattos");
+    // Dois advogados no Enviar, sem estagiário: fica o júnior.
+    const doisAdvogados: TarefaParaCiencia = { ...informar, responsaveis: [pessoa("Gabriela Bossi Leme"), pessoa("Daniela Lagoeiro dos Santos")] };
+    expect(pessoaDaCiencia([doisAdvogados], quem)?.pessoa.nome).toBe("Daniela Lagoeiro dos Santos");
     // Sem júnior: o primeiro que não é estagiário (a regra de antes).
     const semJunior: TarefaParaCiencia = { ...informar, responsaveis: [pessoa("Vinícius Canto Heckher"), pessoa("Gabriela Bossi Leme")] };
     expect(pessoaDaCiencia([semJunior], quem)?.pessoa.nome).toBe("Gabriela Bossi Leme");
