@@ -204,10 +204,11 @@ export function prazosDaEntrada(leitura: LeituraDeEntrada, conferir: Conferidor,
     const ato = prazo.ato.trim();
     const dataIntimacao = data(prazo.data_intimacao);
     if (!ato || !dataIntimacao) continue;
-    const chave = chaveDoPrazo(dataIntimacao, ato);
-    if (vistos.has(chave)) continue;
-    vistos.add(chave);
     const conferido = conferir.trecho(prazo.pagina, prazo.trecho);
+    // Uma intimação, um prazo: a mesma data e página (ou o mesmo ato) já sugerida, decidida ou nesta leitura não repete.
+    const chaves = chavesDoPrazo(dataIntimacao, ato, conferido.pagina ?? prazo.pagina);
+    if (chaves.some((chave) => vistos.has(chave))) continue;
+    for (const chave of chaves) vistos.add(chave);
     const dias = prazo.dias && prazo.dias >= 1 && prazo.dias <= 365 ? prazo.dias : null;
     prazos.push({
       ato: ato.slice(0, 300),
@@ -227,6 +228,14 @@ export function prazosDaEntrada(leitura: LeituraDeEntrada, conferir: Conferidor,
     });
   }
   return prazos;
+}
+
+/**
+ * As chaves com que um prazo se repete: a mesma intimação (data e página dos autos), que a IA descreve com palavras
+ * diferentes a cada leitura, ou o mesmo ato na mesma data.
+ */
+export function chavesDoPrazo(dataIntimacao: string | null, ato: string, pagina: number | null | undefined): string[] {
+  return [chaveDoPrazo(dataIntimacao, ato), ...(dataIntimacao && pagina ? [`${dataIntimacao}|p${pagina}`] : [])];
 }
 
 export function chaveDoPrazo(dataIntimacao: string | null, ato: string): string {

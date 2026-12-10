@@ -10,7 +10,7 @@ import { BUCKET_AUTOS } from "./autos-types";
 import {
   ESQUEMA_LEITURA_ENTRADA,
   blocosDaEntrada,
-  chaveDoPrazo,
+  chavesDoPrazo,
   entradaDaLeituraDeEntrada,
   instrucoesDaLeituraDeEntrada,
   prazosDaEntrada,
@@ -21,7 +21,7 @@ import { opcoesDaLista } from "./opcoes-server";
 import { classeNaEntrada } from "./entrada-server";
 import { ProcessosError } from "./errors";
 import { extrairPaginas } from "./leitura-pdf";
-import { contextoDoPrazo, incluirPrazo, listarPrazos, tarefaDaArea } from "./prazos-server";
+import { contextoDoPrazo, incluirPrazo, listarPrazos, prazosDosProcessos, tarefaDaArea } from "./prazos-server";
 import { detalharProcesso } from "./processos-server";
 import { db, falhou, type Ator } from "./server";
 import { criarConferidor, dividirEmBlocos } from "./sugestoes";
@@ -163,10 +163,17 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
   }
 
   // Prazos em curso: "sugerido", com a fatal calculada na área da entrada.
-  const jaExistem = new Set(existentes.filter((prazo) => prazo.situacao !== "recusado").map((prazo) => chaveDoPrazo(prazo.dataIntimacao, prazo.ato)));
-  const recusados = new Set(existentes.filter((prazo) => prazo.situacao === "recusado").map((prazo) => chaveDoPrazo(prazo.dataIntimacao, prazo.ato)));
+  // A leitura nova substitui os prazos que a leitura anterior desta linha sugeriu e ninguém decidiu: reler não empilha
+  // o mesmo prazo com outras palavras. Os decididos (aceitos, recusados, cumpridos) ficam e não voltam a ser sugeridos.
+  const substituiveis = existentes.filter((prazo) => prazo.situacao === "sugerido" && prazo.origem === "ia" && !prazo.envio && prazo.entradaItemId === itemId);
+  if (substituiveis.length) {
+    const { error: erroLimpeza } = await db().from("proc_prazos").delete().in("id", substituiveis.map((prazo) => prazo.id)).eq("situacao", "sugerido");
+    if (erroLimpeza) falhou("trocar os prazos da leitura anterior", erroLimpeza);
+  }
+  const ficam = existentes.filter((prazo) => !substituiveis.includes(prazo));
+  const jaVistos = new Set(ficam.flatMap((prazo) => chavesDoPrazo(prazo.dataIntimacao, prazo.ato, prazo.pagina)));
   let prazos = 0;
-  for (const prazo of prazosDaEntrada(object, conferir, new Set([...jaExistem, ...recusados]))) {
+  for (const prazo of prazosDaEntrada(object, conferir, jaVistos)) {
     const tarefa = tarefaDaArea(contexto, { nome: prazo.tarefaNome });
     await incluirPrazo(
       processoId,
@@ -368,4 +375,36 @@ export async function acoesDaEntrada(entradaId: string, limiteMs = 240_000): Pro
   };
   await Promise.all(Array.from({ length: 6 }, trabalhar));
   return { sugeridas: sugeridasAgora, semResumo, restantes, custoUS: Number(custoUS.toFixed(4)) };
+}
+
+/**
+ * Tira os prazos repetidos que as leituras anteriores da entrada deixaram: por processo, a mesma intimação (data e
+ * página) ou o mesmo ato sugerido mais de uma vez pela IA fica só na sugestão mais recente; sugestão igual a um prazo
+ * já decidido sai. Só mexe em sugestão da IA ainda não decidida nem enviada ao robô.
+ */
+export async function limparPrazosRepetidos(entradaId: string): Promise<{ processos: number; removidos: number }> {
+  const { data, error } = await db().from("proc_entrada_itens").select("processo_id").eq("entrada_id", entradaId).not("processo_id", "is", null).is("repetida_de", null);
+  if (error) falhou("listar os processos da entrada", error);
+  const ids = [...new Set((data ?? []).map((linha) => String(linha.processo_id)))];
+  const porProcesso = await prazosDosProcessos(ids);
+  const remover: string[] = [];
+  let processos = 0;
+  for (const prazos of porProcesso.values()) {
+    const vistos = new Set<string>();
+    // Os decididos primeiro (valem mais), depois as sugestões da mais recente para a mais antiga.
+    const ordem = [...prazos].sort((a, b) => Number(a.situacao === "sugerido") - Number(b.situacao === "sugerido") || String(b.criadoEm).localeCompare(String(a.criadoEm)));
+    const antes = remover.length;
+    for (const prazo of ordem) {
+      const chaves = chavesDoPrazo(prazo.dataIntimacao, prazo.ato, prazo.pagina);
+      const repetido = chaves.some((chave) => vistos.has(chave));
+      if (repetido && prazo.situacao === "sugerido" && prazo.origem === "ia" && !prazo.envio) remover.push(prazo.id);
+      else for (const chave of chaves) vistos.add(chave);
+    }
+    if (remover.length > antes) processos += 1;
+  }
+  for (let i = 0; i < remover.length; i += 200) {
+    const { error: erroRemover } = await db().from("proc_prazos").delete().in("id", remover.slice(i, i + 200)).eq("situacao", "sugerido");
+    if (erroRemover) falhou("tirar os prazos repetidos", erroRemover);
+  }
+  return { processos, removidos: remover.length };
 }

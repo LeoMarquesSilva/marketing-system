@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocosDaEntrada, chaveDoPrazo, prazosDaEntrada, sugestoesDaEntrada, type LeituraDeEntrada } from "./entrada-leitura";
+import { blocosDaEntrada, chaveDoPrazo, chavesDoPrazo, prazosDaEntrada, sugestoesDaEntrada, type LeituraDeEntrada } from "./entrada-leitura";
 import { criarConferidor } from "./sugestoes";
 
 // Autos fictícios.
@@ -63,5 +63,26 @@ describe("entrada-leitura", () => {
     expect(lidos[0]).toMatchObject({ pagina: 2, trechoConferido: true, confianca: "alta", dias: 15, origemDias: "decisao" });
     expect(lidos[1]).toMatchObject({ trechoConferido: false, confianca: "baixa" });
     expect(prazosDaEntrada(leitura, criarConferidor(PAGINAS), new Set([chaveDoPrazo("2026-11-10", "Manifestar-se sobre o laudo")]))).toHaveLength(1);
+  });
+
+  it("uma intimação, um prazo: a mesma data e página com outras palavras não repete", () => {
+    const prazo = {
+      ato: "Constituir novo advogado",
+      tarefa_vios: null,
+      data_intimacao: "2026-11-10",
+      forma_intimacao: "DJEN",
+      dias: 5,
+      contagem: "uteis" as const,
+      origem_dias: "legal" as const,
+      fundamento: null,
+      pagina: 2,
+      trecho: "Manifeste-se a ré sobre o laudo pericial no prazo de 15 dias",
+      sem_manifestacao: "Nada depois.",
+      confianca: "media" as const,
+    };
+    const leitura: LeituraDeEntrada = { ...VAZIA, prazos: [prazo, { ...prazo, ato: "Regularizar a representação processual", dias: 15 }] };
+    expect(prazosDaEntrada(leitura, criarConferidor(PAGINAS), new Set())).toHaveLength(1);
+    // Já sugerido (ou decidido) numa leitura anterior, com outro texto: não volta.
+    expect(prazosDaEntrada(leitura, criarConferidor(PAGINAS), new Set(chavesDoPrazo("2026-11-10", "Outro texto qualquer", 2)))).toHaveLength(0);
   });
 });
