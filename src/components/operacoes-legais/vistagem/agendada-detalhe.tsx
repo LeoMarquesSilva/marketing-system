@@ -319,7 +319,7 @@ function Conteudo({
             {vistaAtiva === "vios" ? (
               <CartoesCheck agendamentos={agendamentos} fotos={fotos} hoje={hoje} area={publicacao.escritorioResponsavel} />
             ) : (
-              <CartoesTarefas agendamentos={agendamentos} comEnvio={situacao !== "central"} fotos={fotos} hoje={hoje} />
+              <CartoesTarefas agendamentos={agendamentos} comEnvio={situacao !== "central"} fotos={fotos} hoje={hoje} area={publicacao.escritorioResponsavel} />
             )}
           </div>
         </section>

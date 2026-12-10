@@ -343,25 +343,38 @@ export function ehAudienciaTrabalhista(tarefa: string | null | undefined, area: 
   return chaveNome(area) === "TRABALHISTA" && /^AUD(IENCIA)?\b/.test(chaveNome(tarefa));
 }
 
+/** PERÍCIA da Trabalhista (o Compromisso só existe lá): como na audiência, vão as duas pessoas (pedido de 10/12/2026). */
+export function ehPericiaTrabalhista(tarefa: string | null | undefined, area: string | null | undefined): boolean {
+  return chaveNome(area) === "TRABALHISTA" && /^PERICIA\b/.test(chaveNome(tarefa));
+}
+
+/** Audiência ou perícia da Trabalhista: o revisor vai com o responsável e é obrigatório. */
+function vaiComORevisorNaTrabalhista(tarefa: string | null | undefined, area: string | null | undefined): boolean {
+  return ehAudienciaTrabalhista(tarefa, area) || ehPericiaTrabalhista(tarefa, area);
+}
+
 /**
  * O revisor fica na própria tarefa, junto com o responsável:
  * - SESSÃO DE JULGAMENTO: o fluxo dela não tem "2. REVISAR";
  * - audiência no Trabalhista (`ehAudienciaTrabalhista`): o advogado auxiliar vai à audiência
- *   (pedido de 12/11/2026: na 0012645-71 o robô deixou só a Pamela, sem a Lorena).
+ *   (pedido de 12/11/2026: na 0012645-71 o robô deixou só a Pamela, sem a Lorena);
+ * - perícia no Trabalhista (`ehPericiaTrabalhista`), pelo mesmo motivo (pedido de 10/12/2026: na 0010648-36 o robô
+ *   deixou só a Vanessa, sem a Fernanda).
  * O Orquestra manda a decisão ao robô em `revisor_na_tarefa` (fila-vios.ts); o robô junta o revisor
- * (sama-rpa regras-fluxo.js, responsaveisDaTarefaLancada).
+ * (RPAS-BP vios/regras-fluxo.js, responsaveisDaTarefaLancada).
  */
 export function revisorFicaNaTarefa(tarefa: string | null | undefined, area: string | null | undefined = null): boolean {
   if (chaveNome(tarefa) === "SESSAO DE JULGAMENTO") return true;
-  return ehAudienciaTrabalhista(tarefa, area);
+  return vaiComORevisorNaTrabalhista(tarefa, area);
 }
 
 /**
- * O revisor é obrigatório: no Prazo e na audiência da Trabalhista, que vai para o advogado auxiliar junto com o
- * responsável (pedido de 07/12/2026: 11 de 70 audiências foram sem revisor e a Conferência pôs à mão em 7).
+ * O revisor é obrigatório: no Prazo e na audiência ou perícia da Trabalhista, que vão para o advogado auxiliar junto
+ * com o responsável (pedido de 07/12/2026: 11 de 70 audiências foram sem revisor e a Conferência pôs à mão em 7;
+ * perícia em 10/12/2026: 4 de 9 foram sem revisor).
  */
 export function revisorObrigatorio(etiqueta: string, tarefa: string | null | undefined, area: string | null | undefined): boolean {
-  return etiqueta === "PRAZO" || (etiqueta === "COMPROMISSO" && ehAudienciaTrabalhista(tarefa, area));
+  return etiqueta === "PRAZO" || (etiqueta === "COMPROMISSO" && vaiComORevisorNaTrabalhista(tarefa, area));
 }
 
 /** Área do catálogo do SAMA para a pasta: a área do processo no VIOS ou, sem ela, a do escritório. */
@@ -677,10 +690,10 @@ export function validarAgendamentos(
     const revisor = comRevisor && entrada.revisor?.trim() ? usuarioPorChave.get(chaveNome(entrada.revisor)) : null;
     if (comRevisor && entrada.revisor?.trim() && !revisor) erros.push(`${n}: escolha o revisor na lista de usuários do VIOS.`);
     if (prazo && !entrada.revisor?.trim()) erros.push(`${n}: no Prazo o revisor é obrigatório.`);
-    // Audiência da Trabalhista: o revisor vai à audiência com o responsável (pedido de 07/12/2026).
+    // Audiência e perícia da Trabalhista: o revisor vai com o responsável (pedidos de 07/12 e 10/12/2026).
     const revisorNaAudiencia = compromisso && Boolean(tarefa) && revisorObrigatorio(entrada.etiqueta, nomeVios, contexto.area);
     if (revisorNaAudiencia && !entrada.revisor?.trim()) {
-      erros.push(`${n}: na audiência da Trabalhista o revisor é obrigatório (vai à audiência com o responsável).`);
+      erros.push(`${n}: na ${ehPericiaTrabalhista(nomeVios, contexto.area) ? "perícia" : "audiência"} da Trabalhista o revisor é obrigatório (vai com o responsável).`);
     }
     // Observação: vai na descrição da tarefa no VIOS, abaixo da data da publicação; na CIÊNCIA NF, é a justificativa e é obrigatória.
     const observacao = entrada.observacao?.trim() || null;

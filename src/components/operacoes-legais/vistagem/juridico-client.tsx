@@ -1231,7 +1231,7 @@ export function EditorVistagem({
   const criadaPorOutra = useMemo(() => criadaPeloFluxoDeOutra(tarefasComFluxo), [tarefasComFluxo]);
   /** Úteis ou Corridos já marcado no Prazo: Corridos na Insolvência e nas pastas RC-Insolvência, Úteis nas outras. */
   const contagemPadrao = contagemPadraoDaPublicacao(detalhe?.publicacao.escritorioResponsavel ?? detalhe?.catalogo?.area, detalhe?.publicacao.etiquetas);
-  /** Área da publicação: nas audiências do Trabalhista o revisor fica na tarefa (`revisorFicaNaTarefa`). */
+  /** Área da publicação: nas audiências e perícias do Trabalhista o revisor fica na tarefa (`revisorFicaNaTarefa`). */
   const areaDaPublicacao = detalhe?.publicacao.escritorioResponsavel ?? detalhe?.catalogo?.area ?? null;
   /** Quem fica na Ciência que o fluxo de cada tarefa cria: uma pessoa só, sem estagiário (como o servidor no envio). */
   const cienciaDoFluxo = useMemo(
@@ -1906,7 +1906,7 @@ export function EditorVistagem({
                 <ol className="space-y-3 bg-[#f2f6f7] p-3">
                   {linhas.map((linha, indice) => {
                     const prazo = linha.etiqueta === "PRAZO";
-                    // Prazo e audiência da Trabalhista: o revisor é obrigatório (`revisorObrigatorio`).
+                    // Prazo, audiência e perícia da Trabalhista: o revisor é obrigatório (`revisorObrigatorio`).
                     const exigeRevisor = revisorObrigatorio(linha.etiqueta, linha.tarefa, areaDaPublicacao);
                     const tarefaId = catalogo.tarefas[linha.etiqueta].find((opcao) => opcao.nome === linha.tarefa)?.id ?? null;
                     // Regra da insolvência: só antecipa o Enviar com prazo marcado de 10 dias ou mais (como o servidor ao gravar).

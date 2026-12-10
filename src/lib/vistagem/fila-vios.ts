@@ -53,7 +53,7 @@ export interface TarefaDoLancamento {
   revisor: string | null;
   /**
    * O revisor fica na própria tarefa, junto com o responsável (`revisorFicaNaTarefa`: Sessão de Julgamento e
-   * audiências do Trabalhista). O robô junta os dois na tarefa lançada.
+   * audiências e perícias do Trabalhista). O robô junta os dois na tarefa lançada.
    */
   revisor_na_tarefa: boolean;
   observacao: string;
@@ -122,7 +122,7 @@ export interface PublicacaoParaFila {
   djen_id_comunicacao: number | null;
   teor: string | null;
   pasta_ci: string | null;
-  /** Área da publicação: nas audiências do Trabalhista o revisor vai na tarefa (`revisor_na_tarefa`). */
+  /** Área da publicação: nas audiências e perícias do Trabalhista o revisor vai na tarefa (`revisor_na_tarefa`). */
   escritorio_responsavel?: string | null;
   /** IDs de comunicação das outras publicações do mesmo grupo de duplicidade. */
   comunicacoes_equivalentes?: (number | string)[];

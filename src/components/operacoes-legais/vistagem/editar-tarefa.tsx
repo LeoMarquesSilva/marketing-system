@@ -161,7 +161,7 @@ function FormularioDaTarefa({
   const comFatal = prazo && !semPrazoProprio(fluxoDoTipo);
   const compromisso = tarefa.etiqueta === "COMPROMISSO";
   const comRevisor = tarefa.etiqueta !== "PROVIDENCIA";
-  // Prazo e audiência da Trabalhista: o revisor é obrigatório (`revisorObrigatorio`), como na vistagem.
+  // Prazo, audiência e perícia da Trabalhista: o revisor é obrigatório (`revisorObrigatorio`), como na vistagem.
   const areaDaPublicacao = dados.publicacao.escritorioResponsavel ?? dados.catalogo?.area ?? null;
   const exigeRevisor = revisorObrigatorio(tarefa.etiqueta, tarefa.tarefa, areaDaPublicacao);
   // SESSÃO DE JULGAMENTO: a data limite no VIOS pode ir além da data (a tarefa guarda o nome como está no VIOS).

@@ -204,8 +204,19 @@ export function DiaNaAgenda({ data, hoje }: { data: string | null; hoje: string 
  * Como a tarefa fica no VIOS, em ordem de data, como uma agenda: a pedida pela vistagem (destacada) e as que o fluxo
  * cria junto, com quem fica em cada uma. Depois do robô, é o que ele gravou, com o CI de cada tarefa.
  */
-export function AgendaNoVios({ item, fotos, hoje }: { item: AgendamentoResumo; fotos: Record<string, string>; hoje: string }) {
-  const agenda = agendaNoVios(item);
+export function AgendaNoVios({
+  item,
+  fotos,
+  hoje,
+  area = null,
+}: {
+  item: AgendamentoResumo;
+  fotos: Record<string, string>;
+  hoje: string;
+  /** Área da publicação: na audiência e na perícia da Trabalhista, o revisor fica na tarefa. */
+  area?: string | null;
+}) {
+  const agenda = agendaNoVios(item, area);
   // A Ciência e o Embargos repetidos (com o que ele cria) o robô cancela no VIOS: ficam riscados na lista.
   const repetidas = agenda.linhas.filter((linha) => linha.repetida).length;
   // Sempre começa aberta; recolher vale só para este cartão, enquanto a tela estiver aberta.
@@ -376,6 +387,7 @@ export function CartoesTarefas({
   hoje,
   onEditar,
   podeEditar,
+  area = null,
 }: {
   agendamentos: AgendamentoResumo[];
   comEnvio: boolean;
@@ -383,6 +395,8 @@ export function CartoesTarefas({
   hoje: string;
   onEditar?: (agendamento: AgendamentoResumo) => void;
   podeEditar?: (agendamento: AgendamentoResumo) => boolean;
+  /** Área da publicação: na audiência e na perícia da Trabalhista, o revisor fica na tarefa. */
+  area?: string | null;
 }) {
   if (!agendamentos.length) return <p className="px-4 pb-4 text-sm text-muted-foreground">Nenhuma tarefa nesta vistagem.</p>;
   const total = agendamentos.length;
@@ -502,7 +516,7 @@ export function CartoesTarefas({
                 </div>
               </dl>
 
-              <AgendaNoVios item={item} fotos={fotos} hoje={hoje} />
+              <AgendaNoVios item={item} fotos={fotos} hoje={hoje} area={area} />
             </div>
           </li>
         );

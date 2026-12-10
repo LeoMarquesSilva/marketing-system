@@ -265,7 +265,7 @@ function Comparacao({
               rotulo="Revisor"
               dica={
                 revisorFicaNaTarefa(item.tarefa, area)
-                  ? "Na Sessão de Julgamento e nas audiências do Trabalhista, o revisor fica na própria tarefa, junto com o responsável."
+                  ? "Na Sessão de Julgamento e nas audiências e perícias do Trabalhista, o revisor fica na própria tarefa, junto com o responsável."
                   : "O robô não devolve o revisor da tarefa. No VIOS, aparecem aqui as tarefas Revisar do fluxo e quem está nelas."
               }
               situacao={revisorNaTarefa ? "confere" : null}
@@ -339,7 +339,7 @@ export function CartoesCheck({
   agendamentos: AgendamentoResumo[];
   fotos: Record<string, string>;
   hoje: string;
-  /** Área da publicação: nas audiências do Trabalhista o revisor fica na tarefa (`revisorFicaNaTarefa`). */
+  /** Área da publicação: nas audiências e perícias do Trabalhista o revisor fica na tarefa (`revisorFicaNaTarefa`). */
   area?: string | null;
   onApontar?: (agendamento: AgendamentoResumo) => void;
 }) {
@@ -418,7 +418,7 @@ export function CartoesCheck({
               ) : null}
               <Comparacao item={item} comparacao={comparacao} fotos={fotos} hoje={hoje} area={area} />
               <DatasDoFluxo comparacao={comparacao} hoje={hoje} />
-              <AgendaNoVios item={item} fotos={fotos} hoje={hoje} />
+              <AgendaNoVios item={item} fotos={fotos} hoje={hoje} area={area} />
               {onApontar && comparacao.situacao === "diverge" ? (
                 <div className="flex justify-end">
                   <Button type="button" size="sm" variant="outline" onClick={() => onApontar(item)} className="border-amber-300 text-amber-900 hover:bg-amber-50">

@@ -61,9 +61,11 @@ function ordenar(a: LinhaNoVios, b: LinhaNoVios): number {
 /**
  * Como a tarefa fica no VIOS, em ordem de data: a pedida (Enviar, no Prazo) e as que o fluxo cria junto. Depois do
  * robô, são as tarefas gravadas, com o CI; antes, a previsão do fluxo com as datas e quem fica em cada uma.
+ * `area`: área da publicação (na audiência e na perícia da Trabalhista, o revisor fica na tarefa).
  */
 export function agendaNoVios(
-  item: Pick<AgendamentoResumo, "id" | "tarefa" | "data" | "hora" | "responsavel" | "revisor" | "enviarHoje" | "fluxoPrevisto" | "viosTarefas">
+  item: Pick<AgendamentoResumo, "id" | "tarefa" | "data" | "hora" | "responsavel" | "revisor" | "enviarHoje" | "fluxoPrevisto" | "viosTarefas">,
+  area: string | null = null
 ): AgendaNoVios {
   const aoConcluir = (item.fluxoPrevisto ?? []).filter((tarefa) => tarefa.quando === "conclusao").map((tarefa) => tarefa.nome);
   const gravadas = item.viosTarefas ?? [];
@@ -95,7 +97,7 @@ export function agendaNoVios(
     // Prazo apertado: o robô lança com o Enviar de hoje (o vistado já passou).
     data: item.enviarHoje ?? (item.data || null),
     hora: item.hora,
-    responsaveis: revisorFicaNaTarefa(item.tarefa) && item.revisor ? separarNomes(`${item.responsavel},${item.revisor}`).join(", ") : item.responsavel,
+    responsaveis: revisorFicaNaTarefa(item.tarefa, area) && item.revisor ? separarNomes(`${item.responsavel},${item.revisor}`).join(", ") : item.responsavel,
     principal: true,
     criadaPor: null,
     ci: null,

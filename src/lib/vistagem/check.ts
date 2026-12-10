@@ -130,7 +130,7 @@ function compararResponsavel(pedidoTexto: string, gravada: TarefaNoVios | null, 
 }
 
 /**
- * Sessão de Julgamento e audiência do Trabalhista (`revisorFicaNaTarefa`): o revisor está na tarefa que o robô gravou?
+ * Sessão de Julgamento, audiência e perícia do Trabalhista (`revisorFicaNaTarefa`): o revisor está na tarefa que o robô gravou?
  * Null nas outras tarefas e quando o robô não devolveu os responsáveis. Não vira divergência: o que o robô devolveu é
  * como a tarefa ficou no lançamento, e quem incluir o revisor depois, no VIOS, não apareceria aqui.
  */

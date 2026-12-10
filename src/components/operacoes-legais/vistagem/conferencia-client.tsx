@@ -769,6 +769,7 @@ function ItemConferencia({
               hoje={hoje}
               onEditar={setEditando}
               podeEditar={(agendamento) => podeEditarNaConferencia(publicacao.status, agendamento.envioStatus)}
+              area={publicacao.escritorioResponsavel}
             />
           </section>
         </div>

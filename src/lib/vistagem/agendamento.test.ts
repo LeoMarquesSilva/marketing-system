@@ -785,6 +785,46 @@ describe("revisor obrigatório na audiência da Trabalhista (pedido de 07/12/202
   });
 });
 
+describe("perícia da Trabalhista com as duas pessoas (pedido de 10/12/2026, 0010648-36)", () => {
+  it("o revisor fica na tarefa e é obrigatório, só na Trabalhista", () => {
+    expect(revisorFicaNaTarefa("PERÍCIA", "Trabalhista")).toBe(true);
+    expect(revisorObrigatorio("COMPROMISSO", "PERÍCIA", "Trabalhista")).toBe(true);
+    expect(revisorFicaNaTarefa("PERÍCIA", "Cível")).toBe(false);
+    expect(revisorObrigatorio("COMPROMISSO", "PERÍCIA", "Cível")).toBe(false);
+    expect(revisorFicaNaTarefa("PERÍCIA")).toBe(false);
+    // Prazo sobre o laudo segue a regra do Prazo (revisor no 2. REVISAR, não na tarefa).
+    expect(revisorFicaNaTarefa("MANIFESTAÇÃO SOBRE LAUDO PERICIAL", "Trabalhista")).toBe(false);
+    expect(revisorFicaNaTarefa("IMPUGNAÇÃO AO LAUDO", "Trabalhista")).toBe(false);
+  });
+
+  it("a vistagem não grava a perícia da Trabalhista sem revisor; com ele, grava", () => {
+    const contexto = {
+      tarefas: {
+        PRAZO: tarefasPermitidas(ETAPAS, "PRAZO"),
+        PROVIDENCIA: tarefasPermitidas(ETAPAS, "PROVIDENCIA"),
+        COMPROMISSO: tarefasPermitidas([...ETAPAS, { id: "990", nome: "PERÍCIA", etiquetas: [205] }], "COMPROMISSO"),
+      },
+      usuarios: USUARIOS,
+      ehDiaUtil: criarCalendario([]),
+      cadeiaDaTarefa: () => CADEIA_PADRAO,
+    };
+    const pericia = (revisor: string) => ({
+      etiqueta: "COMPROMISSO" as const,
+      tarefa: "PERÍCIA",
+      data: "2026-12-14",
+      hora: "09:00",
+      horaFim: "",
+      responsavel: "Advogada Exemplo",
+      revisor,
+      observacao: "",
+    });
+    const sem = validarAgendamentos([pericia("")], { ...contexto, area: "Trabalhista" });
+    expect(sem.ok).toBe(false);
+    if (!sem.ok) expect(sem.erros.join(" ")).toContain("na perícia da Trabalhista o revisor é obrigatório");
+    expect(validarAgendamentos([pericia("Revisor Exemplo")], { ...contexto, area: "Trabalhista" }).ok).toBe(true);
+  });
+});
+
 describe("nomesDasPessoas", () => {
   it("separa por vírgula e pelo ' + ' do Protocolar, sem repetir", () => {
     expect(nomesDasPessoas("Manoela Brisighello Angotti + Daniel Silva, Manoela Brisighello Angotti")).toEqual([

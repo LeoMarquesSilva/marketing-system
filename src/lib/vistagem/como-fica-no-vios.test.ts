@@ -76,6 +76,14 @@ describe("agendaNoVios", () => {
     expect(pedida({ tarefa: "AUDIÊNCIA UNA/INICIAL", responsavel: "Lorena Miranda", revisor: "Vanessa Sellani" })).toBe("Lorena Miranda");
   });
 
+  it("antes do robô: na audiência e na perícia da Trabalhista, com a área, as duas pessoas (pedido de 10/12/2026)", () => {
+    const pedida = (campos: Partial<AgendamentoResumo>, area: string) =>
+      agendaNoVios(agendamento(campos), area).linhas.find((linha) => linha.principal)?.responsaveis;
+    expect(pedida({ tarefa: "PERÍCIA", responsavel: "Vanessa Sellani", revisor: "Fernanda Arnoni" }, "Trabalhista")).toBe("Vanessa Sellani, Fernanda Arnoni");
+    expect(pedida({ tarefa: "AUDIÊNCIA UNA/INICIAL", responsavel: "Lorena Miranda", revisor: "Vanessa Sellani" }, "Trabalhista")).toBe("Lorena Miranda, Vanessa Sellani");
+    expect(pedida({ tarefa: "PERÍCIA", responsavel: "Vanessa Sellani", revisor: "Fernanda Arnoni" }, "Cível")).toBe("Vanessa Sellani");
+  });
+
   it("depois do robô: as tarefas gravadas, com o CI, e a pedida com o nome da vistagem", () => {
     const agenda = agendaNoVios(
       agendamento({
