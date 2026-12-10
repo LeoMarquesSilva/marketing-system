@@ -616,9 +616,9 @@ function LinhaDaAudiencia({ item, pessoas, contexto, aoAbrir }: { item: ComAlert
   const cancelada = a.situacao === "cancelada";
   // Prévia que veio da agenda do Outlook (convite do cliente): a linha em amarelo-claro, pedido de 30/11/2026.
   const previa = a.tipo === "previa";
-  // UNA, inicial e instrução com o fundo rosa-claro (pedido de 08/12/2026), para as audiências saltarem aos olhos no
-  // meio das perícias e sessões.
-  const audiencia = a.tipo === "una" || a.tipo === "inicial" || a.tipo === "instrucao";
+  // UNA, inicial, instrução e conciliação com o fundo rosa-claro (pedidos de 08/12 e 10/12/2026), para as audiências
+  // saltarem aos olhos no meio das perícias e sessões.
+  const audiencia = a.tipo === "una" || a.tipo === "inicial" || a.tipo === "instrucao" || a.tipo === "conciliacao";
   const cedo = alertas.some((x) => x.tipo === "cedo");
   return (
     <li className="border-b border-[#e6eef0] last:border-b-0">
