@@ -52,7 +52,7 @@ import { escritorioDaAreaDoProcesso, pastaAtiva } from "./triagem";
 import type { SugestaoTriagem } from "./sugestao-triagem";
 
 /** Chave pública do DataJud, publicada pelo CNJ em datajud-wiki.cnj.jus.br/api-publica/acesso (pode mudar: DATAJUD_API_KEY). */
-const CHAVE_PUBLICA_DATAJUD = "cDZHYzlZa0JadVREZDJCendQbXY6SkJlTzNjLV9TRENyQk1RdnFKZGRQdw==";
+const CHAVE_PUBLICA_DATAJUD = "TXpyMllLSUJIOW84aDU4bldtY2M6ZnQxaTN0WkxRcENaanQzWU9aRGw2dw==";
 
 async function comPrazo<T>(ms: number, tarefa: (sinal: AbortSignal) => Promise<T>): Promise<T> {
   const controle = new AbortController();
