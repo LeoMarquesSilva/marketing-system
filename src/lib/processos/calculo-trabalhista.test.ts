@@ -165,6 +165,14 @@ describe("limites e memória", () => {
     expect(memoria?.fases[2].indices[1]).toEqual({ nome: "Taxa legal somada (juros)", tipo: "percentual", valor: TAXA_LEGAL_ATE_OUTUBRO });
   });
 
+  it("ação ajuizada depois do último índice: valor da causa nominal, com aviso", () => {
+    const memoria = memoriaTrabalhista(tabelaFicticia(), { valorDaCausa: 1000, ajuizamento: "2024-11-11", risco: null, hoje: "2024-11-20", indicesAte: "2024-10-01" });
+    expect(memoria?.ate).toBe("2024-10-31");
+    expect(memoria?.valorDaCausa?.totalGeral).toBe(1000);
+    expect(memoria?.fases).toEqual([]);
+    expect(memoria?.avisos).toEqual(["Ação ajuizada depois do último índice publicado (31/10/2024): o valor da causa ainda não tem atualização."]);
+  });
+
   it("sem a data do ajuizamento ou sem índices, não calcula", () => {
     const entrada = { valorDaCausa: 1000, ajuizamento: null, risco: null, hoje: "2024-10-31", indicesAte: "2024-10-01" };
     expect(memoriaTrabalhista(tabelaFicticia(), entrada)).toBeNull();
