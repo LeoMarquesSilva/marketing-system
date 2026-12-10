@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -14,6 +15,7 @@ import {
   Download,
   FileSearch,
   FileSpreadsheet,
+  FileText,
   FolderInput,
   FolderSearch,
   Landmark,
@@ -24,6 +26,7 @@ import {
   Upload,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import type { EntradaDetalhe, EntradaResumo, EnvioDaLinha, ItemDaEntrada, PreviaDaEntrada } from "@/lib/processos/entrada-server";
 import type { PrazoDoProcesso } from "@/lib/processos/prazos-server";
@@ -33,8 +36,17 @@ import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Campo, CabecalhoLista, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, campoClasse, type TomSelo } from "../vistagem/ui";
 import { AcessoProcessos } from "./acesso-processos";
+import { AgenteDasFalhas } from "./falhas-robo-painel";
 import { PainelPrazos, dataBr } from "./prazos-painel";
-import { formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
+import { abrirAutos, formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
+import { VisualizadorAutos } from "./visualizador-autos";
+import type { AutosDoProcesso } from "@/lib/processos/autos-types";
+
+/** A ficha abre num painel por cima da lista; o código dela só carrega quando alguém abre. */
+const FichaNoPainel = dynamic(() => import("./ficha-client").then((modulo) => modulo.FichaNoPainel), {
+  ssr: false,
+  loading: () => <Carregando rotulo="Abrindo a ficha" />,
+});
 
 /**
  * Entrada de cliente novo (ou carteira transferida): a lista de processos do cliente vira cadastro, cada processo
@@ -363,6 +375,7 @@ function Entrada({ id }: { id: string }) {
   const [progresso, setProgresso] = useState("");
   const [selecao, setSelecao] = useState<Set<string>>(new Set());
   const [aberto, setAberto] = useState<string | null>(null);
+  const [ficha, setFicha] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
   const [area, setArea] = useState("");
   const [situacao, setSituacao] = useState("");
@@ -603,6 +616,8 @@ function Entrada({ id }: { id: string }) {
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
       {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
 
+      <AgenteDasFalhas entradaId={id} dias={60} recolhido onPedidos={() => void carregar()} />
+
       <BarraAba
         resumo={
           <span>
@@ -686,11 +701,29 @@ function Entrada({ id }: { id: string }) {
                 }}
                 onFeito={setFeito}
                 onPrazos={(prazos) => setEntrada((atual) => (atual ? { ...atual, itens: atual.itens.map((linha) => (linha.id === item.id ? { ...linha, prazos } : linha)) } : atual))}
+                onFicha={setFicha}
               />
             ))}
           </ul>
         )}
       </Painel>
+
+      <VisualizadorAutos />
+      <Sheet
+        open={Boolean(ficha)}
+        onOpenChange={(aberta) => {
+          if (aberta) return;
+          setFicha(null);
+          // O que se aprovou ou mudou na ficha volta para a linha (sugestões a conferir, ação, prazos).
+          void carregar();
+        }}
+      >
+        <SheetContent semFechar className="max-w-[min(1280px,100vw)] overflow-y-auto bg-[#f4f7f8] p-3 sm:p-4" aria-describedby={undefined}>
+          <SheetTitle className="sr-only">Ficha do processo</SheetTitle>
+          <SheetDescription className="sr-only">A ficha do processo por cima da entrada; feche para voltar à lista.</SheetDescription>
+          {ficha ? <FichaNoPainel id={ficha} de="entrada" onFechar={() => setFicha(null)} /> : null}
+        </SheetContent>
+      </Sheet>
 
       <DialogoEnvio aberto={envio} ocupado={etapa === "enviar"} itens={itens.filter((item) => selecao.has(item.id))} onFechar={() => setEnvio(false)} onEnviar={(tipoAcao) => void enviar(tipoAcao)} />
     </div>
@@ -707,6 +740,7 @@ function LinhaDaEntrada({
   onAlterar,
   onFeito,
   onPrazos,
+  onFicha,
 }: {
   item: ItemDaEntrada;
   areas: string[];
@@ -717,6 +751,7 @@ function LinhaDaEntrada({
   onAlterar: (corpo: Record<string, unknown>) => Promise<void>;
   onFeito: (mensagem: string) => void;
   onPrazos: (prazos: PrazoDoProcesso[]) => void;
+  onFicha: (processoId: string) => void;
 }) {
   const [pendencia, setPendencia] = useState(item.pendencia ?? "");
   const abertos = prazosAbertos(item.prazos);
@@ -726,6 +761,12 @@ function LinhaDaEntrada({
   const selo = envio ? ENVIO[envio.situacao] : null;
   const partes = [item.dadosOriginais.autor, item.dadosOriginais.reu].filter((valor): valor is string => typeof valor === "string" && Boolean(valor)).join(" × ");
   const pode = valido(item);
+  // Clique simples abre a ficha no painel; com Cmd/Ctrl (ou o botão do meio), a página inteira numa aba nova.
+  const abrirFicha = (evento: React.MouseEvent, processoId: string) => {
+    if (evento.metaKey || evento.ctrlKey || evento.shiftKey || evento.button !== 0) return;
+    evento.preventDefault();
+    onFicha(processoId);
+  };
 
   return (
     <li className={cn(escolhida && "bg-[#f2fbfb]")}>
@@ -739,7 +780,7 @@ function LinhaDaEntrada({
             <span className="flex items-center gap-1.5 text-sm font-semibold tabular-nums text-[#10293a]">
               <span className={cn("size-2 shrink-0 rounded-full", COR[item.cor] ?? "bg-slate-300")} title={`${item.cor} na lista do cliente`} />
               {item.processoId ? (
-                <Link href={fichaDaLinha(item.processoId)} className="hover:underline" title="Abrir a ficha do processo (o que a IA leu, sugestões e prazos)">
+                <Link href={fichaDaLinha(item.processoId)} onClick={(evento) => abrirFicha(evento, item.processoId as string)} className="hover:underline" title="Abrir a ficha do processo (o que a IA leu, sugestões e prazos)">
                   {item.cnj ?? item.numeroOriginal ?? "Sem número"}
                 </Link>
               ) : (
@@ -771,7 +812,7 @@ function LinhaDaEntrada({
             <SituacaoDaLeitura item={item} />
           )}
           {item.processoId && item.sugestoesAConferir ? (
-            <Link href={fichaDaLinha(item.processoId)} className="mt-0.5 block font-medium text-[#347796] hover:underline">
+            <Link href={fichaDaLinha(item.processoId)} onClick={(evento) => abrirFicha(evento, item.processoId as string)} className="mt-0.5 block font-medium text-[#347796] hover:underline">
               {item.sugestoesAConferir} sugest{item.sugestoesAConferir === 1 ? "ão" : "ões"} a conferir na ficha →
             </Link>
           ) : null}
@@ -875,7 +916,15 @@ function LinhaDaEntrada({
                     "—"
                   )}
                 </Dado>
-                <Dado rotulo="Autos">{item.autos.documentos ? `${item.autos.documentos} documento${item.autos.documentos === 1 ? "" : "s"} baixado${item.autos.documentos === 1 ? "" : "s"}` : item.autos.pedidoAberto ? "Na fila do robô" : "Não baixados"}</Dado>
+                <Dado rotulo="Autos">
+                  {item.autos.documentos && item.processoId ? (
+                    <BotaoDosAutos processoId={item.processoId} documentos={item.autos.documentos} onErro={onFeito} />
+                  ) : item.autos.pedidoAberto ? (
+                    "Na fila do robô"
+                  ) : (
+                    "Não baixados"
+                  )}
+                </Dado>
                 {typeof item.dadosOriginais.observacao === "string" && item.dadosOriginais.observacao ? <Dado rotulo="Observação do cliente">{item.dadosOriginais.observacao}</Dado> : null}
                 {envio?.pastaCi ? <Dado rotulo="Pasta aberta">CI {String(envio.pastaCi)}</Dado> : null}
                 {envio?.erro ? (
@@ -886,7 +935,7 @@ function LinhaDaEntrada({
               </dl>
               {item.processoId ? (
                 <Button asChild size="sm" className="w-full">
-                  <Link href={fichaDaLinha(item.processoId)}>
+                  <Link href={fichaDaLinha(item.processoId)} onClick={(evento) => abrirFicha(evento, item.processoId as string)}>
                     Abrir a ficha
                     {item.sugestoesAConferir ? <span className="ml-1 rounded-full bg-white/20 px-1.5 text-xs">{item.sugestoesAConferir} a conferir</span> : null}
                   </Link>
@@ -959,6 +1008,65 @@ function DialogoEnvio({
         </Campo>
       </div>
     </DialogoAcao>
+  );
+}
+
+/**
+ * Os autos baixados do processo, para conferir antes de salvar: abre o PDF numa janela por cima da entrada (um
+ * documento, direto; mais de um, a lista para escolher).
+ */
+function BotaoDosAutos({ processoId, documentos, onErro }: { processoId: string; documentos: number; onErro: (mensagem: string) => void }) {
+  const [lista, setLista] = useState<AutosDoProcesso["documentos"] | null>(null);
+  const [abrindo, setAbrindo] = useState(false);
+  const abrir = async (documentoId: string) => {
+    setAbrindo(true);
+    try {
+      await abrirAutos(documentoId);
+    } catch (falha) {
+      onErro(mensagemDeErro(falha));
+    } finally {
+      setAbrindo(false);
+    }
+  };
+  const verAutos = async () => {
+    setAbrindo(true);
+    try {
+      const { autos } = await processosApi.get<{ autos: AutosDoProcesso }>(`/${processoId}/autos`);
+      const disponiveis = autos.documentos.filter((documento) => !documento.arquivoRemovidoEm);
+      if (!disponiveis.length) {
+        onErro("O PDF dos autos não está mais guardado: peça os autos de novo para ver.");
+        return;
+      }
+      if (disponiveis.length === 1) await abrirAutos(disponiveis[0].id);
+      else setLista(disponiveis);
+    } catch (falha) {
+      onErro(mensagemDeErro(falha));
+    } finally {
+      setAbrindo(false);
+    }
+  };
+  return (
+    <span className="block space-y-1.5">
+      <span className="flex flex-wrap items-center gap-2">
+        <span>
+          {documentos} documento{documentos === 1 ? "" : "s"} baixado{documentos === 1 ? "" : "s"}
+        </span>
+        <Button size="sm" variant="outline" disabled={abrindo} onClick={() => void verAutos()}>
+          {abrindo ? <LoaderCircle className="animate-spin" /> : <FileText />} Ver os autos
+        </Button>
+      </span>
+      {lista && lista.length > 1 ? (
+        <span className="block divide-y divide-[#e6eef0] rounded-md border border-[#e6eef0]">
+          {lista.map((documento) => (
+            <button key={documento.id} type="button" className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-[#f2fbfb]" onClick={() => void abrir(documento.id)}>
+              <FileText className="size-3.5 shrink-0 text-[#3e84a8]" aria-hidden />
+              <span className="min-w-0 flex-1 truncate">{documento.nome}</span>
+              {documento.paginas ? <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{documento.paginas} p.</span> : null}
+            </button>
+          ))}
+        </span>
+      ) : null}
+    </span>
   );
 }
 

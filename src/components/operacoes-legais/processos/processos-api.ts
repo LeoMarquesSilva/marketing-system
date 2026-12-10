@@ -99,13 +99,15 @@ export interface PdfParaAbrir {
   pagina: number | null;
 }
 
-let visualizador: ((pdf: PdfParaAbrir) => void) | null = null;
+/** Os visualizadores montados, o último por cima (a ficha aberta no painel sobre a entrada vem depois da entrada). */
+const visualizadores: ((pdf: PdfParaAbrir) => void)[] = [];
 
-/** O visualizador da ficha se registra aqui; devolve a função que desfaz o registro. */
+/** O visualizador da tela se registra aqui; devolve a função que desfaz o registro. */
 export function registrarVisualizador(abrir: (pdf: PdfParaAbrir) => void): () => void {
-  visualizador = abrir;
+  visualizadores.push(abrir);
   return () => {
-    if (visualizador === abrir) visualizador = null;
+    const posicao = visualizadores.lastIndexOf(abrir);
+    if (posicao >= 0) visualizadores.splice(posicao, 1);
   };
 }
 
@@ -114,6 +116,7 @@ export function registrarVisualizador(abrir: (pdf: PdfParaAbrir) => void): () =>
  * nele (o navegador embutido do app não abre aba nova); sem ele, em aba nova ou, bloqueada, na própria aba.
  */
 export async function abrirAutos(documentoId: string, pagina?: number | null): Promise<void> {
+  const visualizador = visualizadores.at(-1);
   if (visualizador) {
     const { url } = await processosApi.get<{ url: string }>(`/autos/documentos/${documentoId}`);
     visualizador({ url, pagina: pagina ?? null });
