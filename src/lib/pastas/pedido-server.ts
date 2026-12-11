@@ -14,6 +14,7 @@ import {
   type AjustesDaCapa,
   type CapaDoDataJud,
   type DefinicaoDoCampo,
+  type ParteParaOVios,
   type PedidoDeAbertura,
 } from "@/lib/vistagem/capa-abertura";
 import { capaDosDados, capaNoDataJud, ESPERA_DATAJUD_ROBO_MS, grupoDoCliente, listasDaCapa, type CapaSemListas } from "@/lib/vistagem/capa-abertura-server";
@@ -260,7 +261,10 @@ async function capaDoPedidoComListas(linha: Linha, fresco: boolean, esperarDataJ
  * envio automático só manda o que ainda não foi ao robô: o que voltou dele (erro, tirado, devolvido pelo Check) a
  * controladoria manda de novo no botão.
  */
-export async function mandarAoRobo(id: string, { autor, automatico }: { autor: string; automatico: boolean }): Promise<RoboDoPedido | null> {
+export async function mandarAoRobo(
+  id: string,
+  { autor, automatico, partes }: { autor: string; automatico: boolean; partes?: ParteParaOVios[] }
+): Promise<RoboDoPedido | null> {
   const linha = await lerPedidoDoBanco(id);
   if (linha.status !== "pendente") return null;
   const anterior = (linha.robo as RoboDoPedido | null) ?? null;
@@ -334,7 +338,7 @@ export async function mandarAoRobo(id: string, { autor, automatico }: { autor: s
   const grupo = `pastas:${id}:${Date.now()}`;
   const aberturaId = await enfileirarAberturaDePasta({
     pedidoId: id,
-    capa: clienteCpfCnpj ? { ...paraOVios, clienteCpfCnpj } : paraOVios,
+    capa: { ...paraOVios, ...(clienteCpfCnpj ? { clienteCpfCnpj } : {}), ...(partes?.length ? { partes } : {}) },
     autor,
     data: paraDataVios(hoje),
     simular: false,

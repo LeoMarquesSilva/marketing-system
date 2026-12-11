@@ -22,6 +22,13 @@ import { mensagemDeErro, processosApi } from "./processos-api";
 const opcoesDe = (nomes: string[], atual?: string | null): OpcaoSeletor[] =>
   [...new Set([...(atual ? [atual] : []), ...nomes])].map((nome) => ({ valor: nome, rotulo: nome }));
 
+/** 11144477735 → 111.444.777-35; 14 dígitos → CNPJ com máscara. */
+function formatarDocumento(digitos: string) {
+  if (digitos.length === 11) return digitos.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  if (digitos.length === 14) return digitos.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, "$1.$2.$3/$4-$5");
+  return digitos;
+}
+
 /* ------------------------------------------------------------------------------------- responsáveis por área */
 
 export function ResponsaveisPorArea({ entradaId, versao, onFeito }: { entradaId: string; versao: number; onFeito: (mensagem: string) => void }) {
@@ -424,6 +431,30 @@ export function DialogoConferencia({
               </p>
             ) : null}
           </section>
+
+          {!temPasta ? (
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold text-[#10293a]">Partes que entram na pasta</h3>
+              <p className="text-xs text-muted-foreground">
+                O cliente entra pelo polo da capa. As demais o robô acha no VIOS pelo CPF/CNPJ (quem não existe é cadastrado) ou, sem documento, pelo nome igual; o que não der para achar fica como aviso para incluir à mão.
+              </p>
+              {conferencia.partes.length ? (
+                <ul className="grid gap-1.5 sm:grid-cols-2">
+                  {conferencia.partes.map((parte) => (
+                    <li key={`${parte.polo}:${parte.nome}`} className="rounded-md border border-[#e6eef0] px-3 py-2">
+                      <p className="font-medium text-[#10293a]">{parte.nome}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {parte.polo === "Ativo" ? "Polo ativo" : parte.polo === "Passivo" ? "Polo passivo" : "Terceiro"} · {parte.cpf_cnpj ? formatarDocumento(parte.cpf_cnpj) : "sem CPF/CNPJ"}
+                        {parte.origem === "ia" ? " · lida pela IA nos autos" : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-muted-foreground">Nenhuma parte no cadastro nem lida nos autos: só o cliente entra.</p>
+              )}
+            </section>
+          ) : null}
 
           {!temPasta ? (
             <section className="space-y-3">
