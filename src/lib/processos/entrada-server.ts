@@ -3,7 +3,7 @@ import "server-only";
 import * as XLSX from "xlsx";
 import { alterarPedido, criarPedido, mandarAoRobo } from "@/lib/pastas/pedido-server";
 import type { RoboDoPedido } from "@/lib/pastas/tipos";
-import { montarCapa, ehChaveDaCapa, type AjustesDaCapa, type CampoDaCapa, type ChaveDaCapa, type ClienteDoVios } from "@/lib/vistagem/capa-abertura";
+import { montarCapa, ehChaveDaCapa, type AjustesDaCapa, type CampoDaCapa, type ChaveDaCapa, type ClienteDoVios, type VinculoParaOVios } from "@/lib/vistagem/capa-abertura";
 import { capaDosDados, listasDaCapa, parDoGrupoNaArea } from "@/lib/vistagem/capa-abertura-server";
 import { enfileirarSintese } from "@/lib/vistagem/sama";
 import { hojeEmSaoPaulo } from "@/lib/vistagem/server";
@@ -15,6 +15,10 @@ import { COLUNAS_SUGESTAO, paraSugestao } from "./autos-server";
 import { campoPorChave, textoDoValor } from "./campos";
 import { completarCapa } from "./capa-server";
 import { classeEhRito } from "./classe";
+import { reparticaoAtual, repartirResponsaveis } from "./entrada-responsaveis";
+import { subtipoNoVios, sugerirVinculo, tipoNoVios, type LinhaParaVinculo } from "./entrada-vinculos";
+import { TIPOS_VINCULO, type TipoVinculo } from "./vinculos";
+import { vincular } from "./vinculos-server";
 import type { ValorDeCampo } from "./autos-types";
 import { decidirSugestao } from "./sugestoes-server";
 import {
@@ -542,6 +546,103 @@ export interface ItemDaEntrada {
   /** A leitura de entrada pela IA (etapa 3, ou automática quando os autos chegam); null = ainda não lida. */
   leitura: { lidoEm: string; erro: string | null; prazos: number; sugestoes: number; aviso: string | null } | null;
   prazos: PrazoDoProcesso[];
+  /** O processo principal deste (recurso, incidente, cumprimento, dependente): o vínculo gravado ou o sugerido. */
+  vinculo: VinculoDaLinha | null;
+}
+
+export interface VinculoDaLinha {
+  /** CNJ do principal, com máscara. */
+  principal: string;
+  /** A linha da entrada do principal, quando ele está na mesma lista. */
+  linhaDoPrincipal: number | null;
+  tipo: TipoVinculo;
+  motivo: string;
+  /** Já gravado nos vínculos do cadastro (não é só sugestão). */
+  confirmado: boolean;
+  /** A pasta do principal no VIOS (CI), para o robô ligar a pasta nova a ela. */
+  pastaDoPrincipal: string | null;
+}
+
+/** "Outros números" de cada processo: os do cadastro e os que a IA leu nos autos (sugestões ainda não decididas). */
+async function outrosNumerosDosProcessos(ids: string[]): Promise<Map<string, unknown[]>> {
+  const mapa = new Map<string, unknown[]>();
+  const juntar = (id: string, valor: unknown) => {
+    if (valor === null || valor === undefined || valor === "") return;
+    mapa.set(id, [...(mapa.get(id) ?? []), ...(Array.isArray(valor) ? valor : [valor])]);
+  };
+  for (const lote of emLotes(ids, 200)) {
+    const [processos, sugestoes] = await Promise.all([
+      db().from("proc_processos").select("id, outros_numeros").in("id", lote),
+      db().from("proc_sugestoes").select("processo_id, valor").in("processo_id", lote).eq("campo", "outros_numeros").eq("situacao", "pendente"),
+    ]);
+    if (processos.error) falhou("ler os outros números", processos.error);
+    if (sugestoes.error) falhou("ler os outros números sugeridos", sugestoes.error);
+    for (const linha of processos.data ?? []) juntar(String(linha.id), linha.outros_numeros);
+    for (const linha of sugestoes.data ?? []) juntar(String(linha.processo_id), (linha.valor as { valor?: unknown } | null)?.valor);
+  }
+  return mapa;
+}
+
+/** Os vínculos já gravados no cadastro em que o processo é o vinculado: o CNJ do principal (dígitos) e o tipo. */
+async function principaisGravados(ids: string[]): Promise<Map<string, { principal: string; tipo: TipoVinculo }>> {
+  const mapa = new Map<string, { principal: string; tipo: TipoVinculo }>();
+  const ligacoes: Linha[] = [];
+  for (const lote of emLotes(ids, 200)) {
+    const { data, error } = await db().from("proc_vinculos").select("vinculado_id, principal_id, tipo").in("vinculado_id", lote);
+    if (error) {
+      if (/proc_vinculos/i.test(error.message)) return mapa;
+      falhou("ler os vínculos", error);
+    }
+    ligacoes.push(...((data ?? []) as Linha[]));
+  }
+  const cnjs = new Map<string, string>();
+  for (const lote of emLotes([...new Set(ligacoes.map((linha) => String(linha.principal_id)))], 200)) {
+    const { data, error } = await db().from("proc_processos").select("id, cnj").in("id", lote);
+    if (error) falhou("ler os processos principais", error);
+    for (const linha of data ?? []) if (linha.cnj) cnjs.set(String(linha.id), digitos(linha.cnj));
+  }
+  for (const linha of ligacoes) {
+    const principal = cnjs.get(String(linha.principal_id));
+    if (principal) mapa.set(String(linha.vinculado_id), { principal, tipo: linha.tipo as TipoVinculo });
+  }
+  return mapa;
+}
+
+/**
+ * O vínculo de cada linha da entrada com o processo principal: o já gravado nos vínculos do cadastro ou o sugerido pela
+ * classe e pelos números de outros processos lidos nos autos (`sugerirVinculo`), com a pasta do principal no VIOS.
+ */
+async function vinculosDasLinhas(itens: Linha[], pastasConhecidas?: Map<string, PastaSioe[]>, soDoItem?: string): Promise<Map<string, VinculoDaLinha>> {
+  const todos = itens.filter((item) => item.processo_id && item.cnj && item.repetida_de === null);
+  // Na conferência de uma linha, só ela é lida (as outras servem de mapa da entrada).
+  const validos = soDoItem ? todos.filter((item) => String(item.id) === soDoItem) : todos;
+  const ids = [...new Set(validos.map((item) => String(item.processo_id)))];
+  const resultado = new Map<string, VinculoDaLinha>();
+  if (!ids.length) return resultado;
+  const entrada = new Map<string, LinhaParaVinculo>(todos.map((item) => [digitos(item.cnj), { cnj: digitos(item.cnj), linha: Number(item.linha), classe: (item.classe as string | null) ?? null }]));
+  const [outros, gravados] = await Promise.all([outrosNumerosDosProcessos(ids), principaisGravados(ids)]);
+  const porItem = new Map<string, Omit<VinculoDaLinha, "pastaDoPrincipal">>();
+  for (const item of validos) {
+    const processoId = String(item.processo_id);
+    const gravado = gravados.get(processoId);
+    if (gravado) {
+      porItem.set(String(item.id), { principal: gravado.principal, linhaDoPrincipal: entrada.get(gravado.principal)?.linha ?? null, tipo: gravado.tipo, motivo: "Vínculo gravado no cadastro.", confirmado: true });
+      continue;
+    }
+    const sugestao = sugerirVinculo(entrada.get(digitos(item.cnj)) as LinhaParaVinculo, outros.get(processoId) ?? [], entrada);
+    if (sugestao) porItem.set(String(item.id), { ...sugestao, confirmado: false });
+  }
+  const pastas = new Map(pastasConhecidas ?? []);
+  const faltam = [...new Set([...porItem.values()].map((vinculo) => vinculo.principal))].filter((cnj) => !pastas.has(cnj));
+  if (faltam.length) {
+    for (const [cnj, lista] of await buscarPastasPorCnj(faltam).catch(() => new Map<string, PastaSioe[]>())) pastas.set(cnj, lista);
+  }
+  for (const [itemId, vinculo] of porItem) {
+    const lista = pastas.get(vinculo.principal) ?? [];
+    const pasta = lista.find(pastaAtiva) ?? lista[0] ?? null;
+    resultado.set(itemId, { ...vinculo, principal: mascararCnj(vinculo.principal), pastaDoPrincipal: pasta ? String(pasta.ci) : null });
+  }
+  return resultado;
 }
 
 export interface EntradaDetalhe extends Omit<EntradaResumo, "itens" | "porSituacao" | "autos"> {
@@ -596,6 +697,10 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
       return new Map<string, PastaSioe[]>();
     }),
   ]);
+  const vinculos = await vinculosDasLinhas(itens, pastas).catch((erro: unknown) => {
+    console.error("[processos] vínculos da entrada:", erro instanceof Error ? erro.message : erro);
+    return new Map<string, VinculoDaLinha>();
+  });
   const pastaDoItem = (cnj: unknown): ItemDaEntrada["pastaVios"] => {
     const lista = pastas.get(digitos(cnj)) ?? [];
     const pasta = lista.find(pastaAtiva) ?? lista[0];
@@ -674,6 +779,7 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
           return { documentos: doProcesso?.documentos ?? 0, pedidoAberto: estado === "na_fila", estado };
         })(),
         prazos: processoId ? prazos.get(processoId) ?? [] : [],
+        vinculo: vinculos.get(String(item.id)) ?? null,
       };
     }),
   };
@@ -902,7 +1008,11 @@ async function idDoUsuario(authUserId: string): Promise<string | null> {
  * feriados, revisor). Não há publicação: as tarefas levam o motivo do prazo na observação. Se o processo já tem pasta
  * no VIOS, só as tarefas vão.
  */
-export async function enviarItemAoRobo(itemId: string, ator: Ator, opcoes: { acao?: string | null; ajustes?: AjustesDaCapa } = {}): Promise<EnvioDaLinha> {
+export async function enviarItemAoRobo(
+  itemId: string,
+  ator: Ator,
+  opcoes: { acao?: string | null; ajustes?: AjustesDaCapa; vinculo?: VinculoParaOVios | null } = {}
+): Promise<EnvioDaLinha> {
   const item = await lerItem(itemId);
   if (!item.processo_id || !item.cnj) throw new ProcessosError("A linha não tem processo válido.", 422);
   if (!item.area_confirmada_em) throw new ProcessosError("Confirme a área antes de mandar ao robô.", 422);
@@ -997,6 +1107,7 @@ export async function enviarItemAoRobo(itemId: string, ator: Ator, opcoes: { aca
       autor: atorPastas.nome,
       automatico: false,
       partes: partes.map(({ nome, cpf_cnpj, polo }) => ({ nome, cpf_cnpj, polo })),
+      vinculo: opcoes.vinculo ?? null,
     });
     envio = {
       situacao: robo?.situacao === "fila" ? "fila" : robo?.situacao === "feito" ? "feito" : robo?.situacao === "erro" ? "erro" : "pendente",
@@ -1220,6 +1331,8 @@ export interface ResponsaveisDaArea {
   responsavel: string | null;
   revisor: string | null;
   preenchidos: number;
+  /** Quantos processos sem pasta cada pessoa tem como responsável (mais de uma = carteira repartida). */
+  reparticao: { nome: string; processos: number }[];
   /** O par das pastas vivas do grupo do cliente nesta área do VIOS (sugestão). */
   sugerido: { responsavel: string | null; revisor: string | null; pastas: number } | null;
   /** Usuários da área no catálogo do VIOS (os nomes que o robô aceita). */
@@ -1285,6 +1398,7 @@ export async function responsaveisDaEntrada(entradaId: string): Promise<Responsa
         responsavel: maisComum(semPasta.map((processo) => (processo.advogado_responsavel as string | null) ?? null)),
         revisor: maisComum(semPasta.map((processo) => primeiroAuxiliar(processo))),
         preenchidos: semPasta.filter((processo) => processo.advogado_responsavel && primeiroAuxiliar(processo)).length,
+        reparticao: reparticaoAtual(semPasta.map((processo) => (processo.advogado_responsavel as string | null) ?? null)),
         sugerido: par ? { responsavel: par.responsavel, revisor: par.auxiliar, pastas: par.pastas } : null,
         usuarios: (opcoes?.usuarios ?? []).map((usuario) => usuario.nome).sort((a, b) => a.localeCompare(b, "pt-BR")),
       };
@@ -1294,18 +1408,22 @@ export async function responsaveisDaEntrada(entradaId: string): Promise<Responsa
 
 /**
  * Define de uma vez o advogado responsável e o revisor de todos os processos da área ainda sem pasta (o pré-cadastro da
- * pasta) e dos prazos deles que ainda não foram ao robô: o prazo sem responsável, ou com o par anterior da área, recebe o
- * novo; o que alguém escolheu à mão fica como está.
+ * pasta) e dos prazos deles que ainda não foram ao robô: o prazo sem responsável, ou com o par anterior do processo ou da
+ * área, recebe o novo; o que alguém escolheu à mão fica como está. Com várias pessoas, a carteira é repartida igualmente
+ * entre elas (`repartirResponsaveis`), e o revisor é o fixo ou o colega seguinte da lista (rodízio).
  */
 export async function definirResponsaveisDaArea(
   entradaId: string,
   area: string,
-  escolha: { responsavel: string | null; revisor: string | null },
+  escolha: { responsaveis: string[]; revisor: string | null; rodizio?: boolean },
   ator: Ator
-): Promise<{ processos: number; prazos: number }> {
-  const responsavel = escolha.responsavel?.trim() || null;
+): Promise<{ processos: number; prazos: number; reparticao: { nome: string; processos: number }[] }> {
+  const pessoas = [...new Set(escolha.responsaveis.map((nome) => nome.trim()).filter(Boolean))].slice(0, 20);
   const revisor = escolha.revisor?.trim() || null;
-  if (!responsavel || !revisor) throw new ProcessosError("Escolha o advogado responsável e o revisor.", 400);
+  if (!pessoas.length) throw new ProcessosError("Escolha o advogado responsável.", 400);
+  if (escolha.rodizio ? pessoas.length < 2 : !revisor) {
+    throw new ProcessosError(escolha.rodizio ? "O rodízio de revisor precisa de ao menos duas pessoas." : "Escolha o revisor.", 400);
+  }
   const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && item.area === area);
   const processos = await processosDasLinhas([...new Set(itens.map((item) => String(item.processo_id)))]);
   const semPasta = await processosSemPasta(itens, processos);
@@ -1313,10 +1431,18 @@ export async function definirResponsaveisDaArea(
     responsavel: maisComum(semPasta.map((processo) => (processo.advogado_responsavel as string | null) ?? null)),
     revisor: maisComum(semPasta.map((processo) => primeiroAuxiliar(processo))),
   };
+  const pares = repartirResponsaveis(
+    semPasta.map((processo) => ({ id: String(processo.id), responsavel: (processo.advogado_responsavel as string | null) ?? null, revisor: primeiroAuxiliar(processo) })),
+    pessoas,
+    escolha.rodizio ? "rodizio" : { fixo: revisor as string }
+  );
+  const antesDoProcesso = new Map<string, { responsavel: string | null; revisor: string | null }>();
   let alterados = 0;
   for (const processo of semPasta) {
     const id = String(processo.id);
+    const { responsavel, revisor } = pares.get(id) as { responsavel: string; revisor: string };
     const antes = { responsavel: (processo.advogado_responsavel as string | null) ?? null, revisor: primeiroAuxiliar(processo) };
+    antesDoProcesso.set(id, antes);
     if (antes.responsavel === responsavel && antes.revisor === revisor) continue;
     const { error } = await db().from("proc_processos").update({ advogado_responsavel: responsavel, auxiliares: [revisor] }).eq("id", id).is("ci", null);
     if (error) falhou("gravar os responsáveis do processo", error);
@@ -1324,15 +1450,20 @@ export async function definirResponsaveisDaArea(
     if (antes.revisor !== revisor) await registrarNoHistorico(id, "auxiliares", antes.revisor, revisor, ator);
     alterados += 1;
   }
-  // Os prazos ainda não enviados: o vazio e o que tinha o par anterior da área recebem o novo.
+  // Os prazos ainda não enviados dos processos sem pasta: o vazio e o que tinha o par anterior (do processo ou da área)
+  // recebem o novo par do processo.
   let prazos = 0;
-  const todosOsPrazos = await prazosDosProcessos([...processos.keys()]);
-  for (const lista of todosOsPrazos.values()) {
+  const todosOsPrazos = await prazosDosProcessos([...pares.keys()]);
+  for (const [processoId, lista] of todosOsPrazos) {
+    const par = pares.get(processoId);
+    if (!par) continue;
+    const { responsavel, revisor } = par;
+    const antes = antesDoProcesso.get(processoId);
     for (const prazo of lista) {
       if (!["sugerido", "aceito"].includes(prazo.situacao)) continue;
       if (prazo.envio && ["fila", "feito"].includes(String((prazo.envio as Linha).situacao))) continue;
-      const trocaResponsavel = !prazo.responsavel || prazo.responsavel === anterior.responsavel;
-      const trocaRevisor = !prazo.revisor || prazo.revisor === anterior.revisor;
+      const trocaResponsavel = !prazo.responsavel || prazo.responsavel === anterior.responsavel || prazo.responsavel === antes?.responsavel;
+      const trocaRevisor = !prazo.revisor || prazo.revisor === anterior.revisor || prazo.revisor === antes?.revisor;
       if (!trocaResponsavel && !trocaRevisor) continue;
       const novo = { ...(trocaResponsavel ? { responsavel } : {}), ...(trocaRevisor ? { revisor } : {}) };
       if ((novo.responsavel ?? prazo.responsavel) === prazo.responsavel && (novo.revisor ?? prazo.revisor) === prazo.revisor) continue;
@@ -1341,7 +1472,7 @@ export async function definirResponsaveisDaArea(
       prazos += 1;
     }
   }
-  return { processos: alterados, prazos };
+  return { processos: alterados, prazos, reparticao: reparticaoAtual([...pares.values()].map((par) => par.responsavel)) };
 }
 
 /** O cliente como está no VIOS para a linha: pelos nomes do lado do cliente na lista e, sem eles, pelas partes no DJEN. */
@@ -1495,6 +1626,8 @@ export interface EscolhasDaLinha {
   capa?: Partial<Record<ChaveDaCapa, string>>;
   /** Sugestões da IA que a pessoa conferiu e aprova junto (o saneamento do processo antes de a pasta abrir). */
   aprovar?: string[];
+  /** Ligar a pasta nova à do processo principal (CNJ), com o tipo e o "Tipo de vínculo" do VIOS; null = sem vínculo. */
+  vinculo?: { principal: string; tipo: string; subtipo?: string | null } | null;
 }
 
 /** A conferência da linha antes do robô: a capa que a pasta teria, o cliente sugerido, os responsáveis e os prazos. */
@@ -1522,8 +1655,10 @@ export interface ConferenciaDaLinha {
   sugestoes: { id: string; tipo: string; campo: string; valor: string; resumo: string; pagina: number | null }[];
   /** As partes que o robô inclui na pasta nova, além do cliente (do cadastro e as que a IA leu nos autos). */
   partes: ParteDaPasta[];
+  /** O processo principal sugerido (ou já gravado) e o "Tipo de vínculo" do VIOS que vai com ele. */
+  vinculo: (VinculoDaLinha & { subtipo: string | null }) | null;
   /** Para escolher: os clientes do grupo no VIOS (os de mais pastas primeiro), as ações e os usuários do VIOS. */
-  opcoes: { clientes: string[]; acoes: string[]; usuarios: string[] };
+  opcoes: { clientes: string[]; acoes: string[]; usuarios: string[]; tiposVinculo: { valor: string; rotulo: string }[] };
 }
 
 export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLinha = {}, ator: Ator): Promise<ConferenciaDaLinha> {
@@ -1581,6 +1716,12 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
     doCadastro: doCadastroParaACapa(processo, campos),
     sugestoes: await sugestoesPendentes(processoId),
     partes: await partesDoProcessoParaAPasta(processoId),
+    vinculo: await (async () => {
+      const vinculo = (await vinculosDasLinhas(await lerItens(String(item.entrada_id)), undefined, itemId).catch(() => new Map<string, VinculoDaLinha>())).get(itemId);
+      if (!vinculo) return null;
+      const noVios = tipoNoVios(vinculo.tipo);
+      return { ...vinculo, subtipo: noVios ? subtipoNoVios(noVios, (item.classe as string | null) ?? null) : null };
+    })(),
     opcoes: {
       clientes: (listas.clientes ?? [])
         .filter((existente) => grupo && existente.grupo && chaveNome(existente.grupo) === chaveNome(grupo))
@@ -1588,6 +1729,7 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
         .map((existente) => existente.nome),
       acoes: listas.acoes ?? [],
       usuarios: listas.usuarios,
+      tiposVinculo: TIPOS_VINCULO.map((tipo) => ({ valor: tipo.valor, rotulo: tipo.rotulo })),
     },
   };
 }
@@ -1621,6 +1763,7 @@ export async function conferirEMandarAoRobo(itemId: string, escolhas: EscolhasDa
   if (!cliente) throw new ProcessosError("Escolha o cliente como está no VIOS.", 422);
   if (!responsavel || !revisor) throw new ProcessosError("Escolha o advogado responsável e o revisor (pode ser de uma vez, pela área).", 422);
   if (!acao) throw new ProcessosError("Escolha a ação do processo.", 422);
+  const vinculo = escolhas.vinculo ? await vinculoParaOEnvio(item, escolhas.vinculo) : null;
 
   if (!item.area_confirmada_em) await confirmarArea([itemId], null, ator);
   // O pré-cadastro: só no processo que ainda não tem pasta (a sincronização do VIOS manda no que tem CI).
@@ -1647,8 +1790,52 @@ export async function conferirEMandarAoRobo(itemId: string, escolhas: EscolhasDa
   }
   const { error: erroSituacao } = await db().from("proc_entrada_itens").update({ situacao: "conferido", pendencia: null }).eq("id", itemId);
   if (erroSituacao) falhou("marcar a linha como conferida", erroSituacao);
+  // O vínculo também fica no cadastro, quando o principal está nele (a ficha mostra o principal e os vinculados).
+  if (vinculo) {
+    try {
+      await vincular(processoId, { numero: vinculo.principal, papel: "principal", tipo: vinculo.tipo }, ator);
+    } catch (erro) {
+      const status = (erro as { status?: number }).status;
+      if (status !== 404 && status !== 409) console.error("[processos] vínculo no cadastro:", erro instanceof Error ? erro.message : erro);
+    }
+  }
   const atualizado = (await processosDasLinhas([processoId])).get(processoId);
-  return enviarItemAoRobo(itemId, ator, { acao, ajustes: ajustesDaLinha(item, atualizado, { ...escolhas, cliente, acao, responsavel, revisor }, ator) });
+  return enviarItemAoRobo(itemId, ator, {
+    acao,
+    ajustes: ajustesDaLinha(item, atualizado, { ...escolhas, cliente, acao, responsavel, revisor }, ator),
+    vinculo: vinculo?.paraORobo ?? null,
+  });
+}
+
+/**
+ * O vínculo escolhido na conferência, conferido: o principal precisa ter pasta no VIOS (a pasta nova é ligada a ela).
+ * Principal da mesma entrada ainda sem pasta: mande a linha dele antes. Conexa e RJ do devedor ficam só no cadastro
+ * (o VIOS só liga apenso, incidente e recurso).
+ */
+async function vinculoParaOEnvio(item: Linha, escolha: { principal: string; tipo: string; subtipo?: string | null }): Promise<{ principal: string; tipo: TipoVinculo; paraORobo: VinculoParaOVios | null }> {
+  const principal = digitos(escolha.principal);
+  if (principal.length !== 20) throw new ProcessosError("O número do processo principal precisa ser o CNJ completo.", 422);
+  if (principal === digitos(item.cnj)) throw new ProcessosError("O processo não pode ser vinculado a ele mesmo.", 422);
+  const tipo = TIPOS_VINCULO.find((opcao) => opcao.valor === escolha.tipo)?.valor;
+  if (!tipo) throw new ProcessosError("Escolha o tipo do vínculo.", 422);
+  const noVios = tipoNoVios(tipo);
+  if (!noVios) return { principal: mascararCnj(principal), tipo, paraORobo: null };
+  const lista = (await buscarPastasPorCnj([principal])).get(principal) ?? [];
+  const pasta = lista.find(pastaAtiva) ?? lista[0] ?? null;
+  if (!pasta) {
+    const daEntrada = (await lerItens(String(item.entrada_id))).find((outro) => digitos(outro.cnj) === principal && outro.repetida_de === null);
+    throw new ProcessosError(
+      daEntrada
+        ? `O principal (linha ${daEntrada.linha}) ainda não tem pasta no VIOS: mande a linha ${daEntrada.linha} antes e, quando a pasta dela abrir, mande esta.`
+        : "O principal ainda não tem pasta no VIOS: desmarque o vínculo (ligue depois no VIOS) ou abra antes a pasta do principal.",
+      422
+    );
+  }
+  return {
+    principal: mascararCnj(principal),
+    tipo,
+    paraORobo: { pasta_principal: String(pasta.ci), tipo: noVios, subtipo: escolha.subtipo?.trim() || subtipoNoVios(noVios, (item.classe as string | null) ?? null) },
+  };
 }
 
 /** O grupo do cliente no VIOS e os grupos para escolher (sem ele não há par sugerido, clientes do grupo nem etiqueta). */

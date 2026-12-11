@@ -880,6 +880,9 @@ function LinhaDaEntrada({
               {typeof item.dadosOriginais.lista === "string" ? `${item.dadosOriginais.lista}, linha ${String(item.dadosOriginais.linha_na_lista ?? item.linha)}` : `Linha ${item.linha}`}
               {item.pastaVios ? ` · pasta no VIOS: CI ${item.pastaVios.ci}${item.pastaVios.ativa ? "" : ` (${item.pastaVios.situacao ?? "encerrada"})`}` : item.processo?.ci ? ` · CI ${item.processo.ci}` : ""}
               {item.polo ? ` · cliente no polo ${item.polo}` : ""} · {partes || "partes não informadas"}
+              {item.vinculo
+                ? ` · ${item.vinculo.confirmado ? "vinculado" : "vínculo sugerido"} a ${item.vinculo.linhaDoPrincipal ? `linha ${item.vinculo.linhaDoPrincipal}` : item.vinculo.principal}`
+                : ""}
             </button>
           </span>
         </div>

@@ -76,7 +76,7 @@ export function ResponsaveisPorArea({ entradaId, versao, onFeito }: { entradaId:
     <Painel>
       <PainelTopo
         titulo="Responsáveis por área"
-        descricao="O advogado responsável e o revisor vão para a capa da pasta e para as tarefas dos prazos. Defina uma vez por área: vale para todos os processos da área ainda sem pasta (e para os prazos ainda não enviados sem responsável)."
+        descricao="O advogado responsável e o revisor vão para a capa da pasta e para as tarefas dos prazos. Defina uma vez por área: vale para todos os processos da área ainda sem pasta (e para os prazos ainda não enviados sem responsável). Com várias pessoas, a carteira da área é repartida igualmente entre elas."
       />
       <div className="space-y-3 p-4">
         {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
@@ -112,20 +112,36 @@ export function ResponsaveisPorArea({ entradaId, versao, onFeito }: { entradaId:
   );
 }
 
+const RODIZIO = "__rodizio__";
+
 function LinhaDeResponsaveis({ entradaId, area, onFeito, onSalvo }: { entradaId: string; area: ResponsaveisDaArea; onFeito: (mensagem: string) => void; onSalvo: () => void }) {
-  const [responsavel, setResponsavel] = useState(area.responsavel ?? "");
+  const repartidaHoje = area.reparticao.length > 1;
+  const pessoasHoje = repartidaHoje ? area.reparticao.map((item) => item.nome) : area.responsavel ? [area.responsavel] : [];
+  const [repartir, setRepartir] = useState(repartidaHoje);
+  const [pessoas, setPessoas] = useState<string[]>(pessoasHoje);
   const [revisor, setRevisor] = useState(area.revisor ?? "");
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState("");
-  const mudou = responsavel !== (area.responsavel ?? "") || revisor !== (area.revisor ?? "");
+  const responsavel = pessoas[0] ?? "";
+  const rodizio = revisor === RODIZIO;
+  const escolhidas = repartir ? pessoas : pessoas.slice(0, 1);
+  const mudou = escolhidas.join("|") !== pessoasHoje.join("|") || revisor !== (area.revisor ?? "");
   const completo = area.semPasta > 0 && area.preenchidos === area.semPasta;
+  const prontoParaSalvar = escolhidas.length > 0 && (rodizio ? escolhidas.length > 1 : Boolean(revisor));
 
   async function salvar() {
     setSalvando(true);
     setErro("");
     try {
-      const { resultado } = await processosApi.post<{ resultado: { processos: number; prazos: number } }>(`/entrada/${entradaId}`, { acao: "responsaveis", area: area.area, responsavel, revisor });
-      onFeito(`${area.area}: ${responsavel} e ${revisor} em ${resultado.processos} processo(s) sem pasta${resultado.prazos ? ` e ${resultado.prazos} prazo(s)` : ""}.`);
+      const { resultado } = await processosApi.post<{ resultado: { processos: number; prazos: number; reparticao: { nome: string; processos: number }[] } }>(`/entrada/${entradaId}`, {
+        acao: "responsaveis",
+        area: area.area,
+        responsaveis: escolhidas,
+        revisor: rodizio ? null : revisor,
+        rodizio,
+      });
+      const quem = escolhidas.length > 1 ? resultado.reparticao.map((item) => `${item.nome} ${item.processos}`).join(", ") : `${responsavel} e ${revisor}`;
+      onFeito(`${area.area}: ${quem}${resultado.processos ? ` (${resultado.processos} processo(s) mudaram)` : " (nada mudou)"}${resultado.prazos ? ` e ${resultado.prazos} prazo(s)` : ""}.`);
       onSalvo();
     } catch (falha) {
       setErro(mensagemDeErro(falha));
@@ -133,6 +149,11 @@ function LinhaDeResponsaveis({ entradaId, area, onFeito, onSalvo }: { entradaId:
       setSalvando(false);
     }
   }
+
+  const opcoesDoRevisor: OpcaoSeletor[] = [
+    ...(repartir ? [{ valor: RODIZIO, rotulo: "Rodízio: o colega seguinte da lista revisa" }] : []),
+    ...opcoesDe(area.usuarios, rodizio ? null : revisor),
+  ];
 
   return (
     <div className="rounded-lg border border-[#e6eef0] bg-white p-3">
@@ -152,27 +173,80 @@ function LinhaDeResponsaveis({ entradaId, area, onFeito, onSalvo }: { entradaId:
         )}
       </div>
       {area.semPasta ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
-          <Campo rotulo="Advogado responsável">
-            <SeletorBusca valor={responsavel} onChange={setResponsavel} opcoes={opcoesDe(area.usuarios, responsavel)} rotulo="Advogado responsável" placeholder="Escolha…" buscaPlaceholder="Buscar pessoa…" />
-          </Campo>
-          <Campo rotulo="Revisor (auxiliar da pasta)">
-            <SeletorBusca valor={revisor} onChange={setRevisor} opcoes={opcoesDe(area.usuarios, revisor)} rotulo="Revisor" placeholder="Escolha…" buscaPlaceholder="Buscar pessoa…" />
-          </Campo>
-          <Button size="sm" disabled={salvando || !responsavel || !revisor || (!mudou && completo)} onClick={() => void salvar()}>
-            {salvando ? <LoaderCircle className="animate-spin" /> : <UsersRound />} Aplicar aos {area.semPasta}
-          </Button>
-        </div>
+        <>
+          <label className="mt-2 flex w-fit cursor-pointer items-center gap-2 text-xs text-[#10293a]">
+            <input
+              type="checkbox"
+              className="size-3.5 accent-[#347796]"
+              checked={repartir}
+              onChange={(evento) => {
+                setRepartir(evento.target.checked);
+                if (!evento.target.checked && rodizio) setRevisor("");
+              }}
+            />
+            Repartir igualmente entre várias pessoas
+          </label>
+          <div className="mt-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end">
+            {repartir ? (
+              <Campo rotulo={`Advogados responsáveis (${pessoas.length})`}>
+                <div className="space-y-2">
+                  {pessoas.length ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {pessoas.map((nome) => (
+                        <span key={nome} className="inline-flex items-center gap-1 rounded-full border border-[#d4e3e8] bg-[#f3f8fa] px-2 py-0.5 text-xs text-[#10293a]">
+                          {nome}
+                          <button type="button" aria-label={`Tirar ${nome}`} className="text-muted-foreground hover:text-red-700" onClick={() => setPessoas((atual) => atual.filter((outro) => outro !== nome))}>
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <SeletorBusca
+                    valor=""
+                    onChange={(nome) => {
+                      if (nome) setPessoas((atual) => (atual.includes(nome) ? atual : [...atual, nome]));
+                    }}
+                    opcoes={opcoesDe(area.usuarios.filter((nome) => !pessoas.includes(nome)))}
+                    rotulo="Incluir pessoa"
+                    placeholder="Incluir pessoa…"
+                    buscaPlaceholder="Buscar pessoa…"
+                  />
+                </div>
+              </Campo>
+            ) : (
+              <Campo rotulo="Advogado responsável">
+                <SeletorBusca valor={responsavel} onChange={(nome) => setPessoas(nome ? [nome] : [])} opcoes={opcoesDe(area.usuarios, responsavel)} rotulo="Advogado responsável" placeholder="Escolha…" buscaPlaceholder="Buscar pessoa…" />
+              </Campo>
+            )}
+            <Campo rotulo="Revisor (auxiliar da pasta)">
+              <SeletorBusca valor={revisor} onChange={setRevisor} opcoes={opcoesDoRevisor} rotulo="Revisor" placeholder="Escolha…" buscaPlaceholder="Buscar pessoa…" />
+            </Campo>
+            <Button size="sm" disabled={salvando || !prontoParaSalvar || (!mudou && completo)} onClick={() => void salvar()}>
+              {salvando ? <LoaderCircle className="animate-spin" /> : <UsersRound />} {escolhidas.length > 1 ? `Repartir os ${area.semPasta}` : `Aplicar aos ${area.semPasta}`}
+            </Button>
+          </div>
+          {repartir && escolhidas.length > 1 ? (
+            <p className="mt-2 text-xs text-muted-foreground">
+              Cerca de {Math.floor(area.semPasta / escolhidas.length)}
+              {area.semPasta % escolhidas.length ? ` a ${Math.ceil(area.semPasta / escolhidas.length)}` : ""} processos para cada um. Quem já tem processo da área fica com ele enquanto couber
+              na parte dele.{rodizio ? " Cada pasta é revisada pelo colega seguinte da lista." : revisor && escolhidas.includes(revisor) ? ` Nas pastas de ${revisor}, revisa o colega seguinte da lista.` : ""}
+            </p>
+          ) : null}
+          {area.reparticao.length > 1 ? (
+            <p className="mt-1 text-xs text-muted-foreground">Hoje: {area.reparticao.map((item) => `${item.nome} ${item.processos}`).join(" · ")}</p>
+          ) : null}
+        </>
       ) : null}
       {area.semPasta && area.sugerido && (area.sugerido.responsavel || area.sugerido.revisor) ? (
         <p className="mt-2 text-xs text-muted-foreground">
           Nas {area.sugerido.pastas} pasta{area.sugerido.pastas === 1 ? "" : "s"} viva{area.sugerido.pastas === 1 ? "" : "s"} do grupo nesta área: {area.sugerido.responsavel ?? "—"} e {area.sugerido.revisor ?? "—"}.{" "}
-          {area.sugerido.responsavel !== responsavel || area.sugerido.revisor !== revisor ? (
+          {!repartir && (area.sugerido.responsavel !== responsavel || area.sugerido.revisor !== revisor) ? (
             <button
               type="button"
               className="font-medium text-[#347796] hover:underline"
               onClick={() => {
-                setResponsavel(area.sugerido?.responsavel ?? "");
+                setPessoas(area.sugerido?.responsavel ? [area.sugerido.responsavel] : []);
                 setRevisor(area.sugerido?.revisor ?? "");
               }}
             >
@@ -217,6 +291,10 @@ export function DialogoConferencia({
   const [revisor, setRevisor] = useState("");
   const [capa, setCapa] = useState<Partial<Record<ChaveDaCapa, string>>>({});
   const [aprovar, setAprovar] = useState<Set<string>>(new Set());
+  // O vínculo com o processo principal: ligado quando a leitura sugere um; a pessoa confirma, troca ou desliga.
+  const [vincular, setVincular] = useState<boolean | null>(null);
+  const [principal, setPrincipal] = useState("");
+  const [tipoVinculo, setTipoVinculo] = useState("");
 
   const escolhas = useCallback(
     (extra: Partial<Record<ChaveDaCapa, string>> = capa) => ({
@@ -226,8 +304,9 @@ export function DialogoConferencia({
       revisor: revisor || null,
       capa: Object.fromEntries(Object.entries(extra).filter(([, valor]) => valor?.trim())),
       aprovar: [...aprovar],
+      vinculo: vincular && principal.trim() && tipoVinculo ? { principal: principal.trim(), tipo: tipoVinculo, subtipo: conferencia?.vinculo?.subtipo ?? null } : null,
     }),
-    [acao, aprovar, capa, cliente, responsavel, revisor]
+    [acao, aprovar, capa, cliente, conferencia?.vinculo?.subtipo, principal, responsavel, revisor, tipoVinculo, vincular]
   );
 
   const ler = useCallback(
@@ -243,6 +322,9 @@ export function DialogoConferencia({
         setResponsavel((atual) => atual || lida.responsavel || "");
         setRevisor((atual) => atual || lida.revisor || "");
         setCapa((atual) => ({ ...lida.doCadastro, ...atual }));
+        setVincular((atual) => (atual === null ? Boolean(lida.vinculo) : atual));
+        setPrincipal((atual) => atual || lida.vinculo?.principal || "");
+        setTipoVinculo((atual) => atual || lida.vinculo?.tipo || "incidente");
         // Os campos que a IA leu vêm marcados para aprovar; o resto (acordos, pagamentos, partes) a pessoa escolhe.
         setAprovar((atual) => (atual.size ? atual : new Set(lida.sugestoes.filter((sugestao) => sugestao.tipo === "campo").map((sugestao) => sugestao.id))));
       } catch (falha) {
@@ -431,6 +513,54 @@ export function DialogoConferencia({
               </p>
             ) : null}
           </section>
+
+          {!temPasta ? (
+            <section className="space-y-2">
+              <h3 className="text-sm font-semibold text-[#10293a]">Processo principal</h3>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={Boolean(vincular)} onChange={(evento) => setVincular(evento.target.checked)} />
+                Este processo depende de outro (recurso, incidente, cumprimento, apenso): ligar a pasta nova à do principal
+              </label>
+              {conferencia.vinculo ? (
+                <p className="text-xs text-muted-foreground">
+                  {conferencia.vinculo.confirmado ? "Já vinculado no cadastro" : "Sugerido"}: {conferencia.vinculo.motivo}
+                  {conferencia.vinculo.linhaDoPrincipal ? ` O principal é a linha ${conferencia.vinculo.linhaDoPrincipal} desta entrada.` : ""}
+                </p>
+              ) : null}
+              {vincular ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs">
+                    <span className="text-muted-foreground">CNJ do processo principal</span>
+                    <input
+                      className="w-full rounded-md border border-[#d7e3e7] px-2 py-1.5 text-sm"
+                      value={principal}
+                      onChange={(evento) => setPrincipal(evento.target.value)}
+                      placeholder="0000000-00.0000.0.00.0000"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span className="text-muted-foreground">Tipo do vínculo</span>
+                    <select className="w-full rounded-md border border-[#d7e3e7] px-2 py-1.5 text-sm" value={tipoVinculo} onChange={(evento) => setTipoVinculo(evento.target.value)}>
+                      {conferencia.opcoes.tiposVinculo.map((opcao) => (
+                        <option key={opcao.valor} value={opcao.valor}>
+                          {opcao.rotulo}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="text-xs text-muted-foreground sm:col-span-2">
+                    {["conexo", "rj_do_devedor"].includes(tipoVinculo)
+                      ? "Ação conexa e RJ do devedor ficam só no cadastro: o VIOS só liga apenso, incidente e recurso."
+                      : conferencia.vinculo && principal.replace(/\D/g, "") === conferencia.vinculo.principal.replace(/\D/g, "")
+                        ? conferencia.vinculo.pastaDoPrincipal
+                          ? `A pasta nova vai ligada à do principal (CI ${conferencia.vinculo.pastaDoPrincipal})${conferencia.vinculo.subtipo ? `, como ${conferencia.vinculo.subtipo}` : ""}.`
+                          : "O principal ainda não tem pasta no VIOS: abra a dele antes, ou desligue o vínculo e ligue depois no VIOS."
+                        : "Ao confirmar, o sistema procura a pasta do principal no VIOS; sem ela, o envio para e avisa."}
+                  </p>
+                </div>
+              ) : null}
+            </section>
+          ) : null}
 
           {!temPasta ? (
             <section className="space-y-2">
