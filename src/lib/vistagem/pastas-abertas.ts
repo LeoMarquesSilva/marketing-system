@@ -1,0 +1,123 @@
+import type { PublicacaoStatus } from "./types";
+
+/**
+ * Aba "Pastas abertas" da Triagem Manual (pedido de 11/12/2026): as pastas que o robô abriu no VIOS a partir de uma
+ * publicação sem pasta. Depois de liberada, a publicação sai da Triagem; esta aba guarda o que foi aberto, com a
+ * ATUALIZAÇÃO DE CADASTRO e onde a publicação está agora. Só leitura: vem da fila do SAMA (operacao abrir_pasta).
+ */
+
+/** Quantos dias para trás a aba mostra (pelo fim da abertura no robô). */
+export const DIAS_PASTAS_ABERTAS = 90;
+
+/** Colunas da fila do SAMA que a aba lê (sem os passos e as evidências do robô). */
+export const COLUNAS_PASTAS_ABERTAS =
+  "id, pasta, responsavel, criado_em, atualizado_em, ci:resultado->>ci_pasta, cnj:resultado->>cnj, tarefas:resultado->tarefas, publicacao:abertura->>publicacao_id, cliente:abertura->capa->>cliente";
+
+/** A linha da fila do SAMA, como a consulta devolve. */
+export interface LinhaPastaAberta {
+  id: string;
+  pasta: string | null;
+  responsavel: string | null;
+  criado_em: string;
+  atualizado_em: string | null;
+  ci: string | null;
+  cnj: string | null;
+  tarefas: unknown;
+  publicacao: string | null;
+  cliente: string | null;
+}
+
+/** A publicação da Vistagem que pediu a abertura. */
+export interface PublicacaoDaPastaAberta {
+  id: string;
+  status: PublicacaoStatus;
+  pastaCi: string | null;
+  escritorio: string | null;
+  tribunal: string | null;
+  dataPublicacao: string | null;
+}
+
+export interface PastaAberta {
+  /** Id do pedido na fila do robô. */
+  id: string;
+  processo: string;
+  ci: string;
+  cliente: string | null;
+  pedidaPor: string | null;
+  pedidaEm: string;
+  abertaEm: string;
+  /** A ATUALIZAÇÃO DE CADASTRO que a pasta nova leva: o CI, a data e a situação no VIOS (da cópia da madrugada). */
+  cadastro: { ci: string | null; data: string | null; situacao: string | null; erro: string | null } | null;
+  publicacao: PublicacaoDaPastaAberta | null;
+  /** A publicação seguiu sem esta pasta: foi liberada antes de o robô terminar (ou com outra CI). */
+  semAPasta: boolean;
+}
+
+export const TAREFA_DO_CADASTRO = "ATUALIZAÇÃO DE CADASTRO";
+
+type Objeto = Record<string, unknown>;
+const texto = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** "19/11/2026" (como o robô grava) → "2026-11-19"; o que já vem em ISO fica. */
+export function dataIso(valor: unknown): string | null {
+  const v = texto(valor);
+  if (!v) return null;
+  const br = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(v);
+  if (br) return `${br[3]}-${br[2]}-${br[1]}`;
+  return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
+}
+
+/** A ATUALIZAÇÃO DE CADASTRO que o robô criou (ou tentou) na pasta nova. */
+export function cadastroDaPasta(tarefas: unknown): { ci: string | null; data: string | null; erro: string | null } | null {
+  if (!Array.isArray(tarefas)) return null;
+  const tarefa = (tarefas as unknown[]).find(
+    (item): item is Objeto => Boolean(item) && typeof item === "object" && texto((item as Objeto).tarefa) === TAREFA_DO_CADASTRO
+  );
+  if (!tarefa) return null;
+  return { ci: texto(tarefa.ci_vios) ?? texto(tarefa.ci), data: dataIso(tarefa.data), erro: texto(tarefa.erro) };
+}
+
+/** A linha da fila como a aba mostra. Null se não for uma pasta aberta de verdade (sem CI ou sem a publicação). */
+export function pastaAberta(
+  linha: LinhaPastaAberta,
+  publicacao: PublicacaoDaPastaAberta | null,
+  situacaoNoVios: ReadonlyMap<string, string>
+): PastaAberta | null {
+  const ci = texto(linha.ci);
+  if (!ci || !texto(linha.publicacao)) return null;
+  const cadastro = cadastroDaPasta(linha.tarefas);
+  return {
+    id: linha.id,
+    processo: texto(linha.cnj) ?? texto(linha.pasta) ?? "",
+    ci,
+    cliente: texto(linha.cliente),
+    pedidaPor: texto(linha.responsavel),
+    pedidaEm: linha.criado_em,
+    abertaEm: linha.atualizado_em ?? linha.criado_em,
+    cadastro: cadastro ? { ...cadastro, situacao: cadastro.ci ? (situacaoNoVios.get(cadastro.ci) ?? null) : null } : null,
+    publicacao,
+    semAPasta: Boolean(publicacao && publicacao.pastaCi !== ci && publicacao.status !== "descartada" && publicacao.status !== "duplicidade"),
+  };
+}
+
+/** Onde a publicação está agora (como no Histórico; a abertura de pasta, desde 01/12/2026, vira pedido em Pastas). */
+export const SITUACAO_DA_PUBLICACAO: Record<PublicacaoStatus, string> = {
+  captada: "Captada, esperando a triagem",
+  duplicidade: "Marcada como duplicidade",
+  descartada: "Descartada",
+  triagem_pendente: "Ainda na Triagem Manual",
+  juridico_vistar: "No jurídico, para vistar",
+  controladoria_vistar: "Na Conferência",
+  pronto_para_agendar: "Com o robô",
+  agendado: "Agendada no VIOS",
+  checado: "Checada",
+  revisar: "Em revisão no Check",
+  abertura_pasta: "Pedido de abertura em Pastas",
+};
+
+/** Os campos que a busca da aba olha. */
+export function camposDaPastaAberta(pasta: PastaAberta): string[] {
+  return [pasta.processo, pasta.ci, pasta.cliente, pasta.pedidaPor, pasta.cadastro?.ci, pasta.publicacao?.escritorio, pasta.publicacao?.tribunal].filter(
+    (campo): campo is string => Boolean(campo)
+  );
+}
