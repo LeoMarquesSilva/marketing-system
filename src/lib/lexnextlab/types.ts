@@ -113,12 +113,55 @@ export type ModuleCard = {
   bullets: string[];
 };
 
-type QuestionBase = { id: string; title: string; help?: string };
+type QuestionBase = {
+  id: string;
+  title: string;
+  help?: string;
+  /** Aceita anexos junto da resposta (guardados em `<id>:anexos`). */
+  attach?: boolean;
+};
+
+/** Tipo de um campo dentro de uma pergunta de vários campos. */
+export const FIELD_KINDS = ["texto", "email", "telefone", "numero", "moeda", "ano"] as const;
+export type FieldKind = (typeof FIELD_KINDS)[number];
+
+/** Um campo com rótulo próprio (ex.: Nome, Cargo, E-mail). */
+export type FieldSpec = {
+  id: string;
+  label: string;
+  kind: FieldKind;
+  placeholder?: string;
+  /** Texto depois do número (ex.: "horas", "clientes"). */
+  suffix?: string;
+  /** Ocupa a linha inteira em vez de meia. */
+  wide?: boolean;
+};
+
+/** Um item com número (ex.: "Design" na equipe, "Stories" no volume do mês). */
+export type CountItem = { id: string; label: string; hint?: string };
 
 export type BriefingQuestion =
   | (QuestionBase & { type: "texto" | "paragrafo"; placeholder?: string })
+  | (QuestionBase & { type: "campos"; fields: FieldSpec[] })
+  | (QuestionBase & {
+      type: "quantidades";
+      unit: string;
+      items: CountItem[];
+      /** Permite acrescentar linhas próprias (nome + número). */
+      other?: boolean;
+      /** Texto do botão de acrescentar (ex.: "Adicionar função"). */
+      addLabel?: string;
+      /** Rótulo do campo de nome das linhas acrescentadas (ex.: "Função"). */
+      extraLabel?: string;
+    })
+  | (QuestionBase & { type: "pessoas"; rolesFrom?: string })
   | (QuestionBase & { type: "escolha" | "multipla"; options: ChoiceOption[]; other?: boolean })
-  | (QuestionBase & { type: "processos"; suggestions: ProcessSuggestion[] })
+  | (QuestionBase & {
+      type: "processos";
+      suggestions: ProcessSuggestion[];
+      /** Pergunta de quantidades de onde vêm os cargos do "Quem faz". */
+      rolesFrom?: string;
+    })
   | (QuestionBase & { type: "modulos"; modules: ModuleCard[] })
   | (QuestionBase & { type: "anexos" });
 
@@ -153,22 +196,8 @@ export const MAX_FILE_BYTES = 30 * 1024 * 1024;
 
 const text = (max = MAX_TEXT) => z.string().max(max);
 
-export const processItemSchema = z.object({
-  id: z.string().min(1).max(60),
-  name: text(160),
-  /** Veio da lista sugerida (não dá para apagar, só marcar que não faz). */
-  suggested: z.boolean().default(false),
-  /** "Não fazemos isso." */
-  skipped: z.boolean().default(false),
-  who: text(500).default(""),
-  trigger: text(1000).default(""),
-  steps: z.array(text(2000)).max(MAX_STEPS).default([]),
-  tools: text(1000).default(""),
-  time: text(300).default(""),
-  pain: text(4000).default(""),
-  ideal: text(4000).default(""),
-});
-export type ProcessItem = z.infer<typeof processItemSchema>;
+export const personSchema = z.object({ name: text(160).default(""), role: text(160).default("") });
+export type Person = z.infer<typeof personSchema>;
 
 export const fileRefSchema = z.object({
   path: z.string().min(1).max(400),
@@ -178,12 +207,48 @@ export const fileRefSchema = z.object({
 });
 export type FileRef = z.infer<typeof fileRefSchema>;
 
+export const processItemSchema = z.object({
+  id: z.string().min(1).max(60),
+  name: text(160),
+  /** Veio da lista sugerida (não dá para apagar, só marcar que não faz). */
+  suggested: z.boolean().default(false),
+  /** "Não fazemos isso." */
+  skipped: z.boolean().default(false),
+  /** Texto livre antigo de "Quem faz"; as respostas novas usam `people`. */
+  who: text(500).default(""),
+  people: z.array(personSchema).max(30).default([]),
+  trigger: text(1000).default(""),
+  steps: z.array(text(2000)).max(MAX_STEPS).default([]),
+  tools: text(1000).default(""),
+  time: text(300).default(""),
+  pain: text(4000).default(""),
+  ideal: text(4000).default(""),
+  files: z.array(fileRefSchema).max(MAX_FILES).default([]),
+});
+export type ProcessItem = z.infer<typeof processItemSchema>;
+
 export type ChoiceAnswer = { choice: string | null; other: string };
 export type MultiAnswer = { choices: string[]; other: string };
 export type ProcessesAnswer = { items: ProcessItem[] };
 export type ModulesAnswer = Record<string, { rating: ModuleRating | null; note: string }>;
 export type FilesAnswer = { files: FileRef[] };
-export type AnswerValue = string | ChoiceAnswer | MultiAnswer | ProcessesAnswer | ModulesAnswer | FilesAnswer;
+/** Valor de cada campo por id (números e dinheiro também em texto: "12", "1890.50"). */
+export type FieldsAnswer = Record<string, string>;
+/** Linha acrescentada pelo cliente numa pergunta de quantidades (ex.: função "Fotografia", 1). */
+export type CountExtra = { label: string; value: number | null };
+/** Número por item (null = não informado) e linhas acrescentadas; `other` é o texto livre antigo. */
+export type CountsAnswer = { values: Record<string, number | null>; extras?: CountExtra[]; other: string };
+export type PeopleAnswer = { people: Person[] };
+export type AnswerValue =
+  | string
+  | ChoiceAnswer
+  | MultiAnswer
+  | ProcessesAnswer
+  | ModulesAnswer
+  | FilesAnswer
+  | FieldsAnswer
+  | CountsAnswer
+  | PeopleAnswer;
 export type BriefingAnswers = Record<string, AnswerValue>;
 
 /** Schema da resposta conforme o tipo da pergunta (o servidor descarta o que não bate). */
@@ -193,6 +258,27 @@ export function answerSchemaFor(question: BriefingQuestion): z.ZodType<AnswerVal
       return text(2000);
     case "paragrafo":
       return text();
+    case "campos": {
+      const ids = new Set(question.fields.map((f) => f.id));
+      return z
+        .record(z.string(), text(500))
+        .transform((record) => Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(id))));
+    }
+    case "quantidades": {
+      const ids = new Set(question.items.map((i) => i.id));
+      return z.object({
+        values: z
+          .record(z.string(), z.number().int().min(0).max(1_000_000).nullable())
+          .transform((record) => Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(id)))),
+        extras: z
+          .array(z.object({ label: text(160), value: z.number().int().min(0).max(1_000_000).nullable() }))
+          .max(30)
+          .default([]),
+        other: text(2000).default(""),
+      });
+    }
+    case "pessoas":
+      return z.object({ people: z.array(personSchema).max(30) });
     case "escolha":
       return z.object({
         choice: z
@@ -225,6 +311,13 @@ export function answerSchemaFor(question: BriefingQuestion): z.ZodType<AnswerVal
   }
 }
 
+/** Onde ficam os anexos de uma pergunta com `attach`. */
+export function attachmentKey(questionId: string): string {
+  return `${questionId}:anexos`;
+}
+
+const filesAnswerSchema = z.object({ files: z.array(fileRefSchema).max(MAX_FILES) });
+
 /** Respostas que passam na validação; o resto é descartado sem erro. */
 export function sanitizeAnswers(sections: BriefingSection[], raw: unknown): BriefingAnswers {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
@@ -232,12 +325,59 @@ export function sanitizeAnswers(sections: BriefingSection[], raw: unknown): Brie
   const out: BriefingAnswers = {};
   for (const section of sections) {
     for (const question of section.questions) {
-      if (!(question.id in input)) continue;
-      const parsed = answerSchemaFor(question).safeParse(input[question.id]);
-      if (parsed.success) out[question.id] = parsed.data;
+      if (question.id in input) {
+        const parsed = answerSchemaFor(question).safeParse(input[question.id]);
+        if (parsed.success) out[question.id] = parsed.data;
+      }
+      const key = attachmentKey(question.id);
+      if (question.attach && key in input) {
+        const parsed = filesAnswerSchema.safeParse(input[key]);
+        if (parsed.success) out[key] = parsed.data;
+      }
     }
   }
   return out;
+}
+
+/** Todos os anexos de um conjunto de respostas (perguntas de anexo, anexos de pergunta e de processo). */
+export function collectFiles(answers: BriefingAnswers): FileRef[] {
+  return Object.values(answers).flatMap((value) => {
+    if (!value || typeof value !== "object") return [];
+    if ("files" in value && Array.isArray((value as FilesAnswer).files)) return (value as FilesAnswer).files;
+    if ("items" in value && Array.isArray((value as ProcessesAnswer).items)) {
+      return (value as ProcessesAnswer).items.flatMap((item) => item.files ?? []);
+    }
+    return [];
+  });
+}
+
+/** Tira anexos que não estão na pasta do briefing (o cliente não aponta arquivo de outro lugar). */
+export function keepOwnFiles(answers: BriefingAnswers, prefix: string): BriefingAnswers {
+  const own = (files: FileRef[] | undefined) => (files ?? []).filter((file) => file.path.startsWith(prefix));
+  return Object.fromEntries(
+    Object.entries(answers).map(([key, value]) => {
+      if (value && typeof value === "object" && "files" in value) return [key, { ...(value as FilesAnswer), files: own((value as FilesAnswer).files) }];
+      if (value && typeof value === "object" && "items" in value && Array.isArray((value as ProcessesAnswer).items)) {
+        return [key, { items: (value as ProcessesAnswer).items.map((item) => ({ ...item, files: own(item.files) })) }];
+      }
+      return [key, value];
+    })
+  );
+}
+
+/**
+ * Cargos para escolher em "Quem faz": as funções que o cliente informou na pergunta de quantidades
+ * (com número) e as que ele acrescentou. Sem nada informado ainda, todas as funções da lista.
+ */
+export function roleOptions(sections: BriefingSection[], answers: BriefingAnswers, rolesFrom: string | undefined): string[] {
+  if (!rolesFrom) return [];
+  const question = sections.flatMap((s) => s.questions).find((q) => q.id === rolesFrom);
+  if (!question || question.type !== "quantidades") return [];
+  const answer = answers[rolesFrom] as CountsAnswer | undefined;
+  const extras = (answer?.extras ?? []).map((e) => e.label.trim()).filter(Boolean);
+  const answered = question.items.filter((item) => (answer?.values?.[item.id] ?? 0) > 0).map((item) => item.label);
+  const base = answered.length || extras.length ? answered : question.items.map((item) => item.label);
+  return [...new Set([...base, ...extras])];
 }
 
 /** A pergunta tem resposta? (processos: algum preenchido; módulos: todos avaliados). */
@@ -247,6 +387,18 @@ export function isAnswered(question: BriefingQuestion, value: AnswerValue | unde
     case "texto":
     case "paragrafo":
       return typeof value === "string" && value.trim().length > 0;
+    case "campos":
+      return question.fields.some((f) => ((value as FieldsAnswer)[f.id] ?? "").trim().length > 0);
+    case "quantidades": {
+      const answer = value as CountsAnswer;
+      return (
+        question.items.some((i) => typeof answer.values?.[i.id] === "number") ||
+        (answer.extras ?? []).some((e) => e.label.trim()) ||
+        (answer.other ?? "").trim().length > 0
+      );
+    }
+    case "pessoas":
+      return ((value as PeopleAnswer).people ?? []).some((p) => p.name.trim() || p.role.trim());
     case "escolha": {
       const answer = value as ChoiceAnswer;
       return Boolean(answer.choice) || answer.other?.trim().length > 0;
@@ -271,6 +423,8 @@ export function processFilled(item: ProcessItem): boolean {
   if (item.skipped) return true;
   return (
     item.steps.some((step) => step.trim()) ||
+    (item.people ?? []).some((p) => p.name.trim() || p.role.trim()) ||
+    (item.files ?? []).length > 0 ||
     [item.who, item.trigger, item.tools, item.time, item.pain, item.ideal].some((field) => field.trim())
   );
 }
@@ -281,12 +435,19 @@ export type BriefingProgress = {
   sections: Array<{ id: string; answered: number; total: number }>;
 };
 
+/** Respondida pelo texto/campos ou pelos anexos que vieram junto. */
+export function questionDone(question: BriefingQuestion, answers: BriefingAnswers): boolean {
+  if (isAnswered(question, answers[question.id])) return true;
+  if (!question.attach) return false;
+  return ((answers[attachmentKey(question.id)] as FilesAnswer | undefined)?.files?.length ?? 0) > 0;
+}
+
 export function briefingProgress(sections: BriefingSection[], answers: BriefingAnswers): BriefingProgress {
   let answered = 0;
   let total = 0;
   const perSection = sections.map((section) => {
     const sectionTotal = section.questions.length;
-    const sectionAnswered = section.questions.filter((q) => isAnswered(q, answers[q.id])).length;
+    const sectionAnswered = section.questions.filter((q) => questionDone(q, answers)).length;
     answered += sectionAnswered;
     total += sectionTotal;
     return { id: section.id, answered: sectionAnswered, total: sectionTotal };
@@ -435,6 +596,18 @@ export function formatMoment(value: string | null | undefined): string {
   const day = date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" });
   const time = date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
   return `${day} às ${time}`;
+}
+
+/** Valor de um campo para leitura (dinheiro em R$, número com sufixo). */
+export function formatFieldValue(field: FieldSpec, raw: string | undefined): string {
+  const value = (raw ?? "").trim();
+  if (!value) return "";
+  if (field.kind === "moeda") {
+    const n = Number(value);
+    return Number.isFinite(n) ? n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) : value;
+  }
+  if (field.kind === "numero" && field.suffix) return `${value} ${field.suffix}`;
+  return value;
 }
 
 export function formatBytes(bytes: number | null | undefined): string {

@@ -20,6 +20,7 @@ import {
   Monitor,
   Newspaper,
   Package,
+  Paperclip,
   Route,
   Scale,
   ScanText,
@@ -89,6 +90,7 @@ export const SECTION_ICONS: Record<string, LucideIcon> = {
   monitor: Monitor,
   share: Share2,
   flag: Flag,
+  paperclip: Paperclip,
 };
 
 export const MODULE_ICONS: Record<string, LucideIcon> = {

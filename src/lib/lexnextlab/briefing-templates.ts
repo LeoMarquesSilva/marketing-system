@@ -249,6 +249,26 @@ const SERVICE_OPTIONS = [
   { id: "estrategia", label: "Consultoria e estratégia" },
 ];
 
+const SEGMENT_OPTIONS = [
+  { id: "saude", label: "Saúde" },
+  { id: "varejo", label: "Varejo e e-commerce" },
+  { id: "alimentacao", label: "Alimentação e restaurantes" },
+  { id: "imobiliario", label: "Imobiliário e construção" },
+  { id: "educacao", label: "Educação" },
+  { id: "servicos-profissionais", label: "Serviços profissionais (advocacia, contabilidade)" },
+  { id: "industria", label: "Indústria" },
+  { id: "tecnologia", label: "Tecnologia" },
+  { id: "moda-beleza", label: "Moda e beleza" },
+  { id: "turismo-eventos", label: "Turismo e eventos" },
+];
+
+const CONTRACT_OPTIONS = [
+  { id: "mensal", label: "Mensalidade fixa" },
+  { id: "job", label: "Job avulso" },
+  { id: "campanha", label: "Campanha com prazo" },
+  { id: "resultado", label: "Por resultado" },
+];
+
 const TOOL_OPTIONS = [
   { id: "trello", label: "Trello" },
   { id: "asana", label: "Asana" },
@@ -308,14 +328,90 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
     summary: "Equipe, clientes, serviços e ferramentas",
     intro: "Uma fotografia de como a agência está hoje. Números aproximados já ajudam.",
     questions: [
-      { id: "respondente", type: "texto", title: "Quem está respondendo?", help: "Nome e cargo. Se mais alguém ajudar, coloque também.", placeholder: "Ex.: Ana Souza, sócia e diretora de atendimento" },
-      { id: "historia", type: "paragrafo", title: "Conte um pouco da agência", help: "Há quanto tempo existe, onde atende, qual é o foco e o que diferencia a {cliente}." },
-      { id: "equipe", type: "paragrafo", title: "Quem trabalha na agência e o que cada um faz?", help: "Quantas pessoas, em quais funções (atendimento, social media, design, vídeo, tráfego, redação) e quem aprova o trabalho antes de ir ao cliente. Freelancers também contam." },
-      { id: "clientes", type: "paragrafo", title: "Quantos clientes ativos e de que tipo?", help: "Segmentos, tamanho e como é o contrato: mensalidade fixa, job avulso, campanha." },
+      {
+        id: "respondente",
+        type: "campos",
+        title: "Quem está respondendo",
+        help: "Para a gente saber com quem falar sobre as respostas.",
+        fields: [
+          { id: "nome", label: "Nome", kind: "texto", placeholder: "Nome e sobrenome" },
+          { id: "cargo", label: "Cargo", kind: "texto", placeholder: "Ex.: sócia e diretora" },
+          { id: "email", label: "E-mail", kind: "email", placeholder: "nome@agencia.com.br" },
+          { id: "whatsapp", label: "WhatsApp", kind: "telefone", placeholder: "(19) 99999-9999" },
+        ],
+      },
+      {
+        id: "agencia-dados",
+        type: "campos",
+        title: "A agência",
+        fields: [
+          { id: "fundacao", label: "Ano de fundação", kind: "ano", placeholder: "Ex.: 2015" },
+          { id: "cidade", label: "Cidade", kind: "texto", placeholder: "Onde fica a sede" },
+          { id: "site", label: "Site", kind: "texto", placeholder: "www…" },
+          { id: "instagram", label: "Instagram", kind: "texto", placeholder: "@perfil" },
+        ],
+      },
+      { id: "diferencial", type: "paragrafo", attach: true, title: "O que diferencia a {cliente}?", help: "O foco da agência e o que os clientes dizem quando explicam por que ficam com vocês. Se tiver apresentação ou portfólio, anexe." },
+      {
+        id: "equipe",
+        type: "quantidades",
+        title: "Quantas pessoas em cada função?",
+        help: "Freelancers fixos também contam. Deixe em branco o que não existe.",
+        unit: "pessoas",
+        items: [
+          { id: "diretoria", label: "Sócios e diretoria" },
+          { id: "atendimento", label: "Atendimento" },
+          { id: "planejamento", label: "Planejamento e estratégia" },
+          { id: "social", label: "Social media" },
+          { id: "redacao", label: "Redação" },
+          { id: "design", label: "Design" },
+          { id: "video", label: "Vídeo e edição" },
+          { id: "trafego", label: "Tráfego pago" },
+          { id: "freelancers", label: "Freelancers fixos" },
+        ],
+        other: true,
+        addLabel: "Adicionar função",
+        extraLabel: "Função ou cargo",
+      },
+      {
+        id: "aprovador-interno",
+        type: "pessoas",
+        title: "Quem aprova o trabalho antes de ir ao cliente?",
+        help: "O cargo vem das funções que você informou acima.",
+        rolesFrom: "equipe",
+      },
+      {
+        id: "carteira",
+        type: "campos",
+        title: "Clientes",
+        fields: [
+          { id: "ativos", label: "Clientes ativos hoje", kind: "numero", suffix: "clientes" },
+          { id: "novos-12m", label: "Clientes que entraram nos últimos 12 meses", kind: "numero", suffix: "clientes" },
+        ],
+      },
+      { id: "segmentos", type: "multipla", title: "De quais segmentos são os clientes?", options: SEGMENT_OPTIONS, other: true },
+      { id: "contratos", type: "multipla", title: "Como são os contratos?", options: CONTRACT_OPTIONS, other: true },
       { id: "servicos", type: "multipla", title: "Quais serviços a agência vende?", options: SERVICE_OPTIONS, other: true },
-      { id: "volume", type: "paragrafo", title: "Quanto sai por mês?", help: "Posts, stories, vídeos, campanhas, relatórios. Pode ser por cliente ou no total." },
+      {
+        id: "volume",
+        type: "quantidades",
+        title: "Quanto sai por mês, somando todos os clientes?",
+        help: "Números aproximados já ajudam.",
+        unit: "por mês",
+        items: [
+          { id: "feed", label: "Posts no feed" },
+          { id: "stories", label: "Stories" },
+          { id: "reels", label: "Reels e vídeos" },
+          { id: "artes", label: "Artes avulsas" },
+          { id: "campanhas", label: "Campanhas de anúncio" },
+          { id: "relatorios", label: "Relatórios para clientes" },
+        ],
+        other: true,
+        addLabel: "Adicionar tipo de peça",
+        extraLabel: "Tipo de peça",
+      },
       { id: "ferramentas", type: "multipla", title: "Quais ferramentas vocês usam hoje?", options: TOOL_OPTIONS, other: true },
-      { id: "ferramentas-dores", type: "paragrafo", title: "O que incomoda nessas ferramentas?", help: "O que falta, o que é caro, onde a informação se perde entre uma e outra." },
+      { id: "ferramentas-dores", type: "paragrafo", attach: true, title: "O que incomoda nessas ferramentas?", help: "O que falta, o que é caro, onde a informação se perde entre uma e outra. Prints ajudam." },
     ],
   },
   {
@@ -324,10 +420,9 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
     title: "Mapa dos processos",
     summary: "Cada processo, passo a passo",
     intro:
-      "A parte mais importante do briefing. Para cada processo, escreva os passos na ordem em que acontecem, quem faz e onde trava. Os processos abaixo são só um ponto de partida: preencha os que existem na {cliente}, marque \"Não fazemos\" nos que não existem e acrescente os que faltam.",
+      "A parte mais importante do briefing. Para cada processo, escreva os passos na ordem em que acontecem, quem faz e onde trava. Os processos abaixo são só um ponto de partida: preencha os que existem na {cliente}, marque \"Não fazemos\" nos que não existem e acrescente os que faltam. Se já tiver algo escrito, anexe na etapa Documentos.",
     questions: [
-      { id: "mapa", type: "processos", title: "Processos da agência", suggestions: PROCESS_SUGGESTIONS },
-      { id: "processos-anexos", type: "anexos", title: "Já tem algo escrito?", help: "Fluxogramas, checklists, planilhas de controle, prints do quadro de tarefas. Pode anexar aqui." },
+      { id: "mapa", type: "processos", title: "Processos da agência", suggestions: PROCESS_SUGGESTIONS, rolesFrom: "equipe" },
     ],
   },
   {
@@ -347,7 +442,7 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
     intro:
       "O módulo novo que você pediu: a agência manda os posts e o cliente aprova, comenta ou pede ajuste num lugar só, com tudo registrado. As respostas abaixo definem como ele vai funcionar.",
     questions: [
-      { id: "aprovacao-hoje", type: "paragrafo", title: "Como o cliente aprova hoje?", help: "Por onde vai (WhatsApp, e-mail, Drive, alguma ferramenta), como ele responde e o que costuma dar errado." },
+      { id: "aprovacao-hoje", type: "paragrafo", attach: true, title: "Como o cliente aprova hoje?", help: "Por onde vai (WhatsApp, e-mail, Drive, alguma ferramenta), como ele responde e o que costuma dar errado. Prints de uma aprovação real ajudam muito." },
       {
         id: "aprovacao-forma",
         type: "escolha",
@@ -381,7 +476,15 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
           { id: "nao", label: "Não, vai direto" },
         ],
       },
-      { id: "rodadas", type: "texto", title: "Quantas rodadas de ajuste estão incluídas no contrato?", placeholder: "Ex.: 2 por peça" },
+      {
+        id: "ajustes",
+        type: "campos",
+        title: "Ajustes e prazo de aprovação",
+        fields: [
+          { id: "rodadas", label: "Rodadas de ajuste incluídas por peça", kind: "numero", suffix: "rodadas" },
+          { id: "prazo-horas", label: "Prazo para o cliente responder", kind: "numero", suffix: "horas" },
+        ],
+      },
       {
         id: "sem-resposta",
         type: "escolha",
@@ -441,8 +544,13 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
     questions: [
       { id: "portal-ver", type: "multipla", title: "O que o cliente deve ver ao entrar?", options: PORTAL_VIEW_OPTIONS, other: true },
       { id: "portal-nao-ver", type: "paragrafo", title: "O que ele não pode ver?", help: "Ex.: comentários internos da equipe, horas gastas, peças ainda em produção." },
-      { id: "portal-relatorio", type: "paragrafo", title: "Como é o relatório que vocês mandam hoje?", help: "Formato, de quanto em quanto tempo, de onde vêm os números e quem escreve a análise." },
-      { id: "portal-pessoas", type: "texto", title: "Quantas pessoas de cada cliente entrariam no portal?", placeholder: "Ex.: 1 a 3 por cliente" },
+      { id: "portal-relatorio", type: "paragrafo", attach: true, title: "Como é o relatório que vocês mandam hoje?", help: "Formato, de quanto em quanto tempo, de onde vêm os números e quem escreve a análise. Anexe um relatório de exemplo (pode tirar os dados sensíveis)." },
+      {
+        id: "portal-acessos",
+        type: "campos",
+        title: "Quantas pessoas de cada cliente entrariam no portal?",
+        fields: [{ id: "pessoas", label: "Pessoas por cliente, em média", kind: "numero", suffix: "pessoas" }],
+      },
       {
         id: "portal-marca",
         type: "escolha",
@@ -465,7 +573,6 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
           { id: "talvez", label: "Quero conversar sobre isso" },
         ],
       },
-      { id: "portal-anexos", type: "anexos", title: "Tem um relatório de exemplo?", help: "Um relatório que vocês já mandam (pode tirar os dados sensíveis) ajuda a montar o portal." },
     ],
   },
   {
@@ -476,7 +583,24 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
     intro: "Para saber o que o sistema precisa ler de cada cliente e como entrar nas contas.",
     questions: [
       { id: "plataformas", type: "multipla", title: "Quais plataformas vocês gerenciam pelos clientes?", options: PLATFORM_OPTIONS, other: true },
-      { id: "contas-total", type: "texto", title: "Quantas contas de redes sociais no total?", placeholder: "Ex.: 25 perfis de Instagram, 8 páginas de LinkedIn" },
+      {
+        id: "contas",
+        type: "quantidades",
+        title: "Quantos perfis e contas vocês cuidam hoje?",
+        help: "Somando todos os clientes.",
+        unit: "contas",
+        items: [
+          { id: "instagram", label: "Instagram" },
+          { id: "facebook", label: "Facebook" },
+          { id: "tiktok", label: "TikTok" },
+          { id: "linkedin", label: "LinkedIn" },
+          { id: "youtube", label: "YouTube" },
+          { id: "anuncios", label: "Contas de anúncio (Meta, Google, TikTok)" },
+        ],
+        other: true,
+        addLabel: "Adicionar rede",
+        extraLabel: "Rede ou plataforma",
+      },
       {
         id: "acessos",
         type: "escolha",
@@ -489,7 +613,7 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
         ],
         other: true,
       },
-      { id: "agendamento", type: "texto", title: "Hoje vocês agendam os posts por qual ferramenta?" },
+      { id: "agendamento", type: "texto", title: "Por qual ferramenta vocês agendam os posts hoje?", placeholder: "Ex.: mLabs, Meta Business Suite" },
     ],
   },
   {
@@ -502,10 +626,45 @@ const MARKETING_AGENCY_SECTIONS: BriefingSection[] = [
       { id: "dores", type: "paragrafo", title: "Quais são as três maiores dores da agência hoje?" },
       { id: "primeiro-modulo", type: "paragrafo", title: "Se só uma parte do sistema ficasse pronta no primeiro mês, qual seria?" },
       { id: "indispensavel", type: "paragrafo", title: "O que é indispensável, a ponto de vocês não usarem o sistema sem isso?" },
-      { id: "usuarios", type: "texto", title: "Quantas pessoas da agência vão usar o sistema?" },
-      { id: "gasto-ferramentas", type: "texto", title: "Quanto vocês gastam por mês com as ferramentas que o sistema substituiria?", help: "Um valor aproximado já ajuda. Se preferir não dizer, deixe em branco." },
-      { id: "prazo", type: "texto", title: "Para quando gostaria de começar a usar?" },
+      {
+        id: "uso",
+        type: "campos",
+        title: "Uso e investimento atual",
+        help: "Valores aproximados já ajudam. Se preferir não dizer, deixe em branco.",
+        fields: [
+          { id: "usuarios", label: "Pessoas da agência que vão usar o sistema", kind: "numero", suffix: "pessoas" },
+          { id: "gasto", label: "Gasto mensal com as ferramentas que ele substituiria", kind: "moeda" },
+        ],
+      },
+      {
+        id: "prazo",
+        type: "escolha",
+        title: "Para quando gostaria de começar a usar?",
+        options: [
+          { id: "ja", label: "O quanto antes" },
+          { id: "1-mes", label: "Em até 1 mês" },
+          { id: "3-meses", label: "Em até 3 meses" },
+          { id: "sem-data", label: "Ainda sem data" },
+        ],
+        other: true,
+      },
       { id: "algo-mais", type: "paragrafo", title: "Quer contar mais alguma coisa?" },
+    ],
+  },
+  {
+    id: "documentos",
+    icon: "paperclip",
+    title: "Documentos",
+    summary: "Arquivos que ajudam a entender a agência",
+    intro:
+      "Anexe o que já existe: vale PDF, planilha, apresentação, imagem ou print. Pode tirar valores e dados sensíveis. Cada arquivo pode ter até 30 MB e dá para mandar vários de uma vez.",
+    questions: [
+      { id: "doc-processos", type: "anexos", title: "Processos escritos", help: "Fluxogramas, checklists, manuais internos, prints do quadro de tarefas." },
+      { id: "doc-relatorios", type: "anexos", title: "Relatórios que vocês mandam aos clientes", help: "Um exemplo de relatório mensal ajuda a desenhar o portal do cliente." },
+      { id: "doc-controles", type: "anexos", title: "Planilhas e controles", help: "Calendário editorial, controle de pedidos, horas, aprovações." },
+      { id: "doc-comercial", type: "anexos", title: "Contratos e propostas modelo", help: "Modelo de contrato, proposta comercial, escopo de serviço." },
+      { id: "doc-agencia", type: "anexos", title: "Apresentação e materiais da agência", help: "Apresentação institucional, portfólio, manual de marca." },
+      { id: "doc-outros", type: "anexos", title: "Outros documentos" },
     ],
   },
 ];

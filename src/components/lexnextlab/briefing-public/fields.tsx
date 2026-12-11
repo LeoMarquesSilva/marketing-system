@@ -8,6 +8,8 @@ import {
   FileText,
   LoaderCircle,
   MessageSquarePlus,
+  Minus,
+  UserPlus,
   Paperclip,
   Plus,
   Trash2,
@@ -16,6 +18,9 @@ import {
 } from "lucide-react";
 import { supabase } from "@/utils/supabase/client";
 import { cn } from "@/lib/utils";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { maskPhoneBR } from "@/lib/masks-br";
+import { brlNumberToFormString, formatBrlInput, numberToCentsDigits } from "@/lib/money-br";
 import {
   LAB_BUCKET,
   MAX_FILE_BYTES,
@@ -26,11 +31,17 @@ import {
   type AnswerValue,
   type BriefingQuestion,
   type ChoiceAnswer,
+  type CountExtra,
+  type CountsAnswer,
+  type FieldSpec,
+  type FieldsAnswer,
   type FileRef,
   type FilesAnswer,
   type ModuleRating,
   type ModulesAnswer,
   type MultiAnswer,
+  type PeopleAnswer,
+  type Person,
   type ProcessItem,
   type ProcessesAnswer,
 } from "@/lib/lexnextlab/types";
@@ -48,7 +59,7 @@ export const LAB = {
 };
 
 const INPUT =
-  "w-full rounded-md border border-[#ddd2bf] bg-white px-3 py-2.5 text-[15px] leading-6 text-[#16232e] placeholder:text-[#9aa3a9] outline-none transition-colors focus:border-[#b8893f] focus:ring-[3px] focus:ring-[#d5b170]/30 disabled:cursor-not-allowed disabled:bg-[#faf7f2]";
+  "w-full rounded-lg border border-[#d9d1c3] bg-white px-3.5 py-2.5 text-[15px] leading-6 text-[#101f2e] caret-[#b8893f] placeholder:text-[#9aa1a6] outline-none transition-[border-color,box-shadow] duration-150 hover:border-[#c4b89f] focus:border-[#b8893f] focus:ring-[3px] focus:ring-[#d5b170]/30 disabled:cursor-not-allowed disabled:bg-[#faf7f2]";
 
 /** Caixa de texto que cresce com o conteúdo. */
 export function AutoTextarea({
@@ -111,7 +122,7 @@ function OptionChip({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "inline-flex min-h-11 items-center gap-2 rounded-md border px-3.5 py-2 text-left text-[15px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 disabled:cursor-not-allowed",
+        "inline-flex min-h-11 items-center gap-2.5 rounded-lg border px-3.5 py-2 text-left text-[15px] transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 disabled:cursor-not-allowed",
         active
           ? "border-[#101f2e] bg-[#101f2e] text-white"
           : "border-[#ddd2bf] bg-white text-[#16232e] hover:border-[#b8893f] hover:bg-[#fdfaf4]"
@@ -185,10 +196,491 @@ function ChoiceField({
   );
 }
 
+/* ------------------------------------------------------------------ campos rotulados */
+
+const AUTOCOMPLETE: Record<string, string> = { nome: "name", cargo: "organization-title", email: "email", whatsapp: "tel" };
+
+function FieldInput({ field, value, onChange, disabled }: { field: FieldSpec; value: string; onChange: (value: string) => void; disabled: boolean }) {
+  const id = useId();
+  const common = {
+    id,
+    disabled,
+    placeholder: field.placeholder,
+    autoComplete: AUTOCOMPLETE[field.id] ?? "off",
+  };
+  let input: React.ReactNode;
+  switch (field.kind) {
+    case "email":
+      input = <input {...common} type="email" inputMode="email" value={value} onChange={(e) => onChange(e.target.value.trim())} className={INPUT} />;
+      break;
+    case "telefone":
+      input = <input {...common} type="tel" inputMode="tel" value={value} onChange={(e) => onChange(maskPhoneBR(e.target.value))} className={INPUT} />;
+      break;
+    case "numero":
+    case "ano":
+      input = (
+        <div className="relative">
+          <input
+            {...common}
+            type="text"
+            inputMode="numeric"
+            value={value}
+            maxLength={field.kind === "ano" ? 4 : 7}
+            onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))}
+            className={cn(INPUT, "tabular-nums", field.suffix && "pr-24")}
+          />
+          {field.suffix && (
+            <span className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center text-sm text-[#7b858c]">{field.suffix}</span>
+          )}
+        </div>
+      );
+      break;
+    case "moeda": {
+      const n = value ? Number(value) : null;
+      const display = n !== null && Number.isFinite(n) ? formatBrlInput(numberToCentsDigits(n)) : "";
+      input = (
+        <input
+          {...common}
+          type="text"
+          inputMode="numeric"
+          placeholder={field.placeholder ?? "R$ 0,00"}
+          value={display}
+          onChange={(e) => {
+            const digits = e.target.value.replace(/\D/g, "").slice(0, 11);
+            onChange(digits ? brlNumberToFormString(Number(digits) / 100) : "");
+          }}
+          className={cn(INPUT, "tabular-nums")}
+        />
+      );
+      break;
+    }
+    default:
+      input = <input {...common} type="text" value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} />;
+  }
+  return (
+    <div className={cn("space-y-1.5", field.wide && "sm:col-span-2")}>
+      <label htmlFor={id} className="block text-sm font-medium text-[#2b3a45]">
+        {field.label}
+      </label>
+      {input}
+    </div>
+  );
+}
+
+function FieldsGroup({
+  question,
+  value,
+  onChange,
+  disabled,
+}: {
+  question: Extract<BriefingQuestion, { type: "campos" }>;
+  value: AnswerValue | undefined;
+  onChange: (value: AnswerValue) => void;
+  disabled: boolean;
+}) {
+  const answer = (value as FieldsAnswer | undefined) ?? {};
+  return (
+    <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+      {question.fields.map((field) => (
+        <FieldInput
+          key={field.id}
+          field={field}
+          disabled={disabled}
+          value={answer[field.id] ?? ""}
+          onChange={(next) => onChange({ ...answer, [field.id]: next })}
+        />
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ quantidades */
+
+function Stepper({
+  label,
+  value,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: number | null;
+  onChange: (value: number | null) => void;
+  disabled: boolean;
+}) {
+  const button =
+    "flex size-10 shrink-0 items-center justify-center text-[#5d6a73] transition-colors hover:bg-[#f6f1e7] hover:text-[#101f2e] focus-visible:z-10 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <div className="flex h-10 items-stretch overflow-hidden rounded-lg border border-[#d9d1c3] bg-white">
+      <button type="button" className={button} disabled={disabled || !value} onClick={() => onChange(Math.max(0, (value ?? 0) - 1))} aria-label={`Diminuir ${label}`}>
+        <Minus className="size-4" aria-hidden />
+      </button>
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={label}
+        disabled={disabled}
+        value={value === null ? "" : String(value)}
+        placeholder="–"
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, "").slice(0, 6);
+          onChange(digits === "" ? null : Number(digits));
+        }}
+        className="w-14 border-x border-[#ece5d8] bg-transparent text-center text-[15px] font-semibold text-[#101f2e] tabular-nums caret-[#b8893f] outline-none placeholder:font-normal placeholder:text-[#b4b9bd] focus:bg-[#fdfaf4]"
+      />
+      <button type="button" className={button} disabled={disabled} onClick={() => onChange((value ?? 0) + 1)} aria-label={`Aumentar ${label}`}>
+        <Plus className="size-4" aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+function RemoveButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-label={label}
+      onClick={onClick}
+      className="flex size-10 shrink-0 items-center justify-center rounded-lg text-[#8a959c] transition-colors hover:bg-[#f6f1e7] hover:text-[#101f2e] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 focus-visible:outline-none"
+    >
+      <X className="size-4" aria-hidden />
+    </button>
+  );
+}
+
+function AddButton({ children, onClick, disabled, icon: Icon = Plus }: { children: React.ReactNode; onClick: () => void; disabled: boolean; icon?: typeof Plus }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-[#7a5d27] transition-colors hover:bg-[#f6f1e7] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 focus-visible:outline-none disabled:opacity-50"
+    >
+      <Icon className="size-4" aria-hidden />
+      {children}
+    </button>
+  );
+}
+
+function CountsField({
+  question,
+  value,
+  onChange,
+  disabled,
+}: {
+  question: Extract<BriefingQuestion, { type: "quantidades" }>;
+  value: AnswerValue | undefined;
+  onChange: (value: AnswerValue) => void;
+  disabled: boolean;
+}) {
+  const answer = (value as CountsAnswer | undefined) ?? { values: {}, extras: [], other: "" };
+  const values = answer.values ?? {};
+  const extras = answer.extras ?? [];
+  const total =
+    question.items.reduce((sum, item) => sum + (values[item.id] ?? 0), 0) + extras.reduce((sum, extra) => sum + (extra.value ?? 0), 0);
+  const filled = question.items.some((item) => typeof values[item.id] === "number") || extras.some((e) => typeof e.value === "number");
+  const set = (patch: Partial<CountsAnswer>) => onChange({ values, extras, other: answer.other ?? "", ...patch });
+  const setExtra = (index: number, patch: Partial<CountExtra>) =>
+    set({ extras: extras.map((extra, i) => (i === index ? { ...extra, ...patch } : extra)) });
+  const extraLabel = question.extraLabel ?? "Nome";
+  return (
+    <div className="max-w-[32rem] space-y-3">
+      <ul>
+        {question.items.map((item) => (
+          <li key={item.id} className="flex items-center justify-between gap-4 border-b border-[#efe9de] py-2">
+            <span className="text-[15px] text-[#2b3a45]">{item.label}</span>
+            <Stepper
+              label={item.label}
+              disabled={disabled}
+              value={typeof values[item.id] === "number" ? (values[item.id] as number) : null}
+              onChange={(next) => set({ values: { ...values, [item.id]: next } })}
+            />
+          </li>
+        ))}
+        {extras.map((extra, index) => (
+          <li key={index} className="flex items-center gap-2 border-b border-[#efe9de] py-2">
+            <TextInput
+              className="h-10 min-w-0 flex-1 py-2"
+              value={extra.label}
+              disabled={disabled}
+              aria-label={`${extraLabel} ${index + 1}`}
+              placeholder={extraLabel}
+              autoFocus={!extra.label}
+              onChange={(label) => setExtra(index, { label })}
+            />
+            <Stepper
+              label={extra.label || `${extraLabel} ${index + 1}`}
+              disabled={disabled}
+              value={extra.value}
+              onChange={(next) => setExtra(index, { value: next })}
+            />
+            <RemoveButton
+              label={`Tirar ${extra.label || extraLabel.toLowerCase()}`}
+              disabled={disabled}
+              onClick={() => set({ extras: extras.filter((_, i) => i !== index) })}
+            />
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        {question.other ? (
+          <AddButton disabled={disabled} onClick={() => set({ extras: [...extras, { label: "", value: null }] })}>
+            {question.addLabel ?? "Adicionar"}
+          </AddButton>
+        ) : (
+          <span />
+        )}
+        <p className="text-sm text-[#5d6a73]" aria-live="polite">
+          {filled ? (
+            <>
+              Total <span className="font-semibold text-[#101f2e] tabular-nums">{total}</span> {question.unit}
+            </>
+          ) : (
+            "Deixe em branco o que não existe"
+          )}
+        </p>
+      </div>
+      {answer.other?.trim() && <p className="text-sm text-[#5d6a73]">Anotado antes: {answer.other.trim()}</p>}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ pessoas e cargos */
+
+/** Escolha do cargo entre as funções informadas na equipe, ou um cargo escrito na hora. */
+function RolePicker({ value, roles, onChange, disabled }: { value: string; roles: string[]; onChange: (role: string) => void; disabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState("");
+  const choose = (role: string) => {
+    onChange(role);
+    setOpen(false);
+    setCustom("");
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          className={cn(
+            "flex h-11 w-full items-center justify-between gap-2 rounded-lg border bg-white px-3.5 text-left text-[15px] transition-[border-color,box-shadow] outline-none focus-visible:border-[#b8893f] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/30",
+            open ? "border-[#b8893f] ring-[3px] ring-[#d5b170]/30" : "border-[#d9d1c3] hover:border-[#c4b89f]"
+          )}
+        >
+          <span className={cn("truncate", value ? "text-[#101f2e]" : "text-[#9aa1a6]")}>{value || "Cargo"}</span>
+          <ChevronDown className="size-4 shrink-0 text-[#7b858c]" aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 rounded-xl border-[#e5dccb] bg-white p-1.5 shadow-[0_18px_40px_-18px_rgba(16,31,46,0.45)]">
+        <div role="listbox" aria-label="Cargos" className="max-h-64 overflow-y-auto">
+          {roles.map((role) => (
+            <button
+              key={role}
+              type="button"
+              role="option"
+              aria-selected={role === value}
+              onClick={() => choose(role)}
+              className={cn(
+                "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                role === value ? "bg-[#f6f1e7] font-semibold text-[#101f2e]" : "text-[#2b3a45] hover:bg-[#faf6ee]"
+              )}
+            >
+              {role}
+              {role === value && <Check className="size-4 text-[#a9803c]" aria-hidden />}
+            </button>
+          ))}
+        </div>
+        <form
+          className="mt-1.5 flex gap-1.5 border-t border-[#efe9de] pt-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (custom.trim()) choose(custom.trim());
+          }}
+        >
+          <input
+            value={custom}
+            onChange={(event) => setCustom(event.target.value)}
+            placeholder="Outro cargo"
+            aria-label="Outro cargo"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-[#d9d1c3] px-2.5 text-sm text-[#101f2e] caret-[#b8893f] outline-none focus:border-[#b8893f]"
+          />
+          <button type="submit" disabled={!custom.trim()} className="h-9 rounded-lg bg-[#101f2e] px-3 text-sm font-medium text-white disabled:opacity-40">
+            Usar
+          </button>
+        </form>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Pessoas com nome e cargo (cargo das funções da equipe). */
+export function PeopleField({
+  people,
+  roles,
+  onChange,
+  disabled,
+  addLabel = "Adicionar pessoa",
+}: {
+  people: Person[];
+  roles: string[];
+  onChange: (people: Person[]) => void;
+  disabled: boolean;
+  addLabel?: string;
+}) {
+  const rows = people.length ? people : [{ name: "", role: "" }];
+  const update = (index: number, patch: Partial<Person>) => onChange(rows.map((p, i) => (i === index ? { ...p, ...patch } : p)));
+  return (
+    <div className="space-y-2">
+      {rows.map((person, index) => (
+        <div key={index} className="grid grid-cols-[1fr_auto] gap-2 sm:grid-cols-[1fr_14rem_auto]">
+          <TextInput
+            value={person.name}
+            disabled={disabled}
+            aria-label={`Nome da pessoa ${index + 1}`}
+            placeholder="Nome da pessoa"
+            onChange={(name) => update(index, { name })}
+          />
+          <div className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto">
+            <RolePicker value={person.role} roles={roles} disabled={disabled} onChange={(role) => update(index, { role })} />
+          </div>
+          {rows.length > 1 ? (
+            <RemoveButton label={`Tirar ${person.name || "esta pessoa"}`} disabled={disabled} onClick={() => onChange(rows.filter((_, i) => i !== index))} />
+          ) : (
+            <span className="hidden size-10 sm:block" aria-hidden />
+          )}
+        </div>
+      ))}
+      <AddButton icon={UserPlus} disabled={disabled} onClick={() => onChange([...rows, { name: "", role: "" }])}>
+        {addLabel}
+      </AddButton>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ envio de anexos */
+
+function useUploader(token: string) {
+  const [uploading, setUploading] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  /** Sobe os arquivos e chama onFile a cada um que termina. */
+  const upload = async (list: FileList | File[], onFile: (ref: FileRef) => void) => {
+    setError(null);
+    for (const file of Array.from(list)) {
+      if (file.size > MAX_FILE_BYTES) {
+        setError(`"${file.name}" passa de 30 MB. Mande um link do Drive no campo de texto, se precisar.`);
+        continue;
+      }
+      setUploading((u) => [...u, file.name]);
+      try {
+        const res = await fetch(`/api/briefing/${token}/anexos`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: file.name, size: file.size }),
+        });
+        const data = (await res.json()) as { path?: string; token?: string; error?: string };
+        if (!res.ok || !data.path || !data.token) throw new Error(data.error ?? "Não foi possível enviar.");
+        const { error: uploadError } = await supabase.storage
+          .from(LAB_BUCKET)
+          .uploadToSignedUrl(data.path, data.token, file, { contentType: file.type || undefined });
+        if (uploadError) throw new Error(uploadError.message);
+        onFile({ path: data.path, name: file.name, size: file.size, uploaded_at: new Date().toISOString() });
+      } catch (err) {
+        setError(`Não foi possível enviar "${file.name}". ${err instanceof Error ? err.message : ""}`.trim());
+      } finally {
+        setUploading((u) => u.filter((name) => name !== file.name));
+      }
+    }
+  };
+  return { uploading, error, upload };
+}
+
+function FileList({ files, token, disabled, onRemove }: { files: FileRef[]; token: string; disabled: boolean; onRemove: (path: string) => void }) {
+  if (!files.length) return null;
+  return (
+    <ul className="space-y-1.5">
+      {files.map((file) => (
+        <li key={file.path} className="flex items-center gap-3 rounded-lg border border-[#e7e1d6] bg-white py-1.5 pr-1.5 pl-3">
+          <Paperclip className="size-4 shrink-0 text-[#a9803c]" aria-hidden />
+          <a
+            href={`/api/briefing/${token}/anexos?path=${encodeURIComponent(file.path)}`}
+            target="_blank"
+            rel="noreferrer"
+            className="min-w-0 flex-1 truncate text-sm text-[#101f2e] hover:underline"
+          >
+            {file.name}
+          </a>
+          <span className="text-xs text-[#8a959c]">{formatBytes(file.size)}</span>
+          <RemoveButton label={`Tirar ${file.name}`} disabled={disabled} onClick={() => onRemove(file.path)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Anexo junto de uma resposta (botão discreto + lista), para prints e exemplos. */
+export function InlineAttachments({
+  files,
+  onChange,
+  disabled,
+  token,
+  preview,
+  label = "Anexar arquivo",
+}: {
+  files: FileRef[];
+  onChange: (files: FileRef[]) => void;
+  disabled: boolean;
+  token: string;
+  preview: boolean;
+  label?: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const latest = useRef(files);
+  useEffect(() => {
+    latest.current = files;
+  }, [files]);
+  const { uploading, error, upload } = useUploader(token);
+  return (
+    <div className="space-y-2">
+      <FileList files={files} token={token} disabled={disabled} onRemove={(path) => onChange(files.filter((f) => f.path !== path))} />
+      {uploading.map((name) => (
+        <p key={name} className="flex items-center gap-2 text-sm text-[#5d6a73]">
+          <LoaderCircle className="size-4 animate-spin" aria-hidden />
+          Enviando {name}…
+        </p>
+      ))}
+      <button
+        type="button"
+        disabled={disabled || preview}
+        onClick={() => input.current?.click()}
+        className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-dashed border-[#d2c4a6] px-3 text-sm font-medium text-[#7a5d27] transition-colors hover:border-[#b8893f] hover:bg-[#f8f2e7] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+      >
+        <Paperclip className="size-4" aria-hidden />
+        {preview ? "Anexos desligados na prévia" : label}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(event) => {
+          if (event.target.files?.length) {
+            void upload(event.target.files, (ref) => {
+              latest.current = [...latest.current, ref];
+              onChange(latest.current);
+            });
+          }
+          event.target.value = "";
+        }}
+      />
+      {error && <p className="text-sm text-[#9f2d2d]">{error}</p>}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ processos */
 
 function emptyProcess(id: string, name: string, suggested: boolean): ProcessItem {
-  return { id, name, suggested, skipped: false, who: "", trigger: "", steps: [""], tools: "", time: "", pain: "", ideal: "" };
+  return { id, name, suggested, skipped: false, who: "", people: [], trigger: "", steps: [""], tools: "", time: "", pain: "", ideal: "", files: [] };
 }
 
 /** Itens do mapa: os sugeridos sempre aparecem (na ordem), depois os que o cliente criou. */
@@ -209,6 +701,9 @@ function ProcessCard({
   onChange,
   onRemove,
   disabled,
+  roles,
+  token,
+  preview,
 }: {
   item: ProcessItem;
   index: number;
@@ -218,6 +713,9 @@ function ProcessCard({
   onChange: (item: ProcessItem) => void;
   onRemove: (() => void) | null;
   disabled: boolean;
+  roles: string[];
+  token: string;
+  preview: boolean;
 }) {
   const filled = processFilled(item);
   const set = <K extends keyof ProcessItem>(key: K, value: ProcessItem[K]) => onChange({ ...item, [key]: value });
@@ -269,16 +767,16 @@ function ProcessCard({
             <p className="rounded-md bg-[#f6f7f7] px-4 py-3 text-sm text-[#5d6a73]">Marcado como algo que a agência não faz.</p>
           ) : (
             <>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-[#16232e]">Quem faz</span>
-                  <TextInput value={item.who} disabled={disabled} onChange={(v) => set("who", v)} placeholder="Pessoas ou funções" />
-                </label>
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-[#16232e]">Como começa</span>
-                  <TextInput value={item.trigger} disabled={disabled} onChange={(v) => set("trigger", v)} placeholder="O que dispara este processo" />
-                </label>
-              </div>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium text-[#16232e]">Quem faz</legend>
+                <p className="text-sm text-[#5d6a73]">Nome de quem faz e o cargo, entre as funções que você informou na equipe.</p>
+                <PeopleField people={item.people ?? []} roles={roles} disabled={disabled} onChange={(people) => set("people", people)} />
+                {item.who.trim() && <p className="text-sm text-[#5d6a73]">Anotado antes: {item.who.trim()}</p>}
+              </fieldset>
+              <label className="block space-y-1.5">
+                <span className="text-sm font-medium text-[#16232e]">Como começa</span>
+                <TextInput value={item.trigger} disabled={disabled} onChange={(v) => set("trigger", v)} placeholder="O que dispara este processo" />
+              </label>
 
               <fieldset className="space-y-2.5">
                 <legend className="text-sm font-medium text-[#16232e]">Passo a passo</legend>
@@ -352,6 +850,17 @@ function ProcessCard({
                 <span className="text-sm font-medium text-[#16232e]">Como seria o ideal</span>
                 <AutoTextarea value={item.ideal} disabled={disabled} onChange={(v) => set("ideal", v)} minRows={2} />
               </label>
+              <div className="space-y-1.5">
+                <span className="block text-sm font-medium text-[#16232e]">Anexos deste processo</span>
+                <InlineAttachments
+                  files={item.files ?? []}
+                  disabled={disabled}
+                  token={token}
+                  preview={preview}
+                  label="Anexar fluxograma, print ou planilha"
+                  onChange={(files) => set("files", files)}
+                />
+              </div>
             </>
           )}
 
@@ -388,11 +897,17 @@ function ProcessesField({
   value,
   onChange,
   disabled,
+  roles,
+  token,
+  preview,
 }: {
   question: Extract<BriefingQuestion, { type: "processos" }>;
   value: AnswerValue | undefined;
   onChange: (value: AnswerValue) => void;
   disabled: boolean;
+  roles: string[];
+  token: string;
+  preview: boolean;
 }) {
   const items = processItems(question, value);
   const [openId, setOpenId] = useState<string | null>(items.find((item) => !processFilled(item))?.id ?? null);
@@ -417,6 +932,9 @@ function ProcessesField({
           onToggle={() => setOpenId((current) => (current === item.id ? null : item.id))}
           onChange={(next) => update(items.map((i) => (i.id === item.id ? next : i)))}
           onRemove={item.suggested ? null : () => update(items.filter((i) => i.id !== item.id))}
+          roles={roles}
+          token={token}
+          preview={preview}
         />
       ))}
       <button
@@ -567,73 +1085,21 @@ function FilesField({
 }) {
   const files = useMemo(() => (value as FilesAnswer | undefined)?.files ?? [], [value]);
   const input = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
   const latest = useRef(files);
   useEffect(() => {
     latest.current = files;
   }, [files]);
-
-  const send = async (list: FileList) => {
-    setError(null);
-    for (const file of Array.from(list)) {
-      if (file.size > MAX_FILE_BYTES) {
-        setError(`"${file.name}" passa de 30 MB. Mande um link do Drive no campo de texto, se precisar.`);
-        continue;
-      }
-      setUploading((u) => [...u, file.name]);
-      try {
-        const res = await fetch(`/api/briefing/${token}/anexos`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name: file.name, size: file.size }),
-        });
-        const data = (await res.json()) as { path?: string; token?: string; error?: string };
-        if (!res.ok || !data.path || !data.token) throw new Error(data.error ?? "Não foi possível enviar.");
-        const { error: uploadError } = await supabase.storage
-          .from(LAB_BUCKET)
-          .uploadToSignedUrl(data.path, data.token, file, { contentType: file.type || undefined });
-        if (uploadError) throw new Error(uploadError.message);
-        const ref: FileRef = { path: data.path, name: file.name, size: file.size, uploaded_at: new Date().toISOString() };
-        latest.current = [...latest.current, ref];
-        onChange({ files: latest.current });
-      } catch (err) {
-        setError(`Não foi possível enviar "${file.name}". ${err instanceof Error ? err.message : ""}`.trim());
-      } finally {
-        setUploading((u) => u.filter((name) => name !== file.name));
-      }
-    }
-  };
+  const { uploading, error, upload } = useUploader(token);
+  const send = (list: FileList | File[]) =>
+    upload(list, (ref) => {
+      latest.current = [...latest.current, ref];
+      onChange({ files: latest.current });
+    });
 
   return (
     <div className="space-y-3">
-      {files.length > 0 && (
-        <ul className="space-y-2">
-          {files.map((file) => (
-            <li key={file.path} className="flex items-center gap-3 rounded-md border border-[#eadfcb] bg-white px-3 py-2.5">
-              <Paperclip className="size-4 shrink-0 text-[#a9803c]" aria-hidden />
-              <a
-                href={`/api/briefing/${token}/anexos?path=${encodeURIComponent(file.path)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="min-w-0 flex-1 truncate text-sm text-[#16232e] hover:underline"
-              >
-                {file.name}
-              </a>
-              <span className="text-xs text-[#8a959c]">{formatBytes(file.size)}</span>
-              <button
-                type="button"
-                disabled={disabled}
-                aria-label={`Tirar ${file.name}`}
-                onClick={() => onChange({ files: files.filter((f) => f.path !== file.path) })}
-                className="flex size-8 items-center justify-center rounded-md text-[#8a959c] hover:bg-[#f6f1e8] hover:text-[#16232e]"
-              >
-                <X className="size-4" aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      <FileList files={files} token={token} disabled={disabled} onRemove={(path) => onChange({ files: files.filter((f) => f.path !== path) })} />
       {uploading.map((name) => (
         <p key={name} className="flex items-center gap-2 text-sm text-[#5d6a73]">
           <LoaderCircle className="size-4 animate-spin" aria-hidden />
@@ -644,10 +1110,27 @@ function FilesField({
         type="button"
         disabled={disabled || preview}
         onClick={() => input.current?.click()}
-        className="flex min-h-14 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[#c9b48a] bg-[#fdfaf4] px-4 text-[15px] font-medium text-[#8a6a2f] hover:border-[#b8893f] hover:bg-[#f8f0e5] disabled:cursor-not-allowed disabled:opacity-60"
+        onDragOver={(event) => {
+          if (disabled || preview) return;
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => {
+          event.preventDefault();
+          setDragging(false);
+          if (!disabled && !preview && event.dataTransfer.files.length) void send(Array.from(event.dataTransfer.files));
+        }}
+        className={cn(
+          "flex min-h-20 w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed px-4 py-4 text-center transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 disabled:cursor-not-allowed disabled:opacity-60",
+          dragging ? "border-[#b8893f] bg-[#f6eedf]" : "border-[#d2c4a6] bg-[#fcfaf6] hover:border-[#b8893f] hover:bg-[#f8f2e7]"
+        )}
       >
-        <Upload className="size-4" aria-hidden />
-        {preview ? "Anexos ficam desligados na prévia" : "Anexar arquivos (até 30 MB cada)"}
+        <span className="inline-flex items-center gap-2 text-[15px] font-medium text-[#7a5d27]">
+          <Upload className="size-4" aria-hidden />
+          {preview ? "Anexos ficam desligados na prévia" : dragging ? "Solte para anexar" : "Arraste os arquivos para cá ou clique para escolher"}
+        </span>
+        {!preview && <span className="text-xs text-[#7b858c]">PDF, planilha, apresentação ou imagem · até 30 MB cada</span>}
       </button>
       <input
         ref={input}
@@ -672,6 +1155,7 @@ export function QuestionField({
   disabled,
   token,
   preview,
+  roles,
 }: {
   question: BriefingQuestion;
   value: AnswerValue | undefined;
@@ -679,17 +1163,32 @@ export function QuestionField({
   disabled: boolean;
   token: string;
   preview: boolean;
+  /** Cargos para escolher (vindos da pergunta de equipe). */
+  roles: string[];
 }) {
   switch (question.type) {
     case "texto":
       return <TextInput value={typeof value === "string" ? value : ""} onChange={onChange} disabled={disabled} placeholder={question.placeholder} aria-label={question.title} />;
     case "paragrafo":
       return <AutoTextarea value={typeof value === "string" ? value : ""} onChange={onChange} disabled={disabled} placeholder={question.placeholder} aria-label={question.title} />;
+    case "campos":
+      return <FieldsGroup question={question} value={value} onChange={onChange} disabled={disabled} />;
+    case "quantidades":
+      return <CountsField question={question} value={value} onChange={onChange} disabled={disabled} />;
     case "escolha":
     case "multipla":
       return <ChoiceField question={question} value={value} onChange={onChange} disabled={disabled} />;
     case "processos":
-      return <ProcessesField question={question} value={value} onChange={onChange} disabled={disabled} />;
+      return <ProcessesField question={question} value={value} onChange={onChange} disabled={disabled} roles={roles} token={token} preview={preview} />;
+    case "pessoas":
+      return (
+        <PeopleField
+          people={(value as PeopleAnswer | undefined)?.people ?? []}
+          roles={roles}
+          disabled={disabled}
+          onChange={(people) => onChange({ people })}
+        />
+      );
     case "modulos":
       return <ModulesField question={question} value={value} onChange={onChange} disabled={disabled} />;
     case "anexos":
