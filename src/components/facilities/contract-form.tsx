@@ -7,7 +7,7 @@ import { DatePickerField } from "@/components/ui/date-picker-field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatShortDate, noticeDeadline, todayIso } from "@/lib/facilities/alerts";
+import { formatShortDate, graceEnd, gracePenaltyText, noticeDeadline, todayIso } from "@/lib/facilities/alerts";
 import { facilitiesApi, uploadSupplierFile } from "@/lib/facilities/client";
 import {
   ADJUSTMENT_INDEX_LABEL,
@@ -38,6 +38,10 @@ export function emptyContractInput(supplier: FacilitiesSupplier): ContractInput 
     auto_renew: false,
     renewal_months: null,
     notice_days: null,
+    has_grace: false,
+    grace_months: null,
+    grace_penalty_value: null,
+    grace_penalty_kind: "percentual",
     adjustment_index: "",
     adjustment_month: null,
     value: null,
@@ -60,6 +64,10 @@ export function contractToInput(contract: SupplierContract): ContractInput {
     auto_renew: contract.auto_renew,
     renewal_months: contract.renewal_months,
     notice_days: contract.notice_days,
+    has_grace: contract.grace_months != null,
+    grace_months: contract.grace_months,
+    grace_penalty_value: contract.grace_penalty_value,
+    grace_penalty_kind: contract.grace_penalty_kind ?? "percentual",
     adjustment_index: contract.adjustment_index ?? "",
     adjustment_month: contract.adjustment_month,
     value: contract.value,
@@ -81,6 +89,14 @@ function applyExtraction(form: ContractInput, found: ContractExtraction): Contra
     auto_renew: found.auto_renew ?? form.auto_renew,
     renewal_months: found.renewal_months ?? form.renewal_months,
     notice_days: found.notice_days ?? form.notice_days,
+    ...(found.grace_months
+      ? {
+          has_grace: true,
+          grace_months: found.grace_months,
+          grace_penalty_value: found.grace_penalty_value ?? form.grace_penalty_value,
+          grace_penalty_kind: found.grace_penalty_kind ?? form.grace_penalty_kind,
+        }
+      : {}),
     adjustment_index: found.adjustment_index ?? form.adjustment_index,
     adjustment_month: found.adjustment_month ?? form.adjustment_month,
     value: found.value ?? form.value,
@@ -145,7 +161,7 @@ export function ContractForm({
       setStep("read");
       const found = await facilitiesApi.readContract(documentId);
       onChange(applyExtraction(latestForm.current, found));
-      const filled = [found.start_date, found.end_date, found.value, found.notice_days, found.adjustment_index].filter(
+      const filled = [found.start_date, found.end_date, found.value, found.notice_days, found.grace_months, found.adjustment_index].filter(
         (value) => value !== null
       ).length;
       const docMismatch =
@@ -175,6 +191,8 @@ export function ContractForm({
       )
     : null;
   const busy = step !== "idle";
+  const graceUntil = form.has_grace && form.grace_months && form.start_date ? graceEnd({ ...form, grace_months: form.grace_months }) : null;
+  const gracePenalty = form.has_grace ? gracePenaltyText(form) : null;
 
   return (
     <div>
@@ -205,7 +223,7 @@ export function ContractForm({
               {step === "upload" ? "Enviando o arquivo…" : step === "read" ? "Lendo o contrato…" : "Enviar o PDF do contrato e preencher com IA"}
             </span>
             <span className="block text-xs text-muted-foreground">
-              Arraste ou clique. A IA lê vigência, renovação, aviso prévio, reajuste e valor — você confere antes de salvar.
+              Arraste ou clique. A IA lê vigência, renovação, aviso prévio, carência, reajuste e valor — você confere antes de salvar.
             </span>
           </span>
           <input
@@ -323,6 +341,74 @@ export function ContractForm({
             <strong className="font-semibold tabular-nums">{formatShortDate(deadline)}</strong>. O alerta aparece 60 dias antes.
           </p>
         )}
+        <ToggleField
+          label="Tem carência"
+          description="Prazo mínimo de permanência: sair antes dele custa multa."
+          checked={form.has_grace}
+          onChange={(checked) => set("has_grace", checked)}
+        />
+        {form.has_grace && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Carência (meses) *" htmlFor="ctr-grace" hint="Contados a partir do início do contrato.">
+                <Input
+                  id="ctr-grace"
+                  inputMode="numeric"
+                  value={form.grace_months ?? ""}
+                  onChange={(e) => set("grace_months", numberField(e.target.value, 120))}
+                  placeholder="12"
+                />
+              </Field>
+              <Field label="Multa para sair antes" htmlFor="ctr-grace-penalty">
+                <div className="space-y-2">
+                  <Segmented
+                    label="Como a multa é cobrada"
+                    value={form.grace_penalty_kind}
+                    options={[
+                      { value: "percentual", label: "% do restante" },
+                      { value: "valor", label: "Valor em R$" },
+                    ]}
+                    onChange={(kind) => onChange({ ...form, grace_penalty_kind: kind, grace_penalty_value: null })}
+                  />
+                  {form.grace_penalty_kind === "valor" ? (
+                    <CurrencyInput
+                      id="ctr-grace-penalty"
+                      value={form.grace_penalty_value == null ? "" : String(form.grace_penalty_value)}
+                      onChange={(value) => set("grace_penalty_value", value === "" ? null : Number(value))}
+                    />
+                  ) : (
+                    <div className="relative">
+                      <Input
+                        id="ctr-grace-penalty"
+                        inputMode="numeric"
+                        className="pr-9"
+                        value={form.grace_penalty_value ?? ""}
+                        onChange={(e) => set("grace_penalty_value", numberField(e.target.value, 100))}
+                        placeholder="30"
+                        aria-describedby="ctr-grace-penalty-unit"
+                      />
+                      <span id="ctr-grace-penalty-unit" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">
+                        %
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </Field>
+            </div>
+            {(graceUntil || gracePenalty) && (
+              <p className="rounded-md bg-[#f2f8f9] px-3 py-2 text-sm text-[#1f4a5e] ring-1 ring-inset ring-[#dce9eb]">
+                {graceUntil ? (
+                  <>
+                    A carência vai até <strong className="font-semibold tabular-nums">{formatShortDate(graceUntil)}</strong>.
+                  </>
+                ) : (
+                  "Preencha o início do contrato para ver até quando vai a carência."
+                )}
+                {gracePenalty ? ` Sair antes: ${gracePenalty}.` : ""}
+              </p>
+            )}
+          </>
+        )}
       </FormSection>
 
       <FormSection icon={Percent} title="Valor e reajuste">
@@ -391,6 +477,7 @@ export function ContractForm({
 export function contractMissing(form: ContractInput): string | null {
   if (!form.title.trim()) return "Dê um título ao contrato.";
   if (form.start_date && form.end_date && form.end_date < form.start_date) return "O fim da vigência não pode ser antes do início.";
+  if (form.has_grace && !form.grace_months) return "Informe o prazo da carência em meses.";
   if (form.sharepoint_url && !/^https?:\/\//i.test(form.sharepoint_url)) return "O link precisa começar com http:// ou https://.";
   return null;
 }

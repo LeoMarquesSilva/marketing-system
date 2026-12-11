@@ -23,6 +23,7 @@ import {
   facilitiesFileType,
   FISCAL_DOCUMENTS,
   FORMALIZATIONS,
+  GRACE_PENALTY_KINDS,
   PAYMENT_METHODS,
   PERIODICITIES,
   VALUE_PERIODS,
@@ -103,7 +104,7 @@ const OPEX_COLUMNS = "fornecedor, mes, departamento, departamento_tipo, grupo_co
 const SERVICE_COLUMNS =
   "id, supplier_id, description, area, shared_cost, payer, periodicity, due_day, amount, payment_method, payment_details, fiscal_document, notes, active";
 const CONTRACT_COLUMNS =
-  "id, supplier_id, title, object, status, formalization, contracting_party, start_date, end_date, auto_renew, renewal_months, notice_days, adjustment_index, adjustment_month, value, value_period, responsible_user_id, sharepoint_url, notes, created_at, updated_at";
+  "id, supplier_id, title, object, status, formalization, contracting_party, start_date, end_date, auto_renew, renewal_months, notice_days, grace_months, grace_penalty_value, grace_penalty_kind, adjustment_index, adjustment_month, value, value_period, responsible_user_id, sharepoint_url, notes, created_at, updated_at";
 const DOCUMENT_COLUMNS =
   "id, supplier_id, contract_id, kind, title, storage_path, file_name, content_type, size_bytes, external_url, valid_until, created_at";
 
@@ -377,6 +378,11 @@ const contractSchema = z
     auto_renew: z.boolean(),
     renewal_months: optionalInt(1, 120),
     notice_days: optionalInt(0, 365),
+    // Carência: o interruptor decide; desligado, prazo e multa saem do contrato.
+    has_grace: z.boolean().default(false),
+    grace_months: optionalInt(1, 120).default(null),
+    grace_penalty_value: money.default(null),
+    grace_penalty_kind: z.enum(GRACE_PENALTY_KINDS).default("percentual"),
     adjustment_index: optionalEnum(ADJUSTMENT_INDEXES),
     adjustment_month: optionalInt(1, 12),
     value: money,
@@ -389,9 +395,21 @@ const contractSchema = z
     if (value.start_date && value.end_date && value.end_date < value.start_date) {
       ctx.addIssue({ code: "custom", path: ["end_date"], message: "O fim da vigência não pode ser antes do início." });
     }
+    if (value.has_grace && !value.grace_months) {
+      ctx.addIssue({ code: "custom", path: ["grace_months"], message: "Informe o prazo da carência em meses." });
+    }
+    if (value.has_grace && value.grace_penalty_kind === "percentual" && (value.grace_penalty_value ?? 0) > 100) {
+      ctx.addIssue({ code: "custom", path: ["grace_penalty_value"], message: "A multa em percentual vai até 100%." });
+    }
   })
   // Renovação automática sem prazo informado renova por 12 meses (o mais comum).
-  .transform((value) => ({ ...value, renewal_months: value.auto_renew ? (value.renewal_months ?? 12) : null }));
+  .transform(({ has_grace, grace_months, grace_penalty_value, grace_penalty_kind, ...value }) => ({
+    ...value,
+    renewal_months: value.auto_renew ? (value.renewal_months ?? 12) : null,
+    grace_months: has_grace ? grace_months : null,
+    grace_penalty_value: has_grace ? grace_penalty_value : null,
+    grace_penalty_kind: has_grace && grace_penalty_value != null ? grace_penalty_kind : null,
+  }));
 
 const documentBaseSchema = z.object({
   supplier_id: z.string().uuid(),

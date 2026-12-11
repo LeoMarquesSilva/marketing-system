@@ -23,6 +23,16 @@ const extractionSchema = z.object({
   renovacao_automatica: z.boolean().nullable(),
   prazo_renovacao_meses: z.number().int().nullable().describe("Duração de cada renovação, em meses."),
   aviso_previo_dias: z.number().int().nullable().describe("Antecedência para não renovar ou rescindir, em dias (1 mês = 30 dias)."),
+  carencia_meses: z
+    .number()
+    .int()
+    .nullable()
+    .describe("Carência, fidelidade ou permanência mínima, em meses: período em que sair do contrato custa multa. Null se não houver."),
+  multa_carencia_percentual: z
+    .number()
+    .nullable()
+    .describe("Multa para sair durante a carência, em % das parcelas restantes (ex.: 30). Null se a multa for em reais ou não existir."),
+  multa_carencia_valor: z.number().nullable().describe("Multa para sair durante a carência, em reais, quando for um valor fixo."),
   indice_reajuste: z.enum(ADJUSTMENT_INDEXES).nullable().describe("ipca, igpm, inpc, ivar, fixo (percentual fixo) ou outro."),
   mes_reajuste: z.number().int().min(1).max(12).nullable().describe("Mês-base do reajuste anual (1-12)."),
   valor: z.number().nullable().describe("Valor do contrato em reais, sem símbolo."),
@@ -39,7 +49,19 @@ const SYSTEM_PROMPT = `Você lê contratos de fornecedores de um escritório de 
 Extraia só o que está escrito no documento; quando a informação não aparecer, devolva null — nunca invente.
 Datas sempre em AAAA-MM-DD. Se o contrato diz "prazo de 12 meses a partir da assinatura" e a data de assinatura aparece, calcule o fim da vigência.
 Aviso prévio em dias (30 dias por mês). Valores em reais como número (1.234,56 → 1234.56).
+Carência (fidelidade, permanência mínima, "nos primeiros N meses") em meses, com a multa para sair antes: em % das parcelas restantes ou em reais.
 O contratante é o escritório; a contratada é o fornecedor.`;
+
+/** Carência e multa: percentual tem preferência; sem prazo, nada da carência é usado. */
+function carencia(object: z.infer<typeof extractionSchema>): Pick<ContractExtraction, "grace_months" | "grace_penalty_value" | "grace_penalty_kind"> {
+  const months = object.carencia_meses && object.carencia_meses > 0 && object.carencia_meses <= 120 ? object.carencia_meses : null;
+  if (!months) return { grace_months: null, grace_penalty_value: null, grace_penalty_kind: null };
+  const percent = object.multa_carencia_percentual;
+  if (percent != null && percent >= 0 && percent <= 100) return { grace_months: months, grace_penalty_value: Math.round(percent), grace_penalty_kind: "percentual" };
+  const amount = object.multa_carencia_valor;
+  if (amount != null && amount >= 0) return { grace_months: months, grace_penalty_value: amount, grace_penalty_kind: "valor" };
+  return { grace_months: months, grace_penalty_value: null, grace_penalty_kind: null };
+}
 
 const isoDate = (value: string | null) => (value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null);
 
@@ -88,6 +110,7 @@ export async function extractContract(input: {
     auto_renew: object.renovacao_automatica,
     renewal_months: object.prazo_renovacao_meses && object.prazo_renovacao_meses > 0 ? object.prazo_renovacao_meses : null,
     notice_days: object.aviso_previo_dias != null && object.aviso_previo_dias >= 0 ? object.aviso_previo_dias : null,
+    ...carencia(object),
     adjustment_index: object.indice_reajuste,
     adjustment_month: object.mes_reajuste,
     value: object.valor != null && object.valor >= 0 ? object.valor : null,

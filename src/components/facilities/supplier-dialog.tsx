@@ -11,6 +11,7 @@ import {
   FileSignature,
   FileText,
   Globe,
+  Hourglass,
   Link2,
   Loader2,
   Mail,
@@ -30,6 +31,9 @@ import {
   contractAlerts,
   currentTermEnd,
   formatShortDate,
+  graceEnd,
+  gracePenaltyText,
+  graceSummary,
   monthlyCost,
   nextAdjustment,
   noticeDeadline,
@@ -663,6 +667,8 @@ function ContractDetail({
   const documents = supplier.documents.filter((doc) => doc.contract_id === contract.id);
   const value = contractValue(contract);
   const term = termProgress(contract, today);
+  const graceUntil = graceEnd(contract);
+  const gracePenalty = gracePenaltyText(contract);
 
   return (
     <div className="space-y-6 px-6 py-5">
@@ -711,6 +717,10 @@ function ContractDetail({
             <PersonFact people={people} id={contract.responsible_user_id} />
           </dd>
         </div>
+        <div className="col-span-2 min-w-0 sm:col-span-3">
+          <dt className="text-xs text-muted-foreground">Carência</dt>
+          <dd className="mt-0.5 text-sm font-medium text-foreground">{graceSummary(contract) ?? "Sem carência"}</dd>
+        </div>
       </dl>
 
       {contract.object && (
@@ -727,6 +737,16 @@ function ContractDetail({
         ) : (
           <ol>
             {contract.start_date && <DateStep icon={CalendarRange} title="Início da vigência" date={contract.start_date} tone="done" />}
+            {contract.grace_months != null && (
+              <DateStep
+                icon={Hourglass}
+                title={graceUntil && graceUntil < today ? "Fim da carência" : "Carência até"}
+                date={graceUntil}
+                tone={graceUntil && graceUntil < today ? "done" : "next"}
+              >
+                {`${contract.grace_months} ${contract.grace_months === 1 ? "mês" : "meses"} de permanência mínima${gracePenalty ? `; sair antes: ${gracePenalty}` : ""}.`}
+              </DateStep>
+            )}
             {deadline && end && (
               <DateStep
                 icon={CalendarClock}

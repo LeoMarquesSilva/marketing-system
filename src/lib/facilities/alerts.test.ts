@@ -9,6 +9,9 @@ import {
   noticeDeadline,
   termProgress,
   upcomingKeyDates,
+  graceEnd,
+  gracePenaltyText,
+  graceSummary,
 } from "./alerts";
 import type { SupplierContract, SupplierDocument } from "./types";
 
@@ -26,6 +29,9 @@ function contract(overrides: Partial<SupplierContract> = {}): SupplierContract {
     auto_renew: false,
     renewal_months: null,
     notice_days: null,
+    grace_months: null,
+    grace_penalty_value: null,
+    grace_penalty_kind: null,
     adjustment_index: null,
     adjustment_month: null,
     value: 1000,
@@ -97,6 +103,28 @@ describe("noticeDeadline", () => {
   it("é o fim do período menos o aviso prévio", () => {
     const c = contract({ end_date: "2026-12-31", notice_days: 30 });
     expect(noticeDeadline(c, "2026-10-23")).toBe("2026-12-01");
+  });
+});
+
+describe("carência", () => {
+  it("vai do início do contrato pelo número de meses", () => {
+    expect(graceEnd(contract({ start_date: "2024-01-25", grace_months: 12 }))).toBe("2025-01-25");
+    expect(graceEnd(contract({ start_date: null, grace_months: 12 }))).toBeNull();
+    expect(graceEnd(contract({ grace_months: null }))).toBeNull();
+  });
+
+  it("descreve a multa em percentual ou em reais", () => {
+    expect(gracePenaltyText(contract({ grace_months: 12, grace_penalty_value: 50, grace_penalty_kind: "percentual" }))).toBe("multa de 50% das parcelas restantes");
+    expect(gracePenaltyText(contract({ grace_months: 12, grace_penalty_value: 1000, grace_penalty_kind: "valor" }))).toMatch(/^multa de R\$\s1\.000,00$/);
+    expect(gracePenaltyText(contract({ grace_months: 12 }))).toBeNull();
+  });
+
+  it("resume prazo, fim e multa", () => {
+    expect(graceSummary(contract({ start_date: "2022-06-15", grace_months: 6, grace_penalty_value: 30, grace_penalty_kind: "percentual" }))).toBe(
+      "6 meses, até 15/12/2022 · multa de 30% das parcelas restantes"
+    );
+    expect(graceSummary(contract({ start_date: null, grace_months: 1 }))).toBe("1 mês");
+    expect(graceSummary(contract())).toBeNull();
   });
 });
 

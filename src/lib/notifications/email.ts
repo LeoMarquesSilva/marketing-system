@@ -38,6 +38,10 @@ export interface NotificationEmailInput {
   baseUrl?: string;
   /** Lista curta abaixo da frase (ex.: as datas da semana no resumo das celebrações). */
   items?: string[];
+  /** Assunto do e-mail, quando não é o próprio título. */
+  subject?: string;
+  /** Texto miúdo do rodapé, quando o aviso não vem do sino (ex.: alertas de Facilities). */
+  footer?: string;
 }
 
 export function buildNotificationEmail(input: NotificationEmailInput): { subject: string; html: string } {
@@ -98,7 +102,11 @@ export function buildNotificationEmail(input: NotificationEmailInput): { subject
   </table>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
     <tr><td align="center" style="padding:20px 24px 8px 24px;font-family:${font};font-size:11px;line-height:17px;color:#8A8F94;">
-      Uso interno. E-mail automático do ORQESTRAI; o aviso também está no sino do sistema.<br>Não responda: as respostas não são lidas. Dúvidas, fale com Pessoas e Cultura.
+      ${
+        input.footer
+          ? escapeHtml(input.footer)
+          : "Uso interno. E-mail automático do ORQESTRAI; o aviso também está no sino do sistema.<br>Não responda: as respostas não são lidas. Dúvidas, fale com Pessoas e Cultura."
+      }
     </td></tr>
   </table>
 <!--[if mso]></td></tr></table><![endif]-->
@@ -107,5 +115,5 @@ export function buildNotificationEmail(input: NotificationEmailInput): { subject
 </body>
 </html>`;
 
-  return { subject: input.title, html };
+  return { subject: input.subject ?? input.title, html };
 }

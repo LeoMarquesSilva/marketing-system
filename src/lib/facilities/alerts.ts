@@ -146,6 +146,34 @@ export function noticeDeadline(
   return addDays(end, -contract.notice_days);
 }
 
+type GraceFields = Pick<SupplierContract, "start_date" | "grace_months" | "grace_penalty_value" | "grace_penalty_kind">;
+
+/** Último dia da carência (início + meses); null sem carência ou sem data de início. */
+export function graceEnd(contract: GraceFields): string | null {
+  if (!contract.grace_months || !contract.start_date) return null;
+  return addMonths(contract.start_date, contract.grace_months);
+}
+
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+
+/** "multa de 50% das parcelas restantes" / "multa de R$ 1.000,00"; null sem multa informada. */
+export function gracePenaltyText(contract: GraceFields): string | null {
+  if (contract.grace_penalty_value == null || !contract.grace_penalty_kind) return null;
+  if (contract.grace_penalty_kind === "percentual") {
+    return `multa de ${contract.grace_penalty_value.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}% das parcelas restantes`;
+  }
+  return `multa de ${brl.format(contract.grace_penalty_value)}`;
+}
+
+/** Resumo da carência para a ficha e o e-mail: "12 meses, até 25/01/2025 · multa de 50% das parcelas restantes". */
+export function graceSummary(contract: GraceFields): string | null {
+  if (!contract.grace_months) return null;
+  const end = graceEnd(contract);
+  const months = `${contract.grace_months} ${contract.grace_months === 1 ? "mês" : "meses"}`;
+  const penalty = gracePenaltyText(contract);
+  return `${months}${end ? `, até ${formatShortDate(end)}` : ""}${penalty ? ` · ${penalty}` : ""}`;
+}
+
 /** Mês do próximo reajuste anual (1-12) e quantos meses faltam (0 = este mês). */
 export function nextAdjustment(
   contract: Pick<SupplierContract, "adjustment_month">,

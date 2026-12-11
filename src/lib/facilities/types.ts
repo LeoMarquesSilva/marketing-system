@@ -105,6 +105,10 @@ export const ADJUSTMENT_INDEX_LABEL: Record<AdjustmentIndex, string> = {
   outro: "Outro",
 };
 
+/** Multa para sair durante a carência: em reais ou em % das parcelas restantes. */
+export const GRACE_PENALTY_KINDS = ["percentual", "valor"] as const;
+export type GracePenaltyKind = (typeof GRACE_PENALTY_KINDS)[number];
+
 export const VALUE_PERIODS = ["mensal", "anual", "total"] as const;
 export type ValuePeriod = (typeof VALUE_PERIODS)[number];
 export const VALUE_PERIOD_LABEL: Record<ValuePeriod, string> = {
@@ -206,6 +210,10 @@ export interface SupplierContract {
   auto_renew: boolean;
   renewal_months: number | null;
   notice_days: number | null;
+  /** Carência (permanência mínima) em meses desde o início; null = sem carência. */
+  grace_months: number | null;
+  grace_penalty_value: number | null;
+  grace_penalty_kind: GracePenaltyKind | null;
   adjustment_index: AdjustmentIndex | null;
   adjustment_month: number | null;
   value: number | null;
@@ -301,6 +309,10 @@ export interface ContractInput {
   auto_renew: boolean;
   renewal_months: number | null;
   notice_days: number | null;
+  has_grace: boolean;
+  grace_months: number | null;
+  grace_penalty_value: number | null;
+  grace_penalty_kind: GracePenaltyKind;
   adjustment_index: AdjustmentIndex | "";
   adjustment_month: number | null;
   value: number | null;
@@ -319,6 +331,9 @@ export interface ContractExtraction {
   auto_renew: boolean | null;
   renewal_months: number | null;
   notice_days: number | null;
+  grace_months: number | null;
+  grace_penalty_value: number | null;
+  grace_penalty_kind: GracePenaltyKind | null;
   adjustment_index: AdjustmentIndex | null;
   adjustment_month: number | null;
   value: number | null;
