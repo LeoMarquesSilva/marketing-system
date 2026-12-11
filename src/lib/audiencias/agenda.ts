@@ -117,19 +117,47 @@ export function compromissosDoDia(pessoaId: string, dia: string, todas: Audienci
   return ativas(todas).filter((a) => a.id !== exceto && a.titularId === pessoaId && local(a.inicio).dia === dia && ocupaAgenda(a));
 }
 
-/** Choque ou deslocamento apertado entre `aud` e as audiências em que a pessoa já é titular. */
+const semAcento = (texto: string | null | undefined) =>
+  (texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * Mesma vara e mesmo juiz no mesmo dia (a "sala" do PJe é o nome do juiz): a pessoa faz uma audiência e emenda a outra,
+ * então o horário próximo não é conflito (pedido de 10/12/2026, ex.: UNA 14:20 e 15:00 na CON1 - Jundiaí, mesma juíza).
+ * A vara sozinha não basta: a mesma CON1 tem juízes diferentes no mesmo horário, e aí segue sendo conflito.
+ */
+export function mesmoJuiz(a: Pick<Audiencia, "orgao" | "sala" | "inicio">, b: Pick<Audiencia, "orgao" | "sala" | "inicio">): boolean {
+  const orgao = semAcento(a.orgao);
+  const sala = semAcento(a.sala);
+  return Boolean(orgao && sala) && orgao === semAcento(b.orgao) && sala === semAcento(b.sala) && local(a.inicio).dia === local(b.inicio).dia;
+}
+
+/**
+ * Choque ou deslocamento apertado entre `aud` e as audiências em que a pessoa já é titular. "sequencia": o horário
+ * encosta numa audiência da mesma vara com o mesmo juiz; não é conflito, só aviso na troca.
+ */
 export function conflitoDaPessoa(
   pessoaId: string,
   aud: Audiencia,
   todas: Audiencia[],
   duracoes?: Partial<Record<TipoAudiencia, number>>
-): { tipo: "choque" | "deslocamento"; com: Audiencia } | null {
+): { tipo: "choque" | "deslocamento" | "sequencia"; com: Audiencia } | null {
   if (!ocupaAgenda(aud)) return null;
   const [ini, fim] = intervalo(aud, duracoes);
   const minha = modalidadeEfetiva(aud);
   let deslocamento: { tipo: "deslocamento"; com: Audiencia } | null = null;
+  let sequencia: { tipo: "sequencia"; com: Audiencia } | null = null;
   for (const outra of compromissosDoDia(pessoaId, local(aud.inicio).dia, todas, aud.id)) {
     const faixa = intervalo(outra, duracoes);
+    if (mesmoJuiz(aud, outra)) {
+      // Mesmo lugar e mesmo juiz: nem choque nem deslocamento.
+      if (sobrepoe([ini, fim], faixa)) sequencia ??= { tipo: "sequencia", com: outra };
+      continue;
+    }
     if (sobrepoe([ini, fim], faixa)) return { tipo: "choque", com: outra };
     const dela = modalidadeEfetiva(outra);
     if (minha !== "presencial" && dela !== "presencial") continue;
@@ -137,7 +165,7 @@ export function conflitoDaPessoa(
     const mesmaCidade = minha === "presencial" && dela === "presencial" && cidadeDoOrgao(aud.orgao) === cidadeDoOrgao(outra.orgao);
     if (folga < DESLOCAMENTO_MIN && !mesmaCidade) deslocamento ??= { tipo: "deslocamento", com: outra };
   }
-  return deslocamento;
+  return deslocamento ?? sequencia;
 }
 
 /* ------------------------------------------------------------------ conferência com o VIOS */
@@ -260,7 +288,12 @@ export function alertasDaAudiencia(aud: Audiencia, ctx: Contexto): AlertaAudienc
   // Com correspondente, a backup é a pessoa do escritório que acompanha de longe: não precisa estar livre.
   if (distribui && !correspondente && aud.backupId && ocupaAgenda(aud)) {
     const ocupado = ativas(ctx.todas).find(
-      (o) => o.id !== aud.id && o.titularId === aud.backupId && ocupaAgenda(o) && sobrepoe(intervalo(o, ctx.duracoes), intervalo(aud, ctx.duracoes))
+      (o) =>
+        o.id !== aud.id &&
+        o.titularId === aud.backupId &&
+        ocupaAgenda(o) &&
+        !mesmoJuiz(o, aud) &&
+        sobrepoe(intervalo(o, ctx.duracoes), intervalo(aud, ctx.duracoes))
     );
     if (ocupado) alertas.push({ tipo: "backup_ocupado", grave: false, texto: `A backup ${nome(ctx, aud.backupId)} está na ${rotulo(ocupado)}.` });
   }
@@ -317,6 +350,8 @@ export function opcoesDeTroca(aud: Audiencia, papel: "titular" | "backup", ctx: 
     // pode ir porque tem outra audiência no horário, outra pessoa vai e ela fica de backup.
     if (conflito?.tipo === "choque" && papel === "backup") opcoes.push({ pessoa, estado: "atencao", texto: `Em outra audiência no horário · ${rotulo(conflito.com)}` });
     else if (conflito?.tipo === "choque") opcoes.push({ pessoa, estado: "choque", texto: `Conflito de horário · ${rotulo(conflito.com)}` });
+    // Mesma vara e mesmo juiz (10/12/2026): pode escolher; só avisa que vai em sequência.
+    else if (conflito?.tipo === "sequencia") opcoes.push({ pessoa, estado: "atencao", texto: `Mesmo juiz · ${rotulo(conflito.com)}, em sequência` });
     else if (conflito) opcoes.push({ pessoa, estado: "atencao", texto: `Deslocamento · ${rotulo(conflito.com)}` });
     else {
       const dia = compromissosDoDia(pessoa.id, local(aud.inicio).dia, ctx.todas, aud.id);

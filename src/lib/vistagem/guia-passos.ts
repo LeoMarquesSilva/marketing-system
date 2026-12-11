@@ -640,7 +640,7 @@ export const PASSOS_GUIA: Record<ModuloGuia, PassoGuia[]> = {
       alvo: "pt-config-avisos",
       titulo: "Avisos e convites",
       texto:
-        "As chaves do WhatsApp no grupo da área e dos convites do Outlook, a caixa que organiza os convites e a duração padrão de cada tipo de audiência (usada para achar conflito de horário). Só administradores mudam.",
+        "As chaves do WhatsApp no grupo da área e dos convites do Outlook, a caixa que organiza os convites e a duração padrão de cada tipo de audiência (usada para achar conflito de horário; na mesma vara e com o mesmo juiz, a audiência seguinte não é conflito, a pessoa faz em sequência). Só administradores mudam.",
     },
     {
       id: "resumo",
