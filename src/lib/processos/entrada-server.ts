@@ -8,7 +8,11 @@ import { capaDosDados, listasDaCapa, parDoGrupoNaArea } from "@/lib/vistagem/cap
 import { buscarPastasPorCnj } from "@/lib/vistagem/sioe";
 import { ESCRITORIOS, pastaAtiva, type PastaSioe } from "@/lib/vistagem/triagem";
 import { pedirAtualizacoes } from "./autos-server";
+import { COLUNAS_SUGESTAO, paraSugestao } from "./autos-server";
+import { campoPorChave, textoDoValor } from "./campos";
 import { completarCapa } from "./capa-server";
+import type { ValorDeCampo } from "./autos-types";
+import { decidirSugestao } from "./sugestoes-server";
 import {
   areaDaEntrada,
   clienteDoViosParaParte,
@@ -40,6 +44,7 @@ import { db, emLotes, falhou, type Ator } from "./server";
 import { mascararCnj } from "./tribunais";
 
 type Linha = Record<string, unknown>;
+const digitos = (cnj: unknown) => String(cnj ?? "").replace(/\D/g, "");
 
 /* ------------------------------------------------------------------ leitura do arquivo */
 
@@ -575,7 +580,6 @@ export async function detalharEntrada(id: string): Promise<EntradaDetalhe> {
     for (const linha of (p.data ?? []) as Linha[]) processos.set(String(linha.id), linha);
     for (const linha of (d.data ?? []) as Linha[]) dados.set(String(linha.processo_id), linha);
   }
-  const digitos = (cnj: unknown) => String(cnj ?? "").replace(/\D/g, "");
   let pastaViosErro: string | null = null;
   const [autos, prazos, aConferir, pastas] = await Promise.all([
     autosDosProcessos(ids),
@@ -1031,6 +1035,9 @@ export async function acompanharEnviosDaEntrada(entradaId: string): Promise<{ at
     if (pastaCi && item.processo_id) {
       const { error: erroCi } = await db().from("proc_processos").update({ ci: pastaCi }).eq("id", item.processo_id as string).is("ci", null);
       if (erroCi) console.error("[processos] CI da pasta aberta pela entrada:", erroCi.message);
+      // O que se saneou antes de a pasta existir (fila de gravação no VIOS, sem CI) passa a apontar para ela.
+      const { error: erroFila } = await db().from("proc_vios_envios").update({ ci: pastaCi }).eq("processo_id", item.processo_id as string).is("ci", null);
+      if (erroFila) console.error("[processos] CI na fila de gravação do VIOS:", erroFila.message);
     }
     atualizadas += 1;
   }
@@ -1156,12 +1163,26 @@ async function processosDasLinhas(ids: string[]): Promise<Map<string, Linha>> {
   for (let inicio = 0; inicio < ids.length; inicio += 200) {
     const { data, error } = await db()
       .from("proc_processos")
-      .select("id, ci, cliente, acao, area, advogado_responsavel, auxiliares, fase, data_distribuicao, valor_causa")
+      .select(
+        "id, ci, cliente, acao, area, advogado_responsavel, auxiliares, fase, data_distribuicao, valor_acao, materia, etiquetas, orgao_julgador, tipo_orgao_julgador, sistema_tribunal, comarca_tribunal, cidade, uf"
+      )
       .in("id", ids.slice(inicio, inicio + 200));
     if (error) falhou("ler os processos da entrada", error);
     for (const linha of (data ?? []) as Linha[]) mapa.set(String(linha.id), linha);
   }
   return mapa;
+}
+
+/**
+ * Os processos das linhas que ainda não têm pasta no VIOS (nem CI no cadastro, nem pasta pelo CNJ no SIOE, ativa ou
+ * não, como o robô confere): são esses que recebem o pré-cadastro.
+ */
+async function processosSemPasta(itens: Linha[], processos: Map<string, Linha>): Promise<Linha[]> {
+  const pastas = await buscarPastasPorCnj(itens.map((item) => digitos(item.cnj))).catch(() => new Map<string, PastaSioe[]>());
+  const comPasta = new Set(itens.filter((item) => (pastas.get(digitos(item.cnj)) ?? []).length).map((item) => String(item.processo_id)));
+  return [...new Set(itens.map((item) => String(item.processo_id)))]
+    .map((id) => processos.get(id))
+    .filter((processo): processo is Linha => Boolean(processo && !processo.ci && !comPasta.has(String(processo.id))));
 }
 
 const primeiroAuxiliar = (processo: Linha | undefined) => (Array.isArray(processo?.auxiliares) ? ((processo.auxiliares as string[])[0] ?? null) : null);
@@ -1173,11 +1194,12 @@ export async function responsaveisDaEntrada(entradaId: string): Promise<Responsa
   if (!entrada) throw new ProcessosError("Entrada não encontrada.", 404);
   const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && item.area);
   const processos = await processosDasLinhas([...new Set(itens.map((item) => String(item.processo_id)))]);
+  const livres = new Set((await processosSemPasta(itens, processos)).map((processo) => String(processo.id)));
   const areas = [...new Set(itens.map((item) => String(item.area)))].sort();
   return Promise.all(
     areas.map(async (area): Promise<ResponsaveisDaArea> => {
       const daArea = itens.filter((item) => item.area === area);
-      const semPasta = daArea.map((item) => processos.get(String(item.processo_id))).filter((processo) => processo && !processo.ci) as Linha[];
+      const semPasta = [...new Set(daArea.map((item) => String(item.processo_id)))].filter((id) => livres.has(id)).map((id) => processos.get(id)) as Linha[];
       const [par, opcoes] = await Promise.all([
         parDoGrupoNaArea((entrada.grupo_cliente as string | null) ?? null, area).catch(() => null),
         opcoesDePrazo(String(daArea[0].processo_id), area).catch(() => null),
@@ -1212,7 +1234,7 @@ export async function definirResponsaveisDaArea(
   if (!responsavel || !revisor) throw new ProcessosError("Escolha o advogado responsável e o revisor.", 400);
   const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && item.area === area);
   const processos = await processosDasLinhas([...new Set(itens.map((item) => String(item.processo_id)))]);
-  const semPasta = [...processos.values()].filter((processo) => !processo.ci);
+  const semPasta = await processosSemPasta(itens, processos);
   const anterior = {
     responsavel: maisComum(semPasta.map((processo) => (processo.advogado_responsavel as string | null) ?? null)),
     revisor: maisComum(semPasta.map((processo) => primeiroAuxiliar(processo))),
@@ -1268,7 +1290,8 @@ function ajustesDaLinha(item: Linha, processo: Linha | undefined, escolhas: Esco
   const em = new Date().toISOString();
   const ajuste = (valor: string | null | undefined) => (valor?.trim() ? { valor: valor.trim(), por: ator.authUserId, porNome: `${ator.nome ?? "Equipe"} (entrada de cliente)`, em } : null);
   const data = typeof processo?.data_distribuicao === "string" && /^\d{4}-\d{2}-\d{2}/.test(processo.data_distribuicao) ? processo.data_distribuicao.slice(0, 10).split("-").reverse().join("/") : null;
-  const valor = typeof processo?.valor_causa === "number" && processo.valor_causa > 0 ? processo.valor_causa.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
+  const numero = processo?.valor_acao == null ? NaN : Number(processo.valor_acao);
+  const valor = Number.isFinite(numero) && numero > 0 ? numero.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : null;
   const polo = item.polo_cliente === "ativo" ? "Ativo" : item.polo_cliente === "passivo" ? "Passivo" : null;
   const valores: Partial<Record<ChaveDaCapa, string | null>> = {
     cliente: escolhas.cliente ?? (processo?.cliente as string | null),
@@ -1291,6 +1314,52 @@ function ajustesDaLinha(item: Linha, processo: Linha | undefined, escolhas: Esco
   return ajustes;
 }
 
+/** "data_citacao" → "Data citacao": o nome do item quando a sugestão não é de um campo do catálogo. */
+const humanizar = (chave: string) => (chave.charAt(0).toUpperCase() + chave.slice(1)).replace(/_/g, " ");
+
+async function sugestoesPendentes(processoId: string): Promise<ConferenciaDaLinha["sugestoes"]> {
+  const { data, error } = await db().from("proc_sugestoes").select(COLUNAS_SUGESTAO).eq("processo_id", processoId).eq("situacao", "pendente").order("criado_em").limit(300);
+  if (error) falhou("ler as sugestões da IA", error);
+  return ((data ?? []) as Record<string, unknown>[]).map((linha) => {
+    const sugestao = paraSugestao(linha);
+    const item = sugestao.tipo === "campo" && sugestao.campo ? campoPorChave(sugestao.campo) : null;
+    const valor = item ? textoDoValor(item, (sugestao.valor as ValorDeCampo).valor) : sugestao.resumo;
+    return {
+      id: sugestao.id,
+      tipo: sugestao.tipo,
+      campo: item?.rotulo ?? humanizar(sugestao.campo ?? sugestao.item),
+      valor: String(valor ?? "").replace(/^[\s\S]*?\(IA, leitura dos autos\):\s*/, "").slice(0, 400),
+      resumo: sugestao.resumo,
+      pagina: sugestao.pagina,
+    };
+  });
+}
+
+/** Campo da capa ↔ coluna do pré-cadastro (proc_processos), para o que as fontes do tribunal não trouxeram. */
+const CAPA_NO_CADASTRO: Partial<Record<ChaveDaCapa, string>> = {
+  vara: "orgao_julgador",
+  tipoVara: "tipo_orgao_julgador",
+  sistema: "sistema_tribunal",
+  orgao: "comarca_tribunal",
+  cidade: "cidade",
+  uf: "uf",
+  materias: "materia",
+  etiqueta: "etiquetas",
+};
+
+function doCadastroParaACapa(processo: Linha | undefined, campos: CampoDaCapa[]): Partial<Record<ChaveDaCapa, string>> {
+  if (!processo) return {};
+  const saida: Partial<Record<ChaveDaCapa, string>> = {};
+  for (const campo of campos) {
+    const coluna = CAPA_NO_CADASTRO[campo.chave];
+    if (!coluna || campo.valor) continue;
+    const bruto = processo[coluna];
+    const valor = Array.isArray(bruto) ? bruto.filter(Boolean).join("; ") : typeof bruto === "string" ? bruto.trim() : null;
+    if (valor) saida[campo.chave] = valor;
+  }
+  return saida;
+}
+
 /** O que a pessoa conferiu na linha antes de mandar ao robô. `capa`: campos da capa preenchidos à mão. */
 export interface EscolhasDaLinha {
   cliente?: string | null;
@@ -1298,6 +1367,8 @@ export interface EscolhasDaLinha {
   responsavel?: string | null;
   revisor?: string | null;
   capa?: Partial<Record<ChaveDaCapa, string>>;
+  /** Sugestões da IA que a pessoa conferiu e aprova junto (o saneamento do processo antes de a pasta abrir). */
+  aprovar?: string[];
 }
 
 /** A conferência da linha antes do robô: a capa que a pasta teria, o cliente sugerido, os responsáveis e os prazos. */
@@ -1316,6 +1387,13 @@ export interface ConferenciaDaLinha {
   prazos: { id: string; ato: string; situacao: string; dataFatal: string | null; tarefa: string | null; responsavel: string | null; revisor: string | null; enviado: boolean }[];
   campos: CampoDaCapa[];
   envio: EnvioDaLinha | null;
+  /**
+   * O que o pré-cadastro do processo já tem para os campos da capa que as fontes do tribunal deixaram vazios (vara,
+   * matéria, etiquetas…): a tela já os traz preenchidos, para conferir.
+   */
+  doCadastro: Partial<Record<ChaveDaCapa, string>>;
+  /** As sugestões da IA ainda sem decisão: o campo, o valor proposto e a página dos autos. */
+  sugestoes: { id: string; tipo: string; campo: string; valor: string; resumo: string; pagina: number | null }[];
   /** Para escolher: os clientes do grupo no VIOS (os de mais pastas primeiro), as ações e os usuários do VIOS. */
   opcoes: { clientes: string[]; acoes: string[]; usuarios: string[] };
 }
@@ -1329,7 +1407,7 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
     processosDasLinhas([processoId]),
     listasDaCapa(),
     prazosDosProcessos([processoId]),
-    buscarPastasPorCnj([String(item.cnj)]).catch(() => new Map<string, PastaSioe[]>()),
+    buscarPastasPorCnj([digitos(item.cnj)]).catch(() => new Map<string, PastaSioe[]>()),
   ]);
   const processo = processos.get(processoId);
   const grupo = (entrada?.grupo_cliente as string | null) ?? null;
@@ -1369,6 +1447,8 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
       })),
     campos,
     envio: (item.envio as EnvioDaLinha | null) ?? null,
+    doCadastro: doCadastroParaACapa(processo, campos),
+    sugestoes: await sugestoesPendentes(processoId),
     opcoes: {
       clientes: (listas.clientes ?? [])
         .filter((existente) => grupo && existente.grupo && chaveNome(existente.grupo) === chaveNome(grupo))
@@ -1391,6 +1471,16 @@ export async function conferirEMandarAoRobo(itemId: string, escolhas: EscolhasDa
   if (!item.processo_id || !item.cnj) throw new ProcessosError("A linha não tem processo válido.", 422);
   if (!item.area) throw new ProcessosError("Escolha a área antes.", 422);
   const processoId = String(item.processo_id);
+  // Primeiro o saneamento: as sugestões da IA que a pessoa conferiu entram no cadastro (e na capa, por ele).
+  const falhas: string[] = [];
+  for (const id of (escolhas.aprovar ?? []).slice(0, 300)) {
+    try {
+      await decidirSugestao(id, { acao: "aprovar" }, ator);
+    } catch (erro) {
+      falhas.push(erro instanceof Error ? erro.message : String(erro));
+    }
+  }
+  if (falhas.length) console.error("[processos] sugestões não aprovadas na conferência:", falhas.join("; "));
   const processo = (await processosDasLinhas([processoId])).get(processoId);
   const cliente = escolhas.cliente?.trim() || (processo?.cliente as string | null) || null;
   const responsavel = escolhas.responsavel?.trim() || (processo?.advogado_responsavel as string | null) || null;
@@ -1427,4 +1517,35 @@ export async function conferirEMandarAoRobo(itemId: string, escolhas: EscolhasDa
   if (erroSituacao) falhou("marcar a linha como conferida", erroSituacao);
   const atualizado = (await processosDasLinhas([processoId])).get(processoId);
   return enviarItemAoRobo(itemId, ator, { acao, ajustes: ajustesDaLinha(item, atualizado, { ...escolhas, cliente, acao, responsavel, revisor }, ator) });
+}
+
+/** O grupo do cliente no VIOS e os grupos para escolher (sem ele não há par sugerido, clientes do grupo nem etiqueta). */
+export async function grupoDaEntrada(entradaId: string): Promise<{ grupo: string | null; grupos: string[] }> {
+  const [{ data, error }, listas] = await Promise.all([
+    db().from("proc_entradas").select("grupo_cliente").eq("id", entradaId).maybeSingle(),
+    listasDaCapa().catch(() => null),
+  ]);
+  if (error) falhou("ler a entrada", error);
+  const grupos = [...new Set((listas?.clientes ?? []).map((cliente) => cliente.grupo?.trim()).filter((grupo): grupo is string => Boolean(grupo)))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  return { grupo: (data?.grupo_cliente as string | null) ?? null, grupos };
+}
+
+/** Define o grupo do cliente da entrada e dos processos dela ainda sem pasta e sem grupo. */
+export async function definirGrupoDaEntrada(entradaId: string, grupo: string, ator: Ator): Promise<{ processos: number }> {
+  const nome = grupo.trim().slice(0, 200);
+  if (!nome) throw new ProcessosError("Escolha o grupo.", 400);
+  const { error } = await db().from("proc_entradas").update({ grupo_cliente: nome }).eq("id", entradaId);
+  if (error) falhou("gravar o grupo da entrada", error);
+  const ids = [...new Set((await lerItens(entradaId)).map((item) => item.processo_id).filter(Boolean).map(String))];
+  let processos = 0;
+  for (const lote of emLotes(ids, 200)) {
+    const { data, error: erroProcessos } = await db().from("proc_processos").update({ grupo_cliente: nome }).in("id", lote).is("ci", null).is("grupo_cliente", null).select("id");
+    if (erroProcessos) falhou("gravar o grupo nos processos", erroProcessos);
+    for (const linha of (data ?? []) as Linha[]) {
+      await registrarNoHistorico(String(linha.id), "grupo_cliente", null, nome, ator);
+      processos += 1;
+    }
+  }
+  await incluirGrupoTodasAreas(nome);
+  return { processos };
 }

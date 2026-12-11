@@ -7,7 +7,9 @@ import {
   conferenciaDaLinha,
   conferirEMandarAoRobo,
   confirmarArea,
+  definirGrupoDaEntrada,
   definirResponsaveisDaArea,
+  grupoDaEntrada,
   detalharEntrada,
   responsaveisDaEntrada,
   type EscolhasDaLinha,
@@ -32,6 +34,7 @@ function escolhasDoCorpo(corpo: Record<string, unknown>): EscolhasDaLinha {
     acao: textoOuNulo(corpo.tipoAcao),
     responsavel: textoOuNulo(corpo.responsavel),
     revisor: textoOuNulo(corpo.revisor),
+    aprovar: Array.isArray(corpo.aprovar) ? corpo.aprovar.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 300) : [],
     capa: Object.fromEntries(
       Object.entries(capa)
         .map(([chave, valor]) => [chave, textoOuNulo(valor, 2000)])
@@ -60,7 +63,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  * - area { itens, area? }: confirma a área (a sugerida ou a escolhida);
  * - item { item, situacao?, pendencia?, polo? };
  * - enviar { itens, acao? }: manda ao robô de agendamento (abertura da pasta + prazos aceitos), linha a linha;
- * - responsaveis-ler: o advogado responsável e o revisor de cada área (o definido e o sugerido);
+ * - responsaveis-ler: o advogado responsável e o revisor de cada área (o definido e o sugerido) e o grupo do cliente;
+ * - grupo { grupo }: o grupo do cliente no VIOS (da entrada e dos processos dela sem pasta);
  * - responsaveis { area, responsavel, revisor }: define os dois de uma vez para os processos da área sem pasta;
  * - conferencia { item, cliente?, tipoAcao?, responsavel?, revisor?, capa? }: a capa que a pasta teria, sem gravar nada;
  * - conferir { item, ... }: grava o pré-cadastro, marca a linha como conferida e manda ao robô.
@@ -94,8 +98,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         await alterarItem(item, { situacao: corpo.situacao, pendencia: corpo.pendencia, polo: corpo.polo });
         return { ok: true };
       }
-      case "responsaveis-ler":
-        return { areas: await responsaveisDaEntrada(id) };
+      case "responsaveis-ler": {
+        const [areas, grupo] = await Promise.all([responsaveisDaEntrada(id), grupoDaEntrada(id)]);
+        return { areas, ...grupo };
+      }
+      case "grupo": {
+        const grupo = textoOuNulo(corpo.grupo, 200);
+        if (!grupo) throw new ProcessosError("Escolha o grupo.", 400);
+        return { resultado: await definirGrupoDaEntrada(id, grupo, ator) };
+      }
       case "responsaveis": {
         const area = textoOuNulo(corpo.area, 100);
         if (!area) throw new ProcessosError("Escolha a área.", 400);

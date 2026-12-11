@@ -26,15 +26,19 @@ const opcoesDe = (nomes: string[], atual?: string | null): OpcaoSeletor[] =>
 
 export function ResponsaveisPorArea({ entradaId, versao, onFeito }: { entradaId: string; versao: number; onFeito: (mensagem: string) => void }) {
   const [areas, setAreas] = useState<ResponsaveisDaArea[] | null>(null);
+  const [grupo, setGrupo] = useState<{ grupo: string | null; grupos: string[] }>({ grupo: null, grupos: [] });
+  const [grupoEscolhido, setGrupoEscolhido] = useState("");
+  const [salvandoGrupo, setSalvandoGrupo] = useState(false);
   const [erro, setErro] = useState("");
   const [recarga, setRecarga] = useState(0);
 
   useEffect(() => {
     let ativo = true;
-    processosApi.post<{ areas: ResponsaveisDaArea[] }>(`/entrada/${entradaId}`, { acao: "responsaveis-ler" }).then(
+    processosApi.post<{ areas: ResponsaveisDaArea[]; grupo: string | null; grupos: string[] }>(`/entrada/${entradaId}`, { acao: "responsaveis-ler" }).then(
       (resposta) => {
         if (!ativo) return;
         setAreas(resposta.areas);
+        setGrupo({ grupo: resposta.grupo, grupos: resposta.grupos });
         setErro("");
       },
       (falha: unknown) => {
@@ -47,6 +51,20 @@ export function ResponsaveisPorArea({ entradaId, versao, onFeito }: { entradaId:
   }, [entradaId, versao, recarga]);
   const carregar = () => setRecarga((n) => n + 1);
 
+  async function salvarGrupo() {
+    setSalvandoGrupo(true);
+    setErro("");
+    try {
+      const { resultado } = await processosApi.post<{ resultado: { processos: number } }>(`/entrada/${entradaId}`, { acao: "grupo", grupo: grupoEscolhido });
+      onFeito(`Grupo do cliente: ${grupoEscolhido} (na entrada e em ${resultado.processos} processo(s) sem pasta).`);
+      carregar();
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+    } finally {
+      setSalvandoGrupo(false);
+    }
+  }
+
   return (
     <Painel>
       <PainelTopo
@@ -55,6 +73,24 @@ export function ResponsaveisPorArea({ entradaId, versao, onFeito }: { entradaId:
       />
       <div className="space-y-3 p-4">
         {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+        {areas && !grupo.grupo ? (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3">
+            <p className="text-sm text-amber-900">
+              A entrada ainda não tem o grupo do cliente no VIOS. Sem ele não há sugestão de responsáveis pelas pastas do grupo, a lista de
+              empresas do cliente nem a etiqueta do grupo na capa.
+            </p>
+            <div className="mt-2 flex flex-wrap items-end gap-2">
+              <SeletorBusca valor={grupoEscolhido} onChange={setGrupoEscolhido} opcoes={opcoesDe(grupo.grupos)} rotulo="Grupo do cliente" placeholder="Escolha o grupo…" buscaPlaceholder="Buscar grupo…" className="sm:w-80" />
+              <Button size="sm" disabled={!grupoEscolhido || salvandoGrupo} onClick={() => void salvarGrupo()}>
+                {salvandoGrupo ? <LoaderCircle className="animate-spin" /> : null} Gravar o grupo
+              </Button>
+            </div>
+          </div>
+        ) : grupo.grupo ? (
+          <p className="text-xs text-muted-foreground">
+            Grupo do cliente no VIOS: <strong className="text-[#10293a]">{grupo.grupo}</strong>
+          </p>
+        ) : null}
         {!areas ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <LoaderCircle className="size-4 animate-spin" /> Lendo as áreas e as pastas do grupo no VIOS…
@@ -173,6 +209,7 @@ export function DialogoConferencia({
   const [responsavel, setResponsavel] = useState("");
   const [revisor, setRevisor] = useState("");
   const [capa, setCapa] = useState<Partial<Record<ChaveDaCapa, string>>>({});
+  const [aprovar, setAprovar] = useState<Set<string>>(new Set());
 
   const escolhas = useCallback(
     (extra: Partial<Record<ChaveDaCapa, string>> = capa) => ({
@@ -181,8 +218,9 @@ export function DialogoConferencia({
       responsavel: responsavel || null,
       revisor: revisor || null,
       capa: Object.fromEntries(Object.entries(extra).filter(([, valor]) => valor?.trim())),
+      aprovar: [...aprovar],
     }),
-    [acao, capa, cliente, responsavel, revisor]
+    [acao, aprovar, capa, cliente, responsavel, revisor]
   );
 
   const ler = useCallback(
@@ -197,6 +235,9 @@ export function DialogoConferencia({
         setAcao((atual) => atual || lida.acao || "");
         setResponsavel((atual) => atual || lida.responsavel || "");
         setRevisor((atual) => atual || lida.revisor || "");
+        setCapa((atual) => ({ ...lida.doCadastro, ...atual }));
+        // Os campos que a IA leu vêm marcados para aprovar; o resto (acordos, pagamentos, partes) a pessoa escolhe.
+        setAprovar((atual) => (atual.size ? atual : new Set(lida.sugestoes.filter((sugestao) => sugestao.tipo === "campo").map((sugestao) => sugestao.id))));
       } catch (falha) {
         setErro(mensagemDeErro(falha));
       } finally {
@@ -213,6 +254,7 @@ export function DialogoConferencia({
     setResponsavel("");
     setRevisor("");
     setCapa({});
+    setAprovar(new Set());
     if (itemId) void ler({});
   }, [itemId, ler]);
 
@@ -312,6 +354,53 @@ export function DialogoConferencia({
               </Campo>
             </div>
           </section>
+
+          {conferencia.sugestoes.length ? (
+            <section className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-[#10293a]">Saneamento: o que a IA leu nos autos</h3>
+                <span className="text-xs text-muted-foreground">
+                  {aprovar.size} de {conferencia.sugestoes.length} marcada{aprovar.size === 1 ? "" : "s"} para aprovar ·{" "}
+                  <button type="button" className="font-medium text-[#347796] hover:underline" onClick={() => setAprovar(new Set(conferencia.sugestoes.map((sugestao) => sugestao.id)))}>
+                    todas
+                  </button>{" "}
+                  ·{" "}
+                  <button type="button" className="font-medium text-[#347796] hover:underline" onClick={() => setAprovar(new Set())}>
+                    nenhuma
+                  </button>
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                As marcadas entram no cadastro do processo ao confirmar (e, com ele, na capa e na fila de gravação no VIOS). As desmarcadas continuam a conferir na ficha.
+              </p>
+              <ul className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-[#e6eef0] p-2">
+                {conferencia.sugestoes.map((sugestao) => (
+                  <li key={sugestao.id}>
+                    <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-[#f4f7f8]">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-4 shrink-0 accent-[#347796]"
+                        checked={aprovar.has(sugestao.id)}
+                        onChange={() =>
+                          setAprovar((atual) => {
+                            const proxima = new Set(atual);
+                            if (proxima.has(sugestao.id)) proxima.delete(sugestao.id);
+                            else proxima.add(sugestao.id);
+                            return proxima;
+                          })
+                        }
+                      />
+                      <span className="min-w-0 text-xs">
+                        <span className="font-medium text-[#10293a]">{sugestao.campo}</span>
+                        {sugestao.pagina ? <span className="text-muted-foreground"> · p. {sugestao.pagina}</span> : null}
+                        <span className="block text-muted-foreground">{sugestao.valor || sugestao.resumo}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
           <section className="space-y-2">
             <h3 className="text-sm font-semibold text-[#10293a]">Prazos que vão como tarefa</h3>
