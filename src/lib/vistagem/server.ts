@@ -13,7 +13,9 @@ import { KurierArquivoInvalidoError, lerNomeArquivoKurier, lerPlanilhaKurier } f
 import { baixarArquivoSharePoint, listarArquivosKurierSharePoint } from "./sharepoint";
 import { buscarPastasVios } from "./pastas-vios";
 import { buscarPastaPorCi, buscarPastasPorCnj, carregarAreasDasPessoas } from "./sioe";
-import { pastaNoSama } from "./sama";
+import { pastaNoSama, sama } from "./sama";
+import { getSioeClient } from "@/lib/sioe-sync-server";
+import { preencherSinteseEReclamante, type FiltroSinteseReclamante } from "./sintese-reclamante-lote";
 import {
   ESCRITORIOS,
   ESCRITORIO_EX_CLIENTE,
@@ -797,7 +799,11 @@ export async function triarPublicacoes(
   return resumo;
 }
 
-/** A triagem não pode derrubar a importação: se o SIOE falhar, as publicações ficam captadas para a próxima rodada. */
+/**
+ * A triagem não pode derrubar a importação: se o SIOE falhar, as publicações ficam captadas para a próxima rodada.
+ * Depois dela, grava a síntese e o reclamante: das publicações triadas ou, na rodada da manhã (sem filtro), das que
+ * estão na esteira e das captadas nos últimos dias.
+ */
 async function triarSemFalhar(filtro: Parameters<typeof triarPublicacoes>[0]): Promise<TriagemResumo> {
   try {
     return await triarPublicacoes(filtro);
@@ -805,6 +811,20 @@ async function triarSemFalhar(filtro: Parameters<typeof triarPublicacoes>[0]): P
     const mensagem = erro instanceof Error ? erro.message : String(erro);
     console.error("[vistagem] triagem falhou", mensagem);
     return { triadas: 0, juridico: 0, pendentes: 0, descartadas: 0, porEscritorio: {}, erro: mensagem };
+  } finally {
+    await preencherSinteseEReclamanteSemFalhar(
+      filtro?.ids?.length ? { ids: filtro.ids } : filtro?.arquivoId ? { arquivoId: filtro.arquivoId } : { rotina: true }
+    );
+  }
+}
+
+/** Síntese do processo e reclamante na publicação (sintese-reclamante-lote.ts). Uma falha só fica no log. */
+export async function preencherSinteseEReclamanteSemFalhar(filtro: FiltroSinteseReclamante): Promise<void> {
+  try {
+    const resumo = await preencherSinteseEReclamante({ orquestra: admin(), sioe: getSioeClient(), sama: sama() }, filtro);
+    if (resumo.semColunas) console.warn("[vistagem] síntese e reclamante: colunas ainda não criadas (rodar a SQL 20261211210000)");
+  } catch (erro) {
+    console.error("[vistagem] síntese e reclamante", erro instanceof Error ? erro.message : erro);
   }
 }
 
@@ -941,6 +961,7 @@ export async function resolverPendencia(id: string, entrada: ResolucaoPendencia,
     .maybeSingle();
   if (erroUpdate) falhou("salvar a resolução da pendência", erroUpdate);
   if (!final) throw new VistagemError("A publicação foi alterada por outra pessoa. Recarregue a página.", 409);
+  await preencherSinteseEReclamanteSemFalhar({ ids: [id] });
   return publicacaoResumo(final as PublicacaoRow);
 }
 

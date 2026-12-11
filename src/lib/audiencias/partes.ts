@@ -42,6 +42,12 @@ function chaveDoCliente(cliente: string | null | undefined): string | null {
   return palavra ?? null;
 }
 
+/** O nome é de uma parte do cliente: a palavra que identifica o cliente aparece nele (a regra de `parteContraria`). */
+export function ehDoCliente(nome: string, cliente: string | null | undefined): boolean {
+  const chave = chaveDoCliente(cliente);
+  return Boolean(chave) && normal(nome).split(/[^a-z0-9]+/).includes(chave!);
+}
+
 /** Ligam as partes do nome e ficam em minúscula ("Maria de Souza e Silva"), menos no começo. */
 const LIGACOES = new Set(["da", "das", "de", "do", "dos", "e", "di", "du", "del", "della"]);
 /** Siglas de empresa que continuam em maiúscula ("Banco Exemplo S/A"). */
