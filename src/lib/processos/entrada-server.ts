@@ -11,6 +11,7 @@ import { pedirAtualizacoes } from "./autos-server";
 import { COLUNAS_SUGESTAO, paraSugestao } from "./autos-server";
 import { campoPorChave, textoDoValor } from "./campos";
 import { completarCapa } from "./capa-server";
+import { classeEhRito } from "./classe";
 import type { ValorDeCampo } from "./autos-types";
 import { decidirSugestao } from "./sugestoes-server";
 import {
@@ -1314,6 +1315,22 @@ function ajustesDaLinha(item: Linha, processo: Linha | undefined, escolhas: Esco
   return ajustes;
 }
 
+/** A ação que a leitura dos autos sugeriu (pelo pedido) e ninguém decidiu ainda. */
+async function acaoSugeridaPelaIa(processoId: string): Promise<string | null> {
+  const { data, error } = await db()
+    .from("proc_sugestoes")
+    .select("valor")
+    .eq("processo_id", processoId)
+    .eq("situacao", "pendente")
+    .eq("tipo", "campo")
+    .eq("campo", "acao")
+    .order("criado_em", { ascending: false })
+    .limit(1);
+  if (error) falhou("ler a ação sugerida", error);
+  const valor = (data?.[0]?.valor as { valor?: unknown } | undefined)?.valor;
+  return typeof valor === "string" && valor.trim() && !classeEhRito(valor) ? valor.trim() : null;
+}
+
 /** "data_citacao" → "Data citacao": o nome do item quando a sugestão não é de um campo do catálogo. */
 const humanizar = (chave: string) => (chave.charAt(0).toUpperCase() + chave.slice(1)).replace(/_/g, " ");
 
@@ -1410,6 +1427,9 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
     buscarPastasPorCnj([digitos(item.cnj)]).catch(() => new Map<string, PastaSioe[]>()),
   ]);
   const processo = processos.get(processoId);
+  // A ação: a escolhida, a do cadastro ou a que a IA leu no pedido da inicial; nunca o rito que a capa do tribunal traz.
+  const acaoInicial = escolhas.acao ?? (processo?.acao as string | null) ?? (await acaoSugeridaPelaIa(processoId));
+  if (acaoInicial) escolhas = { ...escolhas, acao: acaoInicial };
   const grupo = (entrada?.grupo_cliente as string | null) ?? null;
   const pastaVios = [...pastas.values()].flat();
   const pasta = pastaVios.find((existente) => pastaAtiva(existente)) ?? pastaVios[0] ?? null;
@@ -1430,7 +1450,7 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
     pastaCi: pasta ? String(pasta.ci) : null,
     cliente,
     clienteSugerido: sugerido,
-    acao: valorDe("acao"),
+    acao: classeEhRito(valorDe("acao")) ? null : valorDe("acao"),
     responsavel: valorDe("responsavel"),
     revisor: valorDe("auxiliar"),
     prazos: (prazosPorProcesso.get(processoId) ?? [])
