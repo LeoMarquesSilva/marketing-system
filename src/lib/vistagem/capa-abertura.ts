@@ -890,7 +890,17 @@ export type CapaDoVios = Record<Exclude<ChaveDaCapa, "etiqueta" | "materias">, s
   clienteCpfCnpj?: string | null;
   /** As partes que o robô inclui na pasta nova, além do cliente (pessoas do VIOS, achadas pelo CPF/CNPJ ou pelo nome). */
   partes?: ParteParaOVios[];
+  /** Depois de abrir, o robô liga a pasta nova à principal (recurso, incidente, apenso). */
+  vinculo?: VinculoParaOVios;
 };
+
+export interface VinculoParaOVios {
+  /** CI da pasta principal no VIOS. */
+  pasta_principal: string;
+  tipo: "APENSO" | "INCIDENTE" | "RECURSO";
+  /** O "Tipo de vínculo" do VIOS pelo nome (sem ele na lista, o robô usa o genérico do tipo). */
+  subtipo: string | null;
+}
 
 export interface ParteParaOVios {
   nome: string;
@@ -904,7 +914,7 @@ export function capaParaOVios(campos: CampoDaCapa[]): CapaDoVios {
   const valor = (chave: ChaveDaCapa) => campos.find((campo) => campo.chave === chave)?.valor ?? null;
   const texto = Object.fromEntries(
     CHAVES_DA_CAPA.filter((chave) => chave !== "etiqueta" && chave !== "materias").map((chave) => [chave, valor(chave)])
-  ) as Omit<CapaDoVios, "etiquetas" | "materias" | "clienteCpfCnpj" | "partes">;
+  ) as Omit<CapaDoVios, "etiquetas" | "materias" | "clienteCpfCnpj" | "partes" | "vinculo">;
   return { ...texto, etiquetas: emLista(valor("etiqueta")), materias: emLista(valor("materias")) };
 }
 

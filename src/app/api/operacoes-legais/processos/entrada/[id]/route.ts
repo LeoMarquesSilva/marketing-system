@@ -35,6 +35,13 @@ function escolhasDoCorpo(corpo: Record<string, unknown>): EscolhasDaLinha {
     responsavel: textoOuNulo(corpo.responsavel),
     revisor: textoOuNulo(corpo.revisor),
     aprovar: Array.isArray(corpo.aprovar) ? corpo.aprovar.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 300) : [],
+    vinculo: (() => {
+      const vinculo = corpo.vinculo && typeof corpo.vinculo === "object" && !Array.isArray(corpo.vinculo) ? (corpo.vinculo as Record<string, unknown>) : null;
+      if (!vinculo) return null;
+      const principal = textoOuNulo(vinculo.principal, 40);
+      const tipo = textoOuNulo(vinculo.tipo, 40);
+      return principal && tipo ? { principal, tipo, subtipo: textoOuNulo(vinculo.subtipo, 120) } : null;
+    })(),
     capa: Object.fromEntries(
       Object.entries(capa)
         .map(([chave, valor]) => [chave, textoOuNulo(valor, 2000)])
@@ -110,7 +117,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       case "responsaveis": {
         const area = textoOuNulo(corpo.area, 100);
         if (!area) throw new ProcessosError("Escolha a área.", 400);
-        return { resultado: await definirResponsaveisDaArea(id, area, { responsavel: textoOuNulo(corpo.responsavel), revisor: textoOuNulo(corpo.revisor) }, ator) };
+        // Uma pessoa (`responsavel`) ou várias (`responsaveis`, a carteira repartida igualmente entre elas).
+        const lista = Array.isArray(corpo.responsaveis) ? corpo.responsaveis : [corpo.responsavel];
+        const responsaveis = lista.map((nome) => textoOuNulo(nome)).filter((nome): nome is string => Boolean(nome));
+        return { resultado: await definirResponsaveisDaArea(id, area, { responsaveis, revisor: textoOuNulo(corpo.revisor), rodizio: corpo.rodizio === true }, ator) };
       }
       case "conferencia":
       case "conferir": {

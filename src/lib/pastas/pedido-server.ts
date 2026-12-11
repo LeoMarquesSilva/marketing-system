@@ -14,7 +14,7 @@ import {
   type AjustesDaCapa,
   type CapaDoDataJud,
   type DefinicaoDoCampo,
-  type ParteParaOVios,
+  type ParteParaOVios, type VinculoParaOVios,
   type PedidoDeAbertura,
 } from "@/lib/vistagem/capa-abertura";
 import { capaDosDados, capaNoDataJud, ESPERA_DATAJUD_ROBO_MS, grupoDoCliente, listasDaCapa, type CapaSemListas } from "@/lib/vistagem/capa-abertura-server";
@@ -263,7 +263,7 @@ async function capaDoPedidoComListas(linha: Linha, fresco: boolean, esperarDataJ
  */
 export async function mandarAoRobo(
   id: string,
-  { autor, automatico, partes }: { autor: string; automatico: boolean; partes?: ParteParaOVios[] }
+  { autor, automatico, partes, vinculo }: { autor: string; automatico: boolean; partes?: ParteParaOVios[]; vinculo?: VinculoParaOVios | null }
 ): Promise<RoboDoPedido | null> {
   const linha = await lerPedidoDoBanco(id);
   if (linha.status !== "pendente") return null;
@@ -338,7 +338,7 @@ export async function mandarAoRobo(
   const grupo = `pastas:${id}:${Date.now()}`;
   const aberturaId = await enfileirarAberturaDePasta({
     pedidoId: id,
-    capa: { ...paraOVios, ...(clienteCpfCnpj ? { clienteCpfCnpj } : {}), ...(partes?.length ? { partes } : {}) },
+    capa: { ...paraOVios, ...(clienteCpfCnpj ? { clienteCpfCnpj } : {}), ...(partes?.length ? { partes } : {}), ...(vinculo ? { vinculo } : {}) },
     autor,
     data: paraDataVios(hoje),
     simular: false,
