@@ -27,6 +27,18 @@ interface Regra extends CausaDaFalha {
 
 const REGRAS: Regra[] = [
   {
+    // Antes da pasta digital: o e-SAJ embrulha o travamento em "O download dos autos não terminou… Target crashed".
+    chave: "navegador_travou",
+    padrao: /\b(Page|Target) crashed\b|navegador do robô travou/i,
+    titulo: "A página do robô travou",
+    explicacao:
+      "A aba do navegador do robô caiu no meio do pedido, quase sempre por falta de memória ao abrir autos muito grandes (pasta digital de milhares de peças). Não tem a ver com o processo. Até 11/12/2026, os pedidos seguintes do e-SAJ também falhavam, com a página já morta; agora o robô abre outro navegador e repete o pedido uma vez.",
+    resolucao: "Tentar de novo. Se travar outra vez no mesmo processo, os autos são grandes demais para o PDF único: anexar à mão as peças que interessam.",
+    melhoria: "Robô: mais memória para o serviço dos autos (ou o e-SAJ num serviço separado do Jus.br) e o PDF das pastas gigantes pedido em partes.",
+    acao: "tentar_de_novo",
+    passageira: true,
+  },
+  {
     chave: "arquivo_grande",
     padrao: /greater than 2 ?GiB|File size \(\d+\) is greater/i,
     titulo: "PDF maior que 2 GB",
@@ -41,9 +53,9 @@ const REGRAS: Regra[] = [
     padrao: /download dos autos não terminou na pasta digital/i,
     titulo: "A pasta digital demorou a responder",
     explicacao:
-      "O robô esperou 30 segundos por um passo da pasta digital do e-SAJ (marcar os documentos ou abrir o pedido do PDF) e a tela não reagiu. Acontece em processos antigos e grandes, com centenas de peças, ou com o e-SAJ lento.",
+      "O robô esperou um passo da pasta digital do e-SAJ (marcar os documentos ou abrir o pedido do PDF) e a tela não reagiu: 30 segundos na pasta comum e, desde 11/12/2026, até 2 minutos (com uma segunda espera) na pasta de 300 documentos ou mais. Acontece em processos antigos e grandes, ou com o e-SAJ lento.",
     resolucao: "Tentar de novo fora do horário de pico. Se falhar outra vez, o processo é grande demais para o PDF único: pedir só as peças novas ou anexar à mão.",
-    melhoria: "Robô: esperar até 2 minutos nesse passo quando a pasta digital tem muitos documentos, e repetir uma vez sozinho antes de dar erro.",
+    melhoria: "Robô: pedir o PDF das pastas gigantes em partes (blocos de peças), em vez de um arquivo único.",
     acao: "tentar_de_novo",
     passageira: true,
   },
@@ -53,7 +65,7 @@ const REGRAS: Regra[] = [
     titulo: "O navegador do robô fechou no meio",
     explicacao: "O navegador do robô caiu ou foi reiniciado enquanto o pedido rodava (atualização do robô, falta de memória ou outro pedido derrubou a sessão). Não tem a ver com o processo.",
     resolucao: "Tentar de novo: costuma baixar na próxima vez.",
-    melhoria: "Robô: quando o navegador fecha no meio do pedido, reabrir e repetir o pedido uma vez antes de marcar erro.",
+    melhoria: "Feito em 11/12/2026: o robô reabre o navegador e repete o pedido uma vez antes de marcar erro.",
     acao: "tentar_de_novo",
     passageira: true,
   },
@@ -189,6 +201,24 @@ export const CAUSA_DESCONHECIDA: CausaDaFalha = {
   passageira: false,
 };
 
+/**
+ * O Jus.br falhou no mesmo processo em dias diferentes: não é queda passageira (11/12/2026: cinco processos do TJMG
+ * com o Jus.br respondendo 503 a cada documento em 08 e 11/12). Tentar de novo não resolve; a equipe anexa os autos.
+ */
+const CAUSA_JUSBR_RECUSA_O_TRIBUNAL: CausaDaFalha = {
+  chave: "jusbr_recusa_o_tribunal",
+  titulo: "Jus.br recusa os documentos deste processo",
+  explicacao:
+    "O mesmo processo falhou em dias diferentes com o Jus.br recusando os documentos (erro 503 a cada peça). Não é queda passageira: a integração do tribunal com o Jus.br não entrega esses autos, e o robô não tem outro caminho para esse tribunal.",
+  resolucao: "Parar de tentar de novo: baixar o PDF dos autos no sistema do tribunal e anexar à mão na ficha.",
+  melhoria: "Robô: conector do sistema do tribunal (ex.: PJe do TJMG) como segundo caminho quando o Jus.br recusa os documentos.",
+  acao: "equipe",
+  passageira: false,
+};
+
+/** Causas passageiras que, repetidas no mesmo processo em outro dia, viram uma causa que tentar de novo não resolve. */
+const REPETIDA_EM_OUTRO_DIA: Record<string, CausaDaFalha> = { jusbr_fora_do_ar: CAUSA_JUSBR_RECUSA_O_TRIBUNAL };
+
 /** A causa de uma falha do robô pelo texto do erro. */
 export function causaDaFalha(erro: string | null | undefined): CausaDaFalha {
   const texto = String(erro ?? "");
@@ -245,11 +275,13 @@ export function agruparFalhas(pedidos: (PedidoComFalha & { status: string })[]):
     lista.sort((a, b) => b.em.localeCompare(a.em));
     const [ultimo, ...antes] = lista;
     if (ultimo.status !== "erro") continue;
-    const causa = causaDaFalha(ultimo.erro);
     const anteriores = antes.filter((pedido) => pedido.status === "erro").map((pedido) => ({ erro: erroResumido(pedido.erro), em: pedido.em, causa: causaDaFalha(pedido.erro).chave }));
+    const doErro = causaDaFalha(ultimo.erro);
+    const repetidaEmOutroDia = anteriores.some((anterior) => anterior.causa === doErro.chave && anterior.em.slice(0, 10) !== ultimo.em.slice(0, 10));
+    const causa = (repetidaEmOutroDia && REPETIDA_EM_OUTRO_DIA[doErro.chave]) || doErro;
     const grupo = grupos.get(causa.chave) ?? { causa, processos: [], tribunais: [], repetidas: 0 };
     grupo.processos.push({ processoId: ultimo.processoId, cnj: ultimo.cnj, tribunal: ultimo.tribunal, sistema: ultimo.sistema, erro: ultimo.erro, em: ultimo.em, tentativas: ultimo.tentativas, anteriores });
-    if (anteriores.some((anterior) => anterior.causa === causa.chave)) grupo.repetidas += 1;
+    if (anteriores.some((anterior) => anterior.causa === doErro.chave)) grupo.repetidas += 1;
     grupos.set(causa.chave, grupo);
   }
   for (const grupo of grupos.values()) {

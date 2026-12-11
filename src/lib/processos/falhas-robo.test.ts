@@ -22,6 +22,12 @@ describe("causaDaFalha", () => {
     expect(causaDaFalha(`Não reconheci a página de consulta do e-SAJ para o processo ${CNJ}.`).chave).toBe("esaj_tela_desconhecida");
   });
 
+  it("reconhece a página travada antes da pasta digital", () => {
+    expect(causaDaFalha("Falha inesperada no robô: page.goto: Page crashed").chave).toBe("navegador_travou");
+    expect(causaDaFalha("O download dos autos não terminou na pasta digital: locator.waitFor: Target crashed . Diagnóstico guardado em /dados/x.png.").chave).toBe("navegador_travou");
+    expect(causaDaFalha("O navegador do robô travou duas vezes neste processo (page.goto: Page crashed).").chave).toBe("navegador_travou");
+  });
+
   it("deixa o resto como causa desconhecida", () => {
     expect(causaDaFalha("algo novo").chave).toBe("desconhecida");
     expect(causaDaFalha(null).chave).toBe("desconhecida");
@@ -50,5 +56,21 @@ describe("agruparFalhas", () => {
       ["navegador_fechou", 1, 0],
     ]);
     expect(grupos[0].processos[0].anteriores).toHaveLength(1);
+  });
+
+  it("o Jus.br que falha no mesmo processo em outro dia vira caso da equipe", () => {
+    const fora = `${CNJ}: o Jus.br não entregou 10 documentos seguidos (a integração do tribunal parece fora do ar).`;
+    const grupos = agruparFalhas([
+      pedido("a", "erro", "2026-01-01T18:00:00Z", fora),
+      pedido("a", "erro", "2026-01-04T17:00:00Z", fora),
+      pedido("b", "erro", "2026-01-04T10:00:00Z", fora),
+      pedido("b", "erro", "2026-01-04T17:00:00Z", fora),
+    ]);
+    const chaves = Object.fromEntries(grupos.map((grupo) => [grupo.causa.chave, grupo]));
+    expect(chaves.jusbr_recusa_o_tribunal.processos.map((processo) => processo.processoId)).toEqual(["a"]);
+    expect(chaves.jusbr_recusa_o_tribunal.causa.acao).toBe("equipe");
+    expect(chaves.jusbr_recusa_o_tribunal.repetidas).toBe(1);
+    // No mesmo dia ainda é passageira.
+    expect(chaves.jusbr_fora_do_ar.processos.map((processo) => processo.processoId)).toEqual(["b"]);
   });
 });
