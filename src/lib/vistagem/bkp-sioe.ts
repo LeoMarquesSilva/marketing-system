@@ -337,7 +337,7 @@ function textoDoCheck(erro: string | null | undefined, nota: string | null): str
 
 /** Colunas de vistagem_publicacoes que o BKP usa (as mesmas no servidor e no script de preenchimento). */
 export const COLUNAS_DO_BKP =
-  "id, status, numero_processo, processo_sufixo, numero_processo_original, data_publicacao, data_divulgacao, pasta_ci, pasta_vinculo, cliente, grupo_cliente, advogado_responsavel, escritorio_responsavel, situacao_processo, acao_processo, demanda_risco, publicacao_esocial, check_nota, motivo_descarte, pendencia, duplicidade_de, triada_em, triagem_resolvida_em, transferido_em, vistado_por, vistado_em, conferido_por, checado_em, duplicidade_resultado, duplicidade_revisada_por, duplicidade_revisada_em, created_at, arquivo:vistagem_kurier_arquivos(data_arquivo)";
+  "id, status, numero_processo, processo_sufixo, numero_processo_original, data_publicacao, data_divulgacao, pasta_ci, pasta_vinculo, cliente, grupo_cliente, advogado_responsavel, escritorio_responsavel, situacao_processo, acao_processo, demanda_risco, publicacao_esocial, check_nota, motivo_descarte, pendencia, duplicidade_de, triada_em, triagem_resolvida_em, transferido_em, vistado_por, vistado_em, conferido_por, checado_em, duplicidade_resultado, duplicidade_revisada_por, duplicidade_revisada_em, created_at, sintese, reclamante, arquivo:vistagem_kurier_arquivos(data_arquivo)";
 
 export type LinhaDaVistagem = {
   id: string; status: string; numero_processo: string | null; processo_sufixo: string | null; numero_processo_original: string;
@@ -348,6 +348,8 @@ export type LinhaDaVistagem = {
   transferido_em: string | null; vistado_por: string | null; vistado_em: string | null; conferido_por: string | null;
   checado_em: string | null; duplicidade_resultado: string | null; duplicidade_revisada_por: string | null;
   duplicidade_revisada_em: string | null; created_at: string;
+  /** Síntese do processo e reclamante (sintese-reclamante-lote.ts); vão ao BKP como estão. */
+  sintese?: string | null; reclamante?: string | null;
   arquivo: { data_arquivo: string | null } | { data_arquivo: string | null }[] | null;
 };
 

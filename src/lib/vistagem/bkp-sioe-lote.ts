@@ -14,7 +14,10 @@ import {
  * Monta e grava as linhas do BKP em lote, com os clientes recebidos: quem usa é o servidor (ganchos e repasse do cron)
  * e o script de preenchimento, que não pode importar módulos server-only.
  */
-export type LinhaParaGravar = LinhaBkp & { orquestra_id: string };
+export type LinhaParaGravar = LinhaBkp & { orquestra_id: string; sintese?: string | null; reclamante?: string | null };
+
+/** Colunas que o SIOE só tem depois da SQL 20261211230000 do financeiro-bp: sem elas, o BKP grava o resto. */
+const COLUNAS_NOVAS_NO_SIOE = ["sintese", "reclamante"] as const;
 
 const STATUS_QUE_FECHAM = ["checado", "abertura_pasta", "duplicidade", "descartada"];
 
@@ -127,7 +130,14 @@ export async function montarLinhasDoBkp(orquestra: SupabaseClient, publicacoes: 
       (id) => Boolean(id && operacoesLegais.has(id))
     );
     if (!publicacao) continue;
-    linhas.push({ ...linhaDoBkp(publicacao, agendamentos.get(row.id) ?? [], inconsistencias.get(row.id) ?? [], feriados), orquestra_id: row.id });
+    // Na duplicidade sem síntese ou reclamante, os da publicação que ela repete.
+    const original = originalDe(row);
+    linhas.push({
+      ...linhaDoBkp(publicacao, agendamentos.get(row.id) ?? [], inconsistencias.get(row.id) ?? [], feriados),
+      sintese: row.sintese ?? original?.sintese ?? null,
+      reclamante: row.reclamante ?? original?.reclamante ?? null,
+      orquestra_id: row.id,
+    });
   }
   return linhas;
 }
@@ -145,8 +155,25 @@ export async function quantasFaltamNoBkp(sioe: SupabaseClient, linhas: LinhaPara
 
 /** Grava ou atualiza pelo id do Orquestra: rodar de novo não duplica, e o sp_id é o que o SIOE gerou na primeira vez. */
 export async function gravarNoBkp(sioe: SupabaseClient, linhas: LinhaParaGravar[]): Promise<void> {
+  let semColunasNovas = false;
+  const paraGravar = (linha: LinhaParaGravar) => {
+    const registro: Record<string, unknown> = { ...linha, origem: "orquestra" };
+    if (semColunasNovas) for (const coluna of COLUNAS_NOVAS_NO_SIOE) delete registro[coluna];
+    return registro;
+  };
   for (const lote of emLotes(linhas, 100)) {
-    const { error } = await sioe.from("sp_publicacoes").upsert(lote.map((linha) => ({ ...linha, origem: "orquestra" })), { onConflict: "orquestra_id" });
+    const gravar = () => sioe.from("sp_publicacoes").upsert(lote.map(paraGravar), { onConflict: "orquestra_id" });
+    let { error } = await gravar();
+    if (error && !semColunasNovas && faltaColunaNova(error)) {
+      semColunasNovas = true;
+      console.warn("[vistagem] BKP do SIOE sem as colunas sintese/reclamante (rodar a SQL 20261211230000 do financeiro-bp): gravando sem elas.");
+      ({ error } = await gravar());
+    }
     if (error) falhou("gravar no BKP do SIOE", error);
   }
+}
+
+/** O SIOE ainda não tem sintese ou reclamante em sp_publicacoes (PostgREST: coluna fora do cache do esquema). */
+export function faltaColunaNova(erro: { message: string; code?: string }): boolean {
+  return COLUNAS_NOVAS_NO_SIOE.some((coluna) => erro.message.includes(`'${coluna}'`) || erro.message.includes(`"${coluna}"`)) && (erro.code === "PGRST204" || /column/i.test(erro.message));
 }

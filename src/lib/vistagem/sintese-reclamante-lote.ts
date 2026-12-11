@@ -109,7 +109,7 @@ async function principais(db: SupabaseClient, linhas: Linha[]): Promise<Map<stri
 }
 
 /** Síntese por CI no SIOE (`processos_completo.observacoes`). */
-async function sintesesDoSioe(sioe: SupabaseClient, cis: string[]): Promise<Map<string, string | null>> {
+export async function sintesesDoSioe(sioe: SupabaseClient, cis: string[]): Promise<Map<string, string | null>> {
   const mapa = new Map<string, string | null>();
   for (const lote of emLotes([...new Set(cis)], POR_CONSULTA)) {
     const { data, error } = await sioe.from("processos_completo").select("ci, observacoes").in("ci", lote);
@@ -123,7 +123,7 @@ async function sintesesDoSioe(sioe: SupabaseClient, cis: string[]): Promise<Map<
 }
 
 /** Partes do processo no VIOS (cópia do SAMA): qualquer tarefa do processo traz os dois polos; vale a mais recente. */
-async function partesDoVios(sama: SupabaseClient, cnjs: string[]): Promise<Map<string, PartesNoVios>> {
+export async function partesNoViosPorCnj(sama: SupabaseClient, cnjs: string[]): Promise<Map<string, PartesNoVios>> {
   const mapa = new Map<string, PartesNoVios>();
   for (const lote of emLotes([...new Set(cnjs)], SIMULTANEOS)) {
     await Promise.all(
@@ -167,7 +167,7 @@ export async function preencherSinteseEReclamante(
 
   const [sinteses, vios] = await Promise.all([
     sintesesDoSioe(clientes.sioe, linhas.map(pastaDe).filter(Boolean)),
-    partesDoVios(clientes.sama, linhas.filter((l) => trabalhista(l) && l.numero_processo).map((l) => l.numero_processo as string)),
+    partesNoViosPorCnj(clientes.sama, linhas.filter((l) => trabalhista(l) && l.numero_processo).map((l) => l.numero_processo as string)),
   ]);
 
   for (const linha of linhas) {
