@@ -278,12 +278,15 @@ export async function lerDocumento(documentoId: string, opcoes: { automatica?: b
   const travadaAntesDe = new Date(agora.getTime() - LEITURA_TRAVADA_MS).toISOString();
   const { data: tomado, error: erroTomar } = await db()
     .from("proc_documentos")
-    .update({ leitura_status: "lendo", leitura_iniciada_em: agora.toISOString(), leitura_erro: null, area_cobrada: area })
+    .update({ leitura_status: "lendo", leitura_iniciada_em: agora.toISOString(), leitura_erro: null })
     .eq("id", documentoId)
     .or(`leitura_status.neq.lendo,leitura_iniciada_em.is.null,leitura_iniciada_em.lt.${travadaAntesDe}`)
     .select("id");
   if (erroTomar) falhou("iniciar a leitura", erroTomar);
   if (!tomado?.length) throw new ProcessosError("Este documento já está sendo lido. Aguarde alguns minutos.", 409);
+  // Quem paga esta leitura (soma do custo por área). À parte: sem a coluna (migration ainda não aplicada), só avisa.
+  const { error: erroArea } = await db().from("proc_documentos").update({ area_cobrada: area }).eq("id", documentoId);
+  if (erroArea) console.warn("[processos] gravar a área cobrada da leitura:", erroArea.message);
 
   const inicio = Date.now();
   try {
