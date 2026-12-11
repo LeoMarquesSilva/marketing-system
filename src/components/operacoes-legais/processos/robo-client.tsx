@@ -308,12 +308,13 @@ function Robo() {
     setErro("");
     setFeito("");
     try {
-      const { resultado } = await processosApi.post<{ resultado: { pedidos: number; emAndamento: number; semRobo: number } }>("/autos/atualizar", { ids });
+      const { resultado } = await processosApi.post<{ resultado: { pedidos: number; emAndamento: number; semRobo: number; semArea?: number } }>("/autos/atualizar", { ids });
       setFeito(
         [
           `${plural(resultado.pedidos, "processo entrou", "processos entraram")} na fila do robô.`,
           resultado.emAndamento ? `${plural(resultado.emAndamento, "já estava", "já estavam")} na fila.` : "",
           resultado.semRobo ? `${plural(resultado.semRobo, "ficou", "ficaram")} de fora: sem robô para o tribunal ou em segredo de justiça.` : "",
+          resultado.semArea ? `${plural(resultado.semArea, "ficou", "ficaram")} de fora por não ter área no cadastro: defina a área antes (ela paga a leitura pela IA).` : "",
         ]
           .filter(Boolean)
           .join(" ")

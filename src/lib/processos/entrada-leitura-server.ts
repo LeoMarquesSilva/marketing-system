@@ -3,7 +3,8 @@ import "server-only";
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateObject } from "ai";
 import { z } from "zod";
-import { openAIKey } from "@/lib/openai-keys";
+import { openAIKeyDoSaneamento } from "@/lib/openai-keys";
+import { escolherAreaDeCobranca } from "./area-cobranca";
 import { OPENAI_DEFAULT_MODEL, isOpenAIReasoningModel } from "@/lib/openai-models";
 import { custoDaChamada } from "@/lib/vistagem/sugestao-ia";
 import { BUCKET_AUTOS } from "./autos-types";
@@ -49,7 +50,7 @@ function hojeEmSaoPaulo(): string {
  * vistagem, na área da entrada). Nada entra no cadastro sem alguém aceitar.
  */
 export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaLeituraDeEntrada> {
-  const { data: item, error } = await db().from("proc_entrada_itens").select("id, processo_id, cnj, area, classe, polo_cliente, dados_originais, entrada:proc_entradas(cliente, palavras_cliente)").eq("id", itemId).maybeSingle();
+  const { data: item, error } = await db().from("proc_entrada_itens").select("id, processo_id, cnj, area, area_confirmada_em, classe, polo_cliente, dados_originais, entrada:proc_entradas(cliente, palavras_cliente)").eq("id", itemId).maybeSingle();
   if (error) falhou("ler a linha da entrada", error);
   if (!item?.processo_id) throw new ProcessosError("A linha não tem processo.", 422);
   const processoId = String(item.processo_id);
@@ -67,7 +68,13 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
     await marcarLeitura(itemId, { erro: "Sem autos para ler: peça os autos ao robô ou anexe o PDF." });
     return { documentoId: null, sugestoes: 0, prazos: 0, custoUS: 0, aviso: "Sem autos para ler." };
   }
-  const apiKey = openAIKey("processos");
+  // O custo é da área: a do processo ou, sem ela, a confirmada nesta linha (sem nenhuma, a chave de reserva).
+  const { data: doProcesso } = await db().from("proc_processos").select("area").eq("id", processoId).maybeSingle();
+  const areaCobrada = escolherAreaDeCobranca((doProcesso?.area as string | null) ?? null, [
+    { area: (item.area as string | null) ?? null, areaConfirmadaEm: (item.area_confirmada_em as string | null) ?? null, repetidaDe: null },
+  ]);
+  if (!areaCobrada) console.warn(`[processos] leitura de entrada sem área (chave de reserva): linha ${itemId}`);
+  const apiKey = openAIKeyDoSaneamento(areaCobrada);
   if (!apiKey) throw new ProcessosError("A chave da OpenAI não está configurada.", 503);
 
   const { data: arquivo, error: erroArquivo } = await db().storage.from(BUCKET_AUTOS).download(String(documento.storage_path));
@@ -200,7 +207,7 @@ export async function lerEntradaDoProcesso(itemId: string): Promise<ResultadoDaL
     prazos += 1;
   }
   const aviso = texto.total > texto.paginas.length ? `O arquivo tem ${texto.total} páginas; o fim não foi lido.` : null;
-  await marcarLeitura(itemId, { documentoId: String(documento.id), sugestoes: gravadas, prazos, custoUS: Number(custoUS.toFixed(4)), aviso });
+  await marcarLeitura(itemId, { documentoId: String(documento.id), sugestoes: gravadas, prazos, custoUS: Number(custoUS.toFixed(4)), aviso, area_cobrada: areaCobrada });
   return { documentoId: String(documento.id), sugestoes: gravadas, prazos, custoUS, aviso };
 }
 
@@ -277,21 +284,26 @@ const ESQUEMA_ACAO_DA_SINTESE = z.object({
  */
 export async function acoesDaEntrada(entradaId: string, limiteMs = 240_000): Promise<{ sugeridas: number; semResumo: number; restantes: number; custoUS: number }> {
   const inicio = Date.now();
-  const { data: itens, error } = await db().from("proc_entrada_itens").select("processo_id, classe, assuntos").eq("entrada_id", entradaId).not("processo_id", "is", null).is("repetida_de", null);
+  const { data: itens, error } = await db().from("proc_entrada_itens").select("processo_id, classe, assuntos, area, area_confirmada_em").eq("entrada_id", entradaId).not("processo_id", "is", null).is("repetida_de", null);
   if (error) falhou("listar as linhas da entrada", error);
-  const linhas = (itens ?? []) as { processo_id: string; classe: string | null; assuntos: string[] | null }[];
+  const linhas = (itens ?? []) as { processo_id: string; classe: string | null; assuntos: string[] | null; area: string | null; area_confirmada_em: string | null }[];
   const ids = linhas.map((linha) => linha.processo_id);
-  const processos = new Map<string, { acao: string | null; objeto: string | null; sintese: string | null }>();
+  const processos = new Map<string, { acao: string | null; objeto: string | null; sintese: string | null; area: string | null }>();
   const sugeridas = new Map<string, { sintese?: { texto: string; documento: string | null }; acao?: boolean; objeto?: boolean }>();
   for (let i = 0; i < ids.length; i += 100) {
     const lote = ids.slice(i, i + 100);
     const [{ data: dados, error: erroDados }, { data: pendentes, error: erroPendentes }] = await Promise.all([
-      db().from("proc_processos").select("id, acao, objeto, sintese").in("id", lote),
+      db().from("proc_processos").select("id, acao, objeto, sintese, area").in("id", lote),
       db().from("proc_sugestoes").select("processo_id, campo, valor, documento_id, criado_em").in("processo_id", lote).eq("tipo", "campo").eq("situacao", "pendente").in("campo", ["sintese", "acao", "objeto"]).order("criado_em", { ascending: false }),
     ]);
     if (erroDados) falhou("ler os processos da entrada", erroDados);
     if (erroPendentes) falhou("ler as sugestões da entrada", erroPendentes);
-    for (const linha of dados ?? []) processos.set(String(linha.id), { acao: (linha.acao as string | null) || null, objeto: (linha.objeto as string | null) || null, sintese: (linha.sintese as string | null) || null });
+    for (const linha of dados ?? []) processos.set(String(linha.id), {
+        acao: (linha.acao as string | null) || null,
+        objeto: (linha.objeto as string | null) || null,
+        sintese: (linha.sintese as string | null) || null,
+        area: (linha.area as string | null) || null,
+      });
     for (const linha of pendentes ?? []) {
       const id = String(linha.processo_id);
       const atual = sugeridas.get(id) ?? {};
@@ -306,8 +318,7 @@ export async function acoesDaEntrada(entradaId: string, limiteMs = 240_000): Pro
   const listaDeAcoes = await opcoesDaLista("acao").catch(() => []);
   const acoes = listaDeAcoes.filter((opcao) => opcao.ativo !== false && classeInformativa(opcao.valor) && !classeEhRito(opcao.valor)).map((opcao) => opcao.valor);
   const chave = (texto: string) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
-  const apiKey = openAIKey("processos");
-  if (!apiKey) throw new ProcessosError("A chave da OpenAI não está configurada.", 503);
+  if (!openAIKeyDoSaneamento(null)) throw new ProcessosError("A chave da OpenAI não está configurada.", 503);
   const modelo = OPENAI_DEFAULT_MODEL;
   const raciocinio = isOpenAIReasoningModel(modelo);
 
@@ -335,6 +346,10 @@ export async function acoesDaEntrada(entradaId: string, limiteMs = 240_000): Pro
         semResumo += 1;
         continue;
       }
+      // Cada linha paga pela sua área (a do processo ou a confirmada na linha; sem nenhuma, a reserva).
+      const apiKey = openAIKeyDoSaneamento(
+        escolherAreaDeCobranca(processo?.area ?? null, [{ area: linha.area, areaConfirmadaEm: linha.area_confirmada_em, repetidaDe: null }])
+      ) as string;
       try {
         const { object, usage } = await generateObject({
           model: createOpenAI({ apiKey })(modelo),

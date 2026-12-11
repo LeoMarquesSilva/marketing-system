@@ -265,12 +265,13 @@ function Carteira() {
     setErro("");
     setFeito("");
     try {
-      const { resultado } = await processosApi.post<{ resultado: { pedidos: number; emAndamento: number; semRobo: number } }>("/autos/atualizar", { ids: filtradas.map((linha) => linha.id) });
+      const { resultado } = await processosApi.post<{ resultado: { pedidos: number; emAndamento: number; semRobo: number; semArea?: number } }>("/autos/atualizar", { ids: filtradas.map((linha) => linha.id) });
       setFeito(
         [
           `${resultado.pedidos} processo${resultado.pedidos === 1 ? "" : "s"} na fila do robô para atualizar os autos.`,
           resultado.emAndamento ? `${resultado.emAndamento} já estava${resultado.emAndamento === 1 ? "" : "m"} na fila.` : "",
           resultado.semRobo ? `${resultado.semRobo} sem robô para o tribunal (ou em segredo de justiça): anexe o PDF na ficha.` : "",
+          resultado.semArea ? `${resultado.semArea} sem área no cadastro ficaram de fora: defina a área antes (ela paga a leitura pela IA).` : "",
         ]
           .filter(Boolean)
           .join(" ")

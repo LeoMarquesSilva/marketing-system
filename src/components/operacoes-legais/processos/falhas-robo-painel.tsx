@@ -78,8 +78,10 @@ export function AgenteDasFalhas({
     setErro("");
     try {
       const ids = grupo.processos.map((processo) => processo.processoId);
-      const { resultado } = await processosApi.post<{ resultado: { pedidos: number; emAndamento: number; semRobo: number } }>("/autos/atualizar", { ids });
-      setFeito(`${plural(resultado.pedidos, "pedido novo", "pedidos novos")} ao robô${resultado.emAndamento ? ` · ${resultado.emAndamento} já estavam na fila` : ""}.`);
+      const { resultado } = await processosApi.post<{ resultado: { pedidos: number; emAndamento: number; semRobo: number; semArea?: number } }>("/autos/atualizar", { ids });
+      setFeito(
+        `${plural(resultado.pedidos, "pedido novo", "pedidos novos")} ao robô${resultado.emAndamento ? ` · ${resultado.emAndamento} já estavam na fila` : ""}${resultado.semArea ? ` · ${resultado.semArea} sem área no cadastro ficaram de fora` : ""}.`
+      );
       onPedidos?.();
       await carregar();
     } catch (falha) {

@@ -979,7 +979,12 @@ export async function alterarItem(itemId: string, entrada: { situacao?: unknown;
 /** Pede os autos de todos os processos da entrada (ou só dos escolhidos) ao robô. */
 export async function pedirAutosDaEntrada(entradaId: string, itemIds: string[] | null, ator: Ator) {
   const itens = (await lerItens(entradaId)).filter((item) => item.processo_id && item.repetida_de === null && (!itemIds || itemIds.includes(String(item.id))));
-  return pedirAtualizacoes([...new Set(itens.map((item) => String(item.processo_id)))].slice(0, 500), ator);
+  // Só vão ao robô as linhas com a área confirmada: o custo da leitura pela IA é cobrado da área. As outras voltam
+  // para a tela, que pede a confirmação antes.
+  const semAreaConfirmada = itens.filter((item) => !item.area_confirmada_em).map((item) => ({ item: String(item.id), linha: Number(item.linha), area: (item.area as string | null) ?? null, semBase: item.area_origem === "regra" && !item.classe }));
+  const prontos = itens.filter((item) => item.area_confirmada_em);
+  const resultado = await pedirAtualizacoes([...new Set(prontos.map((item) => String(item.processo_id)))].slice(0, 500), ator);
+  return { ...resultado, semAreaConfirmada };
 }
 
 /* ------------------------------------------------------------------ envio ao robô de agendamento */
