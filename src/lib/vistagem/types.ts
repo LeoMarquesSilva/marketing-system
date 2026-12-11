@@ -299,9 +299,10 @@ export interface TarefaPrevista {
    * regra da insolvência (o Enviar e o Revisar vão 2 dias úteis antes e o Protocolar fica 1 dia útil antes da fatal);
    * "adiada", prazo curto na insolvência (o Enviar e o Revisar vão 2 dias úteis depois e o Protocolar fica 1 dia útil
    * antes da fatal); "dia_util", a Ciência dos Agendamentos que cairia num dia sem expediente vai no dia útil seguinte;
-   * "embargos", o Embargos de Declaração que o recurso cria conta da publicação (`datasDoEmbargos`).
+   * "embargos", o Embargos de Declaração que o recurso cria conta da publicação (`datasDoEmbargos`); "recurso", o
+   * Recurso Ordinário que a Sentença cria também, fora do recesso (`datasDoRecursoDoFluxo`).
    */
-  ajustada?: "fatal" | "hoje" | "antecipada" | "adiada" | "dia_util" | "embargos";
+  ajustada?: "fatal" | "hoje" | "antecipada" | "adiada" | "dia_util" | "embargos" | "recurso";
   /**
    * Repetida na vistagem: a 1. CIÊNCIA DOS AGENDAMENTOS, o EMBARGOS DE DECLARAÇÃO ou uma que ele cria (2. REVISAR,
    * 3. PROTOCOLAR). O robô cancela no VIOS; fica a da primeira tarefa (`repetidasNaVistagem`).

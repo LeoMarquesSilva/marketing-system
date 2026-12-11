@@ -1,7 +1,7 @@
 import { chaveDoCaminho, chaveNome, mesmasPessoas, responsavelFixoDaArea, separarNomes, temResponsavelFixoNaArea } from "./agendamento";
 import { ehCienciaDosAgendamentos, ehEmbargosDeDeclaracao } from "./ciencia-agendamentos";
 import { datasDoPrazo, fatalPorContagem, somarDiasCorridos, somarDiasUteis, type ContagemPrazo, type DatasDoPrazo } from "./dias-uteis";
-import { fatalDosEmbargos } from "./prazo-legal";
+import { fatalDosEmbargos, prazoLegalDaTarefa } from "./prazo-legal";
 import {
   ANTECIPACAO_INSOLVENCIA,
   PESSOA_FIXA_PROTOCOLAR,
@@ -81,17 +81,28 @@ export interface PrazoDosEmbargos {
   fatal: string;
   /** Prazo curto na insolvência (`PRAZO_CURTO_INSOLVENCIA.dias`): pasta da Insolvência ou da Cível | Insolvência. */
   adiaEnviar?: number | null;
+  /**
+   * Fatal de outro recurso que o fluxo cria (o RECURSO ORDINÁRIO que a SENTENÇA cria): o prazo legal dele
+   * (`prazoLegalDaTarefa`) contado da publicação, no calendário do prazo (fora do recesso). Null sem prazo legal.
+   */
+  fatalDoRecurso?: (nomeDaTarefa: string) => string | null;
 }
 
 /**
  * O prazo do Embargos que o fluxo cria, para `fluxoPrevisto`: a fatal pela publicação (`fatalDosEmbargos`) e, na
- * Insolvência e na Cível | Insolvência, o prazo curto (`PRAZO_CURTO_INSOLVENCIA`). Null sem a data da publicação.
+ * Insolvência e na Cível | Insolvência, o prazo curto (`PRAZO_CURTO_INSOLVENCIA`). Leva também a conta dos outros
+ * recursos que o fluxo cria (`fatalDoRecurso`). Null sem a data da publicação.
  */
 export function prazoDosEmbargos(publicacao: PrazoDaPublicacao | null, areaDoCatalogo: string | null | undefined): PrazoDosEmbargos | null {
   const fatal = publicacao ? fatalDosEmbargos(publicacao.dataPublicacao, publicacao.contagem, publicacao.ehDiaDePrazo) : null;
-  if (!fatal) return null;
+  if (!fatal || !publicacao?.dataPublicacao) return null;
+  const dataPublicacao = publicacao.dataPublicacao;
+  const fatalDoRecurso = (nomeDaTarefa: string) => {
+    const dias = prazoLegalDaTarefa(nomeDaTarefa, areaDoCatalogo);
+    return dias ? fatalPorContagem(dataPublicacao, dias, publicacao.contagem, publicacao.ehDiaDePrazo) : null;
+  };
   const insolvencia = (PRAZO_CURTO_INSOLVENCIA.areas as readonly string[]).includes(chaveNome(areaDoCatalogo));
-  return insolvencia ? { fatal, adiaEnviar: PRAZO_CURTO_INSOLVENCIA.dias } : { fatal };
+  return insolvencia ? { fatal, adiaEnviar: PRAZO_CURTO_INSOLVENCIA.dias, fatalDoRecurso } : { fatal, fatalDoRecurso };
 }
 
 /**
@@ -111,6 +122,49 @@ export function datasDoEmbargos(
   const curto = Boolean(prazo.adiaEnviar) && doVios.protocolar === PRAZO_CURTO_INSOLVENCIA.protocolarDoVios;
   const cadeia = curto ? cadeiaDoFluxo({ criacao: tarefa.filhas, conclusao: [], adiaEnviar: prazo.adiaEnviar ?? 0 }) : doVios;
   return datasDoPrazo(prazo.fatal, ehDiaUtil, cadeia, hoje);
+}
+
+/**
+ * O recurso que o fluxo cria, pela fatal contada da publicação: o Embargos de Declaração (`datasDoEmbargos`) e os
+ * outros com prazo legal (o RECURSO ORDINÁRIO da SENTENÇA: 8 dias), com o Enviar, o Revisar e o Protocolar pela
+ * cadeia do próprio recurso no VIOS (D-3, D-2, D-1). O VIOS contaria da data da tarefa e sem o recesso forense: a
+ * SENTENÇA publicada em 11/12/2026 (1002754-60) dava o Revisar e o Protocolar em 21 e 22/12, com a fatal em 25/01/2027
+ * (pedido de 11/12/2026: "o recesso precisa ser respeitado"; o jurídico acertava à mão quase toda sentença de dezembro).
+ */
+export function datasDoRecursoDoFluxo(
+  tarefa: Pick<TarefaDoFluxo, "nome" | "filhas">,
+  prazo: PrazoDosEmbargos,
+  ehDiaUtil: (iso: string) => boolean,
+  hoje: string | null
+): { datas: DatasDoPrazo; motivo: "embargos" | "recurso" } | null {
+  if (ehEmbargosDeDeclaracao(tarefa.nome)) {
+    const datas = datasDoEmbargos(tarefa, prazo, ehDiaUtil, hoje);
+    return datas ? { datas, motivo: "embargos" } : null;
+  }
+  const fatal = prazo.fatalDoRecurso?.(tarefa.nome) ?? null;
+  const cadeia = fatal ? cadeiaDoVios({ criacao: tarefa.filhas }) : null;
+  return fatal && cadeia ? { datas: datasDoPrazo(fatal, ehDiaUtil, cadeia, hoje), motivo: "recurso" } : null;
+}
+
+/**
+ * Revisar e Protocolar de uma tarefa que o VIOS dá a pessoas fixas, sem a regra do advogado (a HABILITAÇÃO
+ * PROCESSUAL da AUDIÊNCIA UNA/INICIAL, com a Manoela): ficam como o VIOS cria, o Revisar com o responsável da
+ * vistagem e o Protocolar com quem faz a tarefa de cima e o Samuel. A regra do robô (Revisar com o revisor;
+ * Protocolar com o responsável e o Samuel) é a do Revisar e do Protocolar dos prazos; aqui ela tirava a Manoela, e o
+ * jurídico ou a Conferência trocava à mão (34 de 35 audiências desde 11/11/2026; pedido de 11/12/2026, 0011988-62).
+ * Null nas outras: fica a regra de sempre (`quemFicaNoFluxo`).
+ */
+export function pessoasDoFluxoDaTarefaDeCima(
+  papel: PapelNoFluxo,
+  pai: Pick<TarefaDoFluxo, "responsabilidade"> | null | undefined,
+  responsavel: string | null
+): string[] | null {
+  if (papel !== "revisor" && papel !== "protocolar") return null;
+  const daCima = pai?.responsabilidade;
+  if (!daCima?.fixos.length || daCima.regras?.advogado || daCima.regras?.auxiliar) return null;
+  if (papel === "protocolar") return [...daCima.fixos, PESSOA_FIXA_PROTOCOLAR];
+  const doResponsavel = separarNomes(responsavel ?? "");
+  return doResponsavel.length ? doResponsavel : null;
 }
 
 /** O Orquestra não sabe o nome do estagiário da pasta: o VIOS põe quem está na pasta. */
@@ -177,6 +231,9 @@ function dataPelaRegra(regra: NonNullable<TarefaDoFluxo["regra"]>, dataDoPai: st
  *   e, lançada num dia sem expediente (Conferência no domingo), vai no dia útil seguinte;
  * - o EMBARGOS DE DECLARAÇÃO que a tarefa cria (Agravo, Apelação, Recurso Inominado…) conta da publicação, não da data
  *   da tarefa (`embargos`): o VIOS o criaria junto do Enviar do recurso, semanas depois do prazo de 5 dias.
+ * E pedidos de 11/12/2026:
+ * - o RECURSO ORDINÁRIO que a SENTENÇA cria também conta da publicação, fora do recesso (`datasDoRecursoDoFluxo`);
+ * - o Revisar e o Protocolar da HABILITAÇÃO PROCESSUAL ficam como o VIOS cria (`pessoasDoFluxoDaTarefaDeCima`).
  */
 export function fluxoPrevisto(
   agendamento: Pick<AgendamentoResumo, "data" | "responsavel" | "revisor">,
@@ -219,8 +276,10 @@ export function fluxoPrevisto(
     viosDoPai: string | null,
     finalDoPai: string | null,
     nivel: number,
-    /** Revisar e Protocolar fora da conta do VIOS: os da agendada (`apertada`) ou os do Embargos pela publicação. */
-    fixas: DatasFixasDoFluxo | null
+    /** Revisar e Protocolar fora da conta do VIOS: os da agendada (`apertada`) ou os do recurso pela publicação. */
+    fixas: DatasFixasDoFluxo | null,
+    /** A tarefa do fluxo que cria estas (null no 1º nível: é a agendada). */
+    pai: TarefaDoFluxo | null
   ) => {
     for (const tarefa of tarefas) {
       const caminho = [...caminhoDoPai, tarefa.nome];
@@ -230,9 +289,11 @@ export function fluxoPrevisto(
       const escolhidos = escolha?.responsaveis?.length ? escolha.responsaveis : null;
       const fixa =
         !pedida && fixas ? (tarefa.papel === "revisor" ? fixas.revisar : tarefa.papel === "protocolar" ? fixas.protocolar : null) : null;
-      // O Embargos que a tarefa cria: Enviar, Revisar e Protocolar pela fatal dele, contada da publicação.
-      const legalDoEmbargos = !pedida && nivel === 1 && opcoes.embargos ? datasDoEmbargos(tarefa, opcoes.embargos, ehDiaUtil, opcoes.hoje) : null;
-      const calculada = pedida ?? fixa ?? legalDoEmbargos?.enviar ?? dataDe(tarefa, finalDoPai, nivel);
+      // O recurso que a tarefa cria (Embargos; Recurso Ordinário da Sentença): Enviar, Revisar e Protocolar pela fatal
+      // dele, contada da publicação.
+      const legalDoRecurso =
+        !pedida && nivel === 1 && opcoes.embargos ? datasDoRecursoDoFluxo(tarefa, opcoes.embargos, ehDiaUtil, opcoes.hoje) : null;
+      const calculada = pedida ?? fixa ?? legalDoRecurso?.datas.enviar ?? dataDe(tarefa, finalDoPai, nivel);
       // Nada antes de hoje: a regra do VIOS pode dar uma data passada (ex.: Enviar Custas 5 dias corridos antes de um
       // Enviar que já é hoje); vai para hoje, e o robô grava no VIOS. A escolhida pelo jurídico vale como está.
       const passada = !pedida && calculada !== null && calculada < opcoes.hoje;
@@ -247,14 +308,18 @@ export function fluxoPrevisto(
           ? ("hoje" as const)
           : fixa && fixa !== dataVios
             ? (fixas?.motivo ?? "fatal")
-            : legalDoEmbargos && legalDoEmbargos.enviar !== dataVios
-              ? ("embargos" as const)
+            : legalDoRecurso && legalDoRecurso.datas.enviar !== dataVios
+              ? legalDoRecurso.motivo
               : null;
       // Ciência dos Agendamentos: uma pessoa só, sem estagiário; o robô recebe a pessoa quando a regra dele daria outra.
       const daRegraDaCiencia =
         !escolhidos && opcoes.cienciaPara && ehCienciaDosAgendamentos(tarefa.nome) && !mesmasPessoas(separarNomes(quem(tarefa)), [opcoes.cienciaPara])
           ? [opcoes.cienciaPara]
           : null;
+      // Revisar e Protocolar da Habilitação: como o VIOS cria; vão ao robô, que senão poria a regra dele.
+      const daTarefaDeCima = pessoasDoFluxoDaTarefaDeCima(tarefa.papel, pai, agendamento.responsavel);
+      const daRegra = escolhidos ? null : (daRegraDaCiencia ?? daTarefaDeCima);
+      const padrao = daTarefaDeCima ? daTarefaDeCima.join(", ") : quem(tarefa);
       previstas.push({
         nome: tarefa.nome,
         caminho,
@@ -263,19 +328,19 @@ export function fluxoPrevisto(
         dataVios,
         editada: Boolean(pedida),
         ...(ajustada && data !== dataVios ? { ajustada } : {}),
-        responsaveis: escolhidos ? escolhidos.join(", ") : daRegraDaCiencia ? daRegraDaCiencia.join(", ") : quem(tarefa),
-        ...(escolhidos ? { responsaveisEscolhidos: escolhidos, responsaveisPadrao: quem(tarefa) } : {}),
-        ...(daRegraDaCiencia ? { responsaveisDaRegra: daRegraDaCiencia } : {}),
+        responsaveis: escolhidos ? escolhidos.join(", ") : daRegra ? daRegra.join(", ") : quem(tarefa),
+        ...(escolhidos ? { responsaveisEscolhidos: escolhidos, responsaveisPadrao: padrao } : {}),
+        ...(daRegra ? { responsaveisDaRegra: daRegra } : {}),
         quando: "criacao",
         classe: tarefa.classe ?? null,
       });
-      const fixasDasFilhas = legalDoEmbargos
-        ? { revisar: legalDoEmbargos.revisar, protocolar: legalDoEmbargos.protocolar, motivo: "embargos" as const }
+      const fixasDasFilhas = legalDoRecurso
+        ? { revisar: legalDoRecurso.datas.revisar, protocolar: legalDoRecurso.datas.protocolar, motivo: legalDoRecurso.motivo }
         : null;
-      visitar(tarefa.filhas, caminho, dataVios, data, nivel + 1, fixasDasFilhas);
+      visitar(tarefa.filhas, caminho, dataVios, data, nivel + 1, fixasDasFilhas, tarefa);
     }
   };
-  visitar(fluxo.criacao, [], agendamento.data || null, agendamento.data || null, 1, opcoes.apertada ?? null);
+  visitar(fluxo.criacao, [], agendamento.data || null, agendamento.data || null, 1, opcoes.apertada ?? null, null);
   for (const tarefa of fluxo.conclusao) {
     previstas.push({
       nome: tarefa.nome,
@@ -330,6 +395,7 @@ export const ROTULO_AJUSTE_CURTO: Record<MotivoDoAjuste, string> = {
   adiada: "regra da insolvência (prazo curto)",
   dia_util: "dia útil seguinte",
   embargos: "pela publicação",
+  recurso: "pela publicação",
 };
 
 /** O mesmo, por extenso, na lista do fluxo da vistagem. */
@@ -340,6 +406,7 @@ export const ROTULO_AJUSTE: Record<MotivoDoAjuste, string> = {
   adiada: "regra da insolvência, prazo curto: fica 1 dia útil antes da fatal",
   dia_util: "o VIOS daria num dia sem expediente: vai no dia útil seguinte",
   embargos: "conta da publicação (5 dias no calendário do tribunal), não da data do recurso",
+  recurso: "conta da publicação (prazo legal no calendário do tribunal, fora do recesso), não da data da tarefa",
 };
 
 /**
@@ -350,7 +417,7 @@ export const ROTULO_AJUSTE: Record<MotivoDoAjuste, string> = {
 export interface DatasFixasDoFluxo {
   revisar: string | null;
   protocolar: string | null;
-  motivo?: "antecipada" | "adiada" | "embargos";
+  motivo?: "antecipada" | "adiada" | "embargos" | "recurso";
 }
 
 /**
@@ -405,11 +472,16 @@ export function fluxoParaOVios(previstas: TarefaPrevista[]): DataDoFluxo[] {
 
 /**
  * A data ou as pessoas saíram de uma regra do Orquestra por cima do VIOS, que vale mesmo quando o jurídico não mudou
- * nada no fluxo: a Ciência dos Agendamentos no dia útil e com uma pessoa só; o Embargos de Declaração (com o Revisar e
- * o Protocolar dele) pela publicação.
+ * nada no fluxo: a Ciência dos Agendamentos no dia útil e com uma pessoa só; o Embargos de Declaração e o Recurso
+ * Ordinário (com o Revisar e o Protocolar deles) pela publicação; o Revisar e o Protocolar da Habilitação.
  */
 export function mudadaPelaRegraDoOrquestra(tarefa: TarefaPrevista): boolean {
-  return tarefa.ajustada === "dia_util" || tarefa.ajustada === "embargos" || Boolean(tarefa.responsaveisDaRegra?.length);
+  return (
+    tarefa.ajustada === "dia_util" ||
+    tarefa.ajustada === "embargos" ||
+    tarefa.ajustada === "recurso" ||
+    Boolean(tarefa.responsaveisDaRegra?.length)
+  );
 }
 
 /**

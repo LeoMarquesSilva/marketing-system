@@ -550,7 +550,8 @@ describe("regras do Orquestra no fluxo (pedidos de 07/12/2026)", () => {
     const tjgo = calendarioDoPrazoNoTribunal([], { "2026-12-08": "Dia da Justiça" });
     expect(fatalDosEmbargos("2026-12-03", "uteis", tjgo)).toBe("2026-12-11");
     const embargos = prazoDosEmbargos({ dataPublicacao: "2026-12-03", contagem: "uteis", ehDiaDePrazo: tjgo }, "Cível");
-    expect(embargos).toEqual({ fatal: "2026-12-11" });
+    expect(embargos).toMatchObject({ fatal: "2026-12-11" });
+    expect(embargos?.adiaEnviar).toBeUndefined();
     const previstas = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, { hoje: "2026-12-04", embargos });
     // Como a Maria acertou à mão: Enviar 08/12, Revisar 09/12, Protocolar 10/12.
     expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")).toMatchObject({ data: "2026-12-08", ajustada: "embargos" });
@@ -601,7 +602,7 @@ describe("regras do Orquestra no fluxo (pedidos de 07/12/2026)", () => {
       [600, tipo("AGRAVO DE INSTRUMENTO", uteis(12), [[314, "pai"], [313, "pai"], [487, "pai"]])],
     ]);
     const embargos = prazoDosEmbargos({ dataPublicacao: "2026-12-03", contagem: "uteis", ehDiaDePrazo: escritorio }, "Cível | Insolvência");
-    expect(embargos).toEqual({ fatal: "2026-12-10", adiaEnviar: 2 });
+    expect(embargos).toMatchObject({ fatal: "2026-12-10", adiaEnviar: 2 });
     const previstas = fluxoPrevisto(AGENDAMENTO, montarFluxo("600", arvore), escritorio, { hoje: "2026-12-04", embargos });
     expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")?.data).toBe("2026-12-07");
     expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR")?.data).toBe("2026-12-09");
@@ -642,5 +643,119 @@ describe("regras do Orquestra no fluxo (pedidos de 07/12/2026)", () => {
       datas: [{ caminho: ["1. CIÊNCIA DOS AGENDAMENTOS"], data: "2026-12-05" }],
     });
     expect(porCaminho(escolhida, "1. CIÊNCIA DOS AGENDAMENTOS")?.data).toBe("2026-12-05");
+  });
+});
+
+describe("pedidos de 11/12/2026: Recurso Ordinário fora do recesso e Habilitação", () => {
+  // Escritório: Natal e Ano Novo. TRT2: prazos suspensos de 20/12 a 20/01 (calendário do prazo).
+  const escritorio = criarCalendario(["2026-12-25", "2027-01-01"]);
+  const trt2 = calendarioDoPrazoNoTribunal(["2026-12-25", "2027-01-01"], {});
+  // SENTENÇA (sem prazo próprio) como no VIOS: Embargos 2 e Recurso Ordinário 5 dias úteis do lançamento, cada um com
+  // o Revisar 1 e o Protocolar 2 dias úteis depois dele; e o Informar Cliente 1 dia útil depois.
+  const ARVORE_SENTENCA = new Map<number, TipoNaArvore>([
+    ...ARVORE,
+    [13, tipo("SENTENÇA", null, [[321, "atual"], [462, "atual"], [9, "atual"], [414, "atual"]])],
+    [462, tipo("EMBARGOS DE DECLARAÇÃO", uteis(2), [[314, "pai"], [313, "pai"]])],
+    [9, tipo("RECURSO ORDINÁRIO", uteis(5), [[314, "pai"], [313, "pai"]])],
+  ]);
+  const sentenca = montarFluxo("13", ARVORE_SENTENCA);
+  const VANESSA = { data: "2026-12-11", responsavel: "Vanessa Lanza Sellani", revisor: "Fernanda Voltarelli Arnoni" };
+  const porCaminho = (previstas: ReturnType<typeof fluxoPrevisto>, ...caminho: string[]) =>
+    previstas.find((tarefa) => tarefa.caminho.join(" > ") === caminho.join(" > "));
+
+  it("1002754-60 (TRT2, publicação 11/12): o Recurso Ordinário conta da publicação e pula o recesso", () => {
+    const prazo = prazoDosEmbargos({ dataPublicacao: "2026-12-11", contagem: "uteis", ehDiaDePrazo: trt2 }, "Trabalhista");
+    expect(prazo?.fatal).toBe("2026-12-18");
+    expect(prazo?.fatalDoRecurso?.("RECURSO ORDINÁRIO")).toBe("2027-01-25");
+    expect(prazo?.fatalDoRecurso?.("INFORMAR CLIENTE")).toBeNull();
+    const previstas = fluxoPrevisto(VANESSA, sentenca, escritorio, { hoje: "2026-12-11", embargos: prazo });
+    // Como a Maria acertou à mão: Enviar 20/01, Revisar 21/01, Protocolar 22/01 (o VIOS daria 18, 21 e 22/12).
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO")).toMatchObject({ data: "2027-01-20", dataVios: "2026-12-18", ajustada: "recurso" });
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO", "2. REVISAR")).toMatchObject({ data: "2027-01-21", ajustada: "recurso" });
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO", "3. PROTOCOLAR")).toMatchObject({ data: "2027-01-22", ajustada: "recurso" });
+    // O Embargos (fatal 18/12) não muda: 15, 16 e 17/12, como o VIOS cria.
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")).toMatchObject({ data: "2026-12-15", dataVios: "2026-12-15" });
+    expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR")?.data).toBe("2026-12-17");
+    // Nenhuma tarefa no recesso, e o robô grava as três datas do Recurso Ordinário sem o jurídico mexer.
+    expect(previstas.filter((tarefa) => tarefa.data && tarefa.data >= "2026-12-20" && tarefa.data <= "2027-01-06")).toEqual([]);
+    expect(fluxoParaOVios(previstas.filter(mudadaPelaRegraDoOrquestra))).toEqual([
+      { caminho: ["RECURSO ORDINÁRIO"], data: "2027-01-20" },
+      { caminho: ["RECURSO ORDINÁRIO", "2. REVISAR"], data: "2027-01-21" },
+      { caminho: ["RECURSO ORDINÁRIO", "3. PROTOCOLAR"], data: "2027-01-22" },
+    ]);
+  });
+
+  it("fora do recesso, vistada no dia da publicação, fica como o VIOS cria (0011157-87, publicação 02/12)", () => {
+    const trt15 = calendarioDoPrazoNoTribunal([], { "2026-12-07": "Ponto facultativo", "2026-12-08": "Dia da Justiça" });
+    const escritorioDez = criarCalendario(["2026-12-07", "2026-12-08"]);
+    const prazo = prazoDosEmbargos({ dataPublicacao: "2026-12-02", contagem: "uteis", ehDiaDePrazo: trt15 }, "Trabalhista");
+    const previstas = fluxoPrevisto({ ...VANESSA, data: "2026-12-02" }, sentenca, escritorioDez, { hoje: "2026-12-02", embargos: prazo });
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO")).toMatchObject({ data: "2026-12-11", dataVios: "2026-12-11" });
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO")?.ajustada).toBeUndefined();
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO", "3. PROTOCOLAR")?.data).toBe("2026-12-15");
+  });
+
+  it("vistada dias depois da publicação, o Recurso Ordinário não passa da fatal (0011005-67: Protocolar ia em 11/12, fatal 10/12)", () => {
+    const trt15 = calendarioDoPrazoNoTribunal([], { "2026-12-07": "Ponto facultativo", "2026-12-08": "Dia da Justiça" });
+    const escritorioDez = criarCalendario(["2026-12-07", "2026-12-08"]);
+    const prazo = prazoDosEmbargos({ dataPublicacao: "2026-11-26", contagem: "uteis", ehDiaDePrazo: trt15 }, "Trabalhista");
+    expect(prazo?.fatalDoRecurso?.("RECURSO ORDINÁRIO")).toBe("2026-12-10");
+    const previstas = fluxoPrevisto({ ...VANESSA, data: "2026-11-30" }, sentenca, escritorioDez, { hoje: "2026-11-30", embargos: prazo });
+    // O VIOS daria 09, 10 e 11/12 (da data da Sentença); pela fatal: 03, 04 e 09/12.
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO")).toMatchObject({ data: "2026-12-03", dataVios: "2026-12-09", ajustada: "recurso" });
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO", "2. REVISAR")?.data).toBe("2026-12-04");
+    expect(porCaminho(previstas, "RECURSO ORDINÁRIO", "3. PROTOCOLAR")?.data).toBe("2026-12-09");
+  });
+
+  describe("Revisar e Protocolar da HABILITAÇÃO PROCESSUAL como o VIOS cria (0011988-62)", () => {
+    const MANOELA = "Manoela Brisighello Angotti";
+    const SAMUEL = "Samuel Willian Silva";
+    const marcacoes = { advogado: false, auxiliar: false, estagiario: true, coordenador: false, grupo: false };
+    const AUDIENCIA = new Map<number, TipoNaArvore>([
+      [202, tipo("AUDIÊNCIA UNA/INICIAL", uteis(0), [[418, "pai"], [417, "atual"]])],
+      [418, tipo("CONTESTAÇÃO", uteis(15, true), [[419, "pai"], [420, "pai"]])],
+      [419, tipo("2. REVISAR", uteis(6))],
+      [420, tipo("3. PROTOCOLAR", uteis(13))],
+      [417, { ...tipo("HABILITAÇÃO PROCESSUAL", uteis(1), [[314, "pai"], [313, "pai"]]), responsabilidade: { fixos: [MANOELA], regras: marcacoes } }],
+      [314, tipo("2. REVISAR", uteis(1))],
+      [313, tipo("3. PROTOCOLAR", uteis(2))],
+    ]);
+    const LORENA = { data: "2027-04-15", responsavel: "Lorena Lourenço Miranda", revisor: "Vanessa Lanza Sellani" };
+    const fluxo = montarFluxo("202", AUDIENCIA);
+
+    it("o Revisar com a advogada da audiência e o Protocolar com a Manoela e o Samuel; o da Contestação não muda", () => {
+      const previstas = fluxoPrevisto(LORENA, fluxo, ehDiaUtil, { hoje: "2026-12-11" });
+      expect(porCaminho(previstas, "HABILITAÇÃO PROCESSUAL")?.responsaveis).toContain(MANOELA);
+      expect(porCaminho(previstas, "HABILITAÇÃO PROCESSUAL", "2. REVISAR")).toMatchObject({
+        responsaveis: "Lorena Lourenço Miranda",
+        responsaveisDaRegra: ["Lorena Lourenço Miranda"],
+      });
+      expect(porCaminho(previstas, "HABILITAÇÃO PROCESSUAL", "3. PROTOCOLAR")).toMatchObject({
+        responsaveis: `${MANOELA}, ${SAMUEL}`,
+        responsaveisDaRegra: [MANOELA, SAMUEL],
+      });
+      expect(porCaminho(previstas, "CONTESTAÇÃO", "2. REVISAR")).toMatchObject({ responsaveis: "Vanessa Lanza Sellani" });
+      expect(porCaminho(previstas, "CONTESTAÇÃO", "2. REVISAR")?.responsaveisDaRegra).toBeUndefined();
+      expect(porCaminho(previstas, "CONTESTAÇÃO", "3. PROTOCOLAR")?.responsaveis).toBe(`Lorena Lourenço Miranda + ${SAMUEL}`);
+      // Vão ao robô (senão ele poria a regra dele: a Vanessa no Revisar e a Lorena no Protocolar).
+      const paraOVios = fluxoParaOVios(previstas.filter(mudadaPelaRegraDoOrquestra));
+      expect(paraOVios).toContainEqual({ caminho: ["HABILITAÇÃO PROCESSUAL", "2. REVISAR"], responsaveis: ["Lorena Lourenço Miranda"] });
+      expect(paraOVios).toContainEqual({ caminho: ["HABILITAÇÃO PROCESSUAL", "3. PROTOCOLAR"], responsaveis: [MANOELA, SAMUEL] });
+      expect(paraOVios.some((item) => item.caminho[0] === "CONTESTAÇÃO")).toBe(false);
+    });
+
+    it("o que a Maria escolheu é o padrão agora; outra escolha do jurídico vale mais", () => {
+      const igual = fluxoPrevisto(LORENA, fluxo, ehDiaUtil, {
+        hoje: "2026-12-11",
+        datas: [{ caminho: ["HABILITAÇÃO PROCESSUAL", "2. REVISAR"], responsaveis: ["Lorena Lourenço Miranda"] }],
+      });
+      expect(porCaminho(igual, "HABILITAÇÃO PROCESSUAL", "2. REVISAR")).toMatchObject({ responsaveisPadrao: "Lorena Lourenço Miranda" });
+      const outra = fluxoPrevisto(LORENA, fluxo, ehDiaUtil, {
+        hoje: "2026-12-11",
+        datas: [{ caminho: ["HABILITAÇÃO PROCESSUAL", "3. PROTOCOLAR"], responsaveis: [SAMUEL] }],
+      });
+      expect(porCaminho(outra, "HABILITAÇÃO PROCESSUAL", "3. PROTOCOLAR")).toMatchObject({ responsaveis: SAMUEL, responsaveisEscolhidos: [SAMUEL] });
+      expect(porCaminho(outra, "HABILITAÇÃO PROCESSUAL", "3. PROTOCOLAR")?.responsaveisDaRegra).toBeUndefined();
+    });
   });
 });
