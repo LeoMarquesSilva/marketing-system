@@ -3,11 +3,11 @@ import "server-only";
 import { areaDoCatalogo, chaveNome, contagemPadraoDaArea, tarefasPermitidas, type OpcaoTarefa } from "@/lib/vistagem/agendamento";
 import { lerConfiguracoes } from "@/lib/vistagem/configuracoes-server";
 import { calendarioDoPrazoNoTribunal, expedienteDoTribunal } from "@/lib/vistagem/dias-dos-tribunais";
-import { criarCalendario, type ContagemPrazo } from "@/lib/vistagem/dias-uteis";
+import { criarCalendario, datasDoPrazo, type ContagemPrazo } from "@/lib/vistagem/dias-uteis";
 import { carregarFeriados, carregarNomesDosFeriados } from "@/lib/vistagem/feriados";
 import { fluxoDoPrazo } from "@/lib/vistagem/fluxo-previsto";
 import { arvoreDaPublicacao } from "@/lib/vistagem/fluxo-previsto-server";
-import { CADEIA_PADRAO, cadeiaDoFluxo, montarFluxo, type CadeiaDoPrazo } from "@/lib/vistagem/fluxo-vios";
+import { CADEIA_PADRAO, cadeiaDoFluxo, montarFluxo, type CadeiaDoPrazo, type FluxoDaTarefa } from "@/lib/vistagem/fluxo-vios";
 import { carregarArvoreVios, carregarCatalogoProcessos, catalogoDaArea, type CatalogoArea } from "@/lib/vistagem/sama";
 import { ProcessosError } from "./errors";
 import { calcularPrazo, type OrigemDosDias, type PrazoCalculado, type SituacaoPrazo } from "./prazos";
@@ -118,6 +118,8 @@ export interface ContextoDoPrazo {
   ehDiaDePrazo: (iso: string) => boolean;
   ehDiaUtil: (iso: string) => boolean;
   cadeiaDaTarefa: (tarefaId: string | null, dias: number | null, dataIntimacao: string | null, contagem: ContagemPrazo) => CadeiaDoPrazo | null;
+  /** O que o tipo de tarefa cria no VIOS (Revisar, Protocolar…), para gravar as datas do prazo apertado. */
+  fluxoDaTarefa: (tarefaId: string | null) => FluxoDaTarefa | null;
 }
 
 function hojeEmSaoPaulo(): string {
@@ -165,6 +167,7 @@ export async function contextoDoPrazo(processoId: string, area?: string | null):
     semExpediente,
     ehDiaDePrazo,
     ehDiaUtil: criarCalendario(feriados),
+    fluxoDaTarefa: (tarefaId) => (tarefaId && arvoreDaArea.size ? montarFluxo(tarefaId, arvoreDaArea) : null),
     cadeiaDaTarefa: (tarefaId, dias, dataIntimacao, contagem) => {
       if (!tarefaId || !arvoreDaArea.size) return CADEIA_PADRAO;
       const fluxo = montarFluxo(tarefaId, arvoreDaArea);
@@ -172,6 +175,32 @@ export async function contextoDoPrazo(processoId: string, area?: string | null):
       return cadeiaDoFluxo(doPrazo);
     },
   };
+}
+
+/**
+ * As datas com que o prazo vai ao robô, contadas no dia do envio (como a vistagem): a tarefa vai com o Enviar, que
+ * nunca fica antes de hoje. O VIOS cria o Revisar e o Protocolar contando a partir dele; quando o prazo ficou curto
+ * (Enviar de hoje) ou a regra da área mexe na cadeia, as datas do Revisar e do Protocolar vão junto para o robô
+ * gravar, e o Protocolar nunca passa de 1 dia útil antes da fatal.
+ */
+export function datasDoEnvio(
+  contexto: Pick<ContextoDoPrazo, "ehDiaUtil" | "cadeiaDaTarefa" | "fluxoDaTarefa" | "contagemPadrao">,
+  prazo: Pick<PrazoDoProcesso, "dataFatal" | "dataEnviar" | "tarefaId" | "dias" | "dataIntimacao" | "contagem">,
+  hoje: string
+): { enviar: string; fluxoDatas: { caminho: string[]; data: string }[] } {
+  if (!prazo.dataFatal) return { enviar: prazo.dataEnviar ?? hoje, fluxoDatas: [] };
+  const contagem = (prazo.contagem as ContagemPrazo | null) ?? contexto.contagemPadrao;
+  const cadeia = contexto.cadeiaDaTarefa(prazo.tarefaId, prazo.dias, prazo.dataIntimacao, contagem);
+  const datas = datasDoPrazo(prazo.dataFatal, contexto.ehDiaUtil, cadeia, hoje);
+  const mexida = Boolean(datas.ajustada || cadeia?.antecipada || cadeia?.adiada);
+  if (!mexida) return { enviar: datas.enviar, fluxoDatas: [] };
+  const fluxo = contexto.fluxoDaTarefa(prazo.tarefaId);
+  const nome = (papel: "revisor" | "protocolar") => fluxo?.criacao.find((tarefa) => tarefa.papel === papel)?.nome ?? null;
+  const fluxoDatas = [
+    { nome: nome("revisor"), data: datas.revisar },
+    { nome: nome("protocolar"), data: datas.protocolar },
+  ].flatMap(({ nome: tarefa, data }) => (tarefa && data ? [{ caminho: [tarefa], data }] : []));
+  return { enviar: datas.enviar, fluxoDatas };
 }
 
 /** Acha o tipo de tarefa de Prazo da área pelo id ou pelo nome (como a IA escreve). */
