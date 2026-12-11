@@ -4,7 +4,7 @@
  *   npx tsx --env-file=.env scripts/publicacoes-sintese-reclamante.mts [--aplicar]
  *
  * Sem --aplicar só mostra quantas mudam. --aplicar grava (só o que mudou; rodar de novo não repete) e exige a SQL
- * supabase/migrations/20261211210000_vistagem_sintese_reclamante.sql.
+ * supabase/migrations/20261211220000_vistagem_sintese_reclamante.sql.
  */
 import { createClient } from "@supabase/supabase-js";
 import { preencherSinteseEReclamante } from "@/lib/vistagem/sintese-reclamante-lote";
@@ -23,7 +23,7 @@ const resumo = await preencherSinteseEReclamante(
 );
 
 if (resumo.semColunas) {
-  console.log("As colunas sintese e reclamante ainda não existem: rode a SQL 20261211210000_vistagem_sintese_reclamante.sql.");
+  console.log("As colunas sintese e reclamante ainda não existem: rode a SQL 20261211220000_vistagem_sintese_reclamante.sql.");
   process.exitCode = 1;
 } else {
   console.log(`Publicações: ${resumo.publicacoes}`);

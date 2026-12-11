@@ -822,7 +822,7 @@ async function triarSemFalhar(filtro: Parameters<typeof triarPublicacoes>[0]): P
 export async function preencherSinteseEReclamanteSemFalhar(filtro: FiltroSinteseReclamante): Promise<void> {
   try {
     const resumo = await preencherSinteseEReclamante({ orquestra: admin(), sioe: getSioeClient(), sama: sama() }, filtro);
-    if (resumo.semColunas) console.warn("[vistagem] síntese e reclamante: colunas ainda não criadas (rodar a SQL 20261211210000)");
+    if (resumo.semColunas) console.warn("[vistagem] síntese e reclamante: colunas ainda não criadas (rodar a SQL 20261211220000)");
   } catch (erro) {
     console.error("[vistagem] síntese e reclamante", erro instanceof Error ? erro.message : erro);
   }
