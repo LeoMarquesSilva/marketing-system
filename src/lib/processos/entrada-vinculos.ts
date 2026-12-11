@@ -93,13 +93,17 @@ export interface VinculoSugerido {
  * Os números fora da entrada só valem para as classes derivadas (o resto é contexto demais para adivinhar).
  */
 export function sugerirVinculo(linha: LinhaParaVinculo, outrosNumeros: unknown[], entrada: ReadonlyMap<string, LinhaParaVinculo>): VinculoSugerido | null {
-  const outros = [...new Set(outrosNumeros.flatMap((valor) => cnjsDosOutrosNumeros([valor].flat())))].filter((cnj) => cnj !== linha.cnj);
+  // A IA grava a lista como texto, um número por linha: cada linha é lida à parte (juntas, viram um número só).
+  const itens = outrosNumeros.flat().flatMap((valor) => (typeof valor === "string" ? valor.split(/[\n;,]+/) : [valor]));
+  const outros = [...new Set(itens.flatMap((valor) => cnjsDosOutrosNumeros([valor])))].filter((cnj) => cnj !== linha.cnj);
   if (!outros.length) return null;
   const tipoDaClasse = tipoDoVinculoPelaClasse(linha.classe);
   if (tipoDaClasse) {
     const naEntrada = outros.map((cnj) => entrada.get(cnj)).filter((outra): outra is LinhaParaVinculo => Boolean(outra));
     const principal = naEntrada.find((outra) => !tipoDoVinculoPelaClasse(outra.classe)) ?? naEntrada[0] ?? null;
-    const cnj = principal?.cnj ?? outros[0];
+    // Fora da entrada: o do mesmo tribunal (J.TR do CNJ) e, entre eles, o primeiro citado.
+    const mesmoTribunal = outros.find((outro) => outro.slice(13, 16) === linha.cnj.slice(13, 16));
+    const cnj = principal?.cnj ?? mesmoTribunal ?? outros[0];
     return {
       principal: cnj,
       linhaDoPrincipal: principal?.linha ?? null,

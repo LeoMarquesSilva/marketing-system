@@ -90,3 +90,24 @@ describe("subtipoNoVios", () => {
     expect(subtipoNoVios("APENSO", "Procedimento Comum Cível")).toBe("Apenso");
   });
 });
+
+describe("sugerirVinculo com a lista da IA em texto", () => {
+  it("lê um número por linha (a IA grava a lista separada por quebras de linha)", () => {
+    const linha = { cnj: B, linha: 2, classe: "Tutela Cautelar Antecedente" };
+    const entrada = new Map([[B, linha]]);
+    const texto = `${mascara(FORA)}\n${mascara(A)}\n${mascara(C)}`;
+    expect(sugerirVinculo(linha, [texto], entrada)?.principal).toBe(FORA);
+  });
+});
+
+function mascara(d: string): string {
+  return `${d.slice(0, 7)}-${d.slice(7, 9)}.${d.slice(9, 13)}.${d.slice(13, 14)}.${d.slice(14, 16)}.${d.slice(16)}`;
+}
+
+describe("sugerirVinculo fora da entrada", () => {
+  it("prefere o número do mesmo tribunal", () => {
+    const linha = { cnj: B, linha: 2, classe: "Impugnação de Crédito" };
+    const trabalhista = "00000055520235020074";
+    expect(sugerirVinculo(linha, [[trabalhista, FORA]], new Map([[B, linha]]))?.principal).toBe(FORA);
+  });
+});
