@@ -426,6 +426,31 @@ export function nomesDaParte(texto: string | null | undefined): string[] {
   return [limpo];
 }
 
+/** Nome de empresa para comparar: sem acento e pontuação, sem Ltda, S.A., EIRELI, ME, EPP e "em recuperação judicial". */
+export function nomeDeEmpresaParaComparar(nome: string): string {
+  return semAcento(nome)
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\b(em recuperacao judicial|recuperacao judicial|ltda|s a|eireli|me|epp)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * O cliente como o VIOS grava, para o nome da parte na lista: o mesmo nome (sem Ltda, S.A., "em recuperação judicial"…)
+ * ou, sem um igual, um que começa pelo outro; entre os que conferem, o que tem mais pastas. null quando nenhum confere.
+ */
+export function clienteDoViosParaParte(nomes: string[], clientes: readonly { nome: string; pastas: number }[]): string | null {
+  for (const nome of nomes) {
+    const alvo = nomeDeEmpresaParaComparar(nome);
+    if (alvo.length < 4) continue;
+    const comparados = clientes.map((cliente) => ({ ...cliente, chave: nomeDeEmpresaParaComparar(cliente.nome) }));
+    const iguais = comparados.filter((cliente) => cliente.chave === alvo);
+    const parecidos = iguais.length ? iguais : comparados.filter((cliente) => cliente.chave.startsWith(`${alvo} `) || alvo.startsWith(`${cliente.chave} `));
+    if (parecidos.length) return [...parecidos].sort((a, b) => b.pastas - a.pastas)[0].nome;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- área da entrada
 
 /** Segmento da Justiça pelo dígito J do CNJ. */

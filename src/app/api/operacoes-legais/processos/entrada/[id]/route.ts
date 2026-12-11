@@ -4,8 +4,15 @@ import {
   classificarEntrada,
   partesDoClienteNaEntrada,
   completarCapasDaEntrada,
+  conferenciaDaLinha,
+  conferirEMandarAoRobo,
   confirmarArea,
+  definirGrupoDaEntrada,
+  definirResponsaveisDaArea,
+  grupoDaEntrada,
   detalharEntrada,
+  responsaveisDaEntrada,
+  type EscolhasDaLinha,
   enviarItemAoRobo,
   pedirAutosDaEntrada,
 } from "@/lib/processos/entrada-server";
@@ -17,6 +24,24 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 const UUID = /^[0-9a-f-]{36}$/i;
+const textoOuNulo = (valor: unknown, maximo = 300): string | null => (typeof valor === "string" && valor.trim() ? valor.trim().slice(0, maximo) : null);
+
+/** O que a pessoa conferiu na linha: cliente, ação, responsáveis e campos da capa preenchidos à mão. */
+function escolhasDoCorpo(corpo: Record<string, unknown>): EscolhasDaLinha {
+  const capa = corpo.capa && typeof corpo.capa === "object" && !Array.isArray(corpo.capa) ? (corpo.capa as Record<string, unknown>) : {};
+  return {
+    cliente: textoOuNulo(corpo.cliente),
+    acao: textoOuNulo(corpo.tipoAcao),
+    responsavel: textoOuNulo(corpo.responsavel),
+    revisor: textoOuNulo(corpo.revisor),
+    aprovar: Array.isArray(corpo.aprovar) ? corpo.aprovar.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 300) : [],
+    capa: Object.fromEntries(
+      Object.entries(capa)
+        .map(([chave, valor]) => [chave, textoOuNulo(valor, 2000)])
+        .filter((par): par is [string, string] => Boolean(par[1]))
+    ),
+  };
+}
 const ids = (valor: unknown): string[] | null =>
   Array.isArray(valor) ? valor.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 500) : null;
 
@@ -37,7 +62,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  * - ler { itens? }: leitura de entrada pela IA (campos e prazos em curso);
  * - area { itens, area? }: confirma a área (a sugerida ou a escolhida);
  * - item { item, situacao?, pendencia?, polo? };
- * - enviar { itens, acao? }: manda ao robô de agendamento (abertura da pasta + prazos aceitos), linha a linha.
+ * - enviar { itens, acao? }: manda ao robô de agendamento (abertura da pasta + prazos aceitos), linha a linha;
+ * - responsaveis-ler: o advogado responsável e o revisor de cada área (o definido e o sugerido) e o grupo do cliente;
+ * - grupo { grupo }: o grupo do cliente no VIOS (da entrada e dos processos dela sem pasta);
+ * - responsaveis { area, responsavel, revisor }: define os dois de uma vez para os processos da área sem pasta;
+ * - conferencia { item, cliente?, tipoAcao?, responsavel?, revisor?, capa? }: a capa que a pasta teria, sem gravar nada;
+ * - conferir { item, ... }: grava o pré-cadastro, marca a linha como conferida e manda ao robô.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -67,6 +97,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         if (!item) throw new ProcessosError("Linha inválida.", 400);
         await alterarItem(item, { situacao: corpo.situacao, pendencia: corpo.pendencia, polo: corpo.polo });
         return { ok: true };
+      }
+      case "responsaveis-ler": {
+        const [areas, grupo] = await Promise.all([responsaveisDaEntrada(id), grupoDaEntrada(id)]);
+        return { areas, ...grupo };
+      }
+      case "grupo": {
+        const grupo = textoOuNulo(corpo.grupo, 200);
+        if (!grupo) throw new ProcessosError("Escolha o grupo.", 400);
+        return { resultado: await definirGrupoDaEntrada(id, grupo, ator) };
+      }
+      case "responsaveis": {
+        const area = textoOuNulo(corpo.area, 100);
+        if (!area) throw new ProcessosError("Escolha a área.", 400);
+        return { resultado: await definirResponsaveisDaArea(id, area, { responsavel: textoOuNulo(corpo.responsavel), revisor: textoOuNulo(corpo.revisor) }, ator) };
+      }
+      case "conferencia":
+      case "conferir": {
+        const item = typeof corpo.item === "string" && UUID.test(corpo.item) ? corpo.item : null;
+        if (!item) throw new ProcessosError("Linha inválida.", 400);
+        return corpo.acao === "conferencia"
+          ? { conferencia: await conferenciaDaLinha(item, escolhasDoCorpo(corpo), ator) }
+          : { envio: await conferirEMandarAoRobo(item, escolhasDoCorpo(corpo), ator) };
       }
       case "enviar": {
         if (!itens?.length) throw new ProcessosError("Escolha as linhas.", 400);
