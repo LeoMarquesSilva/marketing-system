@@ -123,6 +123,12 @@ async function parDasPastasDoGrupo(grupo: string | null, area: string | null, us
   return [...contagem.values()].sort((a, b) => b.pastas - a.pastas)[0] ?? null;
 }
 
+/** O par responsável/auxiliar mais comum nas pastas vivas do grupo na área (sugestão para a entrada de cliente). */
+export async function parDoGrupoNaArea(grupo: string | null, area: string | null): Promise<ParDaPasta | null> {
+  if (!grupo || !area) return null;
+  return parDasPastasDoGrupo(grupo, area, await usuariosDoVios());
+}
+
 let listasEmCache: { origem: Awaited<ReturnType<typeof carregarTodasAsPastas>>; listas: ReturnType<typeof listasDasPastas> } | null = null;
 
 /**

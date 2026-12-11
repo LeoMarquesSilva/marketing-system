@@ -37,6 +37,7 @@ import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Campo, CabecalhoLista, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio, campoClasse, type TomSelo } from "../vistagem/ui";
 import { AcessoProcessos } from "./acesso-processos";
+import { DialogoConferencia, ResponsaveisPorArea } from "./entrada-conferencia";
 import { AgenteDasFalhas } from "./falhas-robo-painel";
 import { PainelPrazos, dataBr } from "./prazos-painel";
 import { abrirAutos, formatarDataHora, mensagemDeErro, processosApi } from "./processos-api";
@@ -426,6 +427,8 @@ function Entrada({ id }: { id: string }) {
   const [lista, setLista] = useState("");
   const [envio, setEnvio] = useState(false);
   const [areaEscolhida, setAreaEscolhida] = useState("");
+  const [conferindo, setConferindo] = useState<string | null>(null);
+  const [versaoAreas, setVersaoAreas] = useState(0);
 
   const carregar = useCallback(async () => {
     try {
@@ -486,6 +489,7 @@ function Entrada({ id }: { id: string }) {
       }
       setFeito(mensagem?.(resultado) ?? "Feito.");
       await carregar();
+      if (acao === "area" || acao === "classificar" || acao === "capas") setVersaoAreas((versao) => versao + 1);
     } catch (falha) {
       setErro(mensagemDeErro(falha));
     } finally {
@@ -665,6 +669,11 @@ function Entrada({ id }: { id: string }) {
         </div>
       </Painel>
 
+      <ResponsaveisPorArea entradaId={id} versao={versaoAreas} onFeito={(mensagem) => {
+        setFeito(mensagem);
+        void carregar();
+      }} />
+
       {feito ? <Aviso tom="sucesso">{feito}</Aviso> : null}
       {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
 
@@ -769,6 +778,7 @@ function Entrada({ id }: { id: string }) {
                 onFeito={setFeito}
                 onPrazos={(prazos) => setEntrada((atual) => (atual ? { ...atual, itens: atual.itens.map((linha) => (linha.id === item.id ? { ...linha, prazos } : linha)) } : atual))}
                 onFicha={setFicha}
+                onConferir={() => setConferindo(item.id)}
               />
             ))}
           </ul>
@@ -792,6 +802,16 @@ function Entrada({ id }: { id: string }) {
         </SheetContent>
       </Sheet>
 
+      <DialogoConferencia
+        entradaId={id}
+        itemId={conferindo}
+        onFechar={() => setConferindo(null)}
+        onEnviado={(mensagem) => {
+          setFeito(mensagem);
+          setVersaoAreas((versao) => versao + 1);
+          void carregar();
+        }}
+      />
       <DialogoEnvio aberto={envio} ocupado={etapa === "enviar"} itens={itens.filter((item) => selecao.has(item.id))} onFechar={() => setEnvio(false)} onEnviar={(tipoAcao) => void enviar(tipoAcao)} />
     </div>
   );
@@ -808,6 +828,7 @@ function LinhaDaEntrada({
   onFeito,
   onPrazos,
   onFicha,
+  onConferir,
 }: {
   item: ItemDaEntrada;
   areas: string[];
@@ -819,6 +840,7 @@ function LinhaDaEntrada({
   onFeito: (mensagem: string) => void;
   onPrazos: (prazos: PrazoDoProcesso[]) => void;
   onFicha: (processoId: string) => void;
+  onConferir: () => void;
 }) {
   const [pendencia, setPendencia] = useState(item.pendencia ?? "");
   const abertos = prazosAbertos(item.prazos);
@@ -920,7 +942,7 @@ function LinhaDaEntrada({
                   {typeof item.dadosOriginais.reu === "string" && item.dadosOriginais.reu ? <>réu <span className="text-[#10293a]">{item.dadosOriginais.reu}</span></> : "réu não informado"}
                 </p>
               </Passo>
-              <Passo numero={3} titulo="Situação" feito={item.situacao === "conferido"} ultimo>
+              <Passo numero={3} titulo="Situação" feito={item.situacao === "conferido"}>
                 <Opcoes
                   rotulo="Situação da linha"
                   valor={item.situacao}
@@ -951,6 +973,25 @@ function LinhaDaEntrada({
                     </div>
                   </div>
                 ) : null}
+              </Passo>
+              <Passo numero={4} titulo={item.pastaVios ? `Agendar na pasta CI ${item.pastaVios.ci}` : "Abrir a pasta e agendar"} feito={Boolean(envio && ["fila", "feito"].includes(envio.situacao))} ultimo>
+                {envio && ["fila", "feito"].includes(envio.situacao) ? (
+                  <p className="text-xs text-muted-foreground">
+                    {envio.situacao === "feito" ? "Feito pelo robô" : "Na fila do robô"}
+                    {envio.pastaCi ? ` · pasta CI ${String(envio.pastaCi)}` : ""}
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-xs text-muted-foreground">
+                      Confira o cliente, a ação, o responsável e o revisor, a capa e os prazos aceitos. Ao confirmar, a linha fica conferida e vai ao robô
+                      {item.pastaVios ? " (só as tarefas: a pasta já existe)." : " (abertura da pasta e, atrás dela, os prazos)."}
+                    </p>
+                    {envio?.erro ? <p className="text-xs text-red-700">{String(envio.erro)}</p> : null}
+                    <Button size="sm" disabled={!pode || !item.area} onClick={onConferir}>
+                      <FolderInput /> {envio ? "Conferir de novo e mandar" : "Conferir e mandar ao robô"}
+                    </Button>
+                  </>
+                )}
               </Passo>
             </section>
 

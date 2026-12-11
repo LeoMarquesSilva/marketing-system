@@ -21,6 +21,7 @@ import {
   REGRAS_PADRAO_DE_AREA,
   type EstadoDosAutos,
 } from "./entrada";
+import { clienteDoViosParaParte } from "./entrada";
 
 // Dados fictícios: números no formato CNJ, sem processo real por trás.
 // Dígito verificador calculado (módulo 97), para os números passarem na conferência.
@@ -247,5 +248,23 @@ describe("estadoDosAutos e progressoDosAutos", () => {
     const estados = [...Array(199).fill("baixado"), "na_fila"] as EstadoDosAutos[];
     expect(progressoDosAutos(estados)).toMatchObject({ processos: 200, baixados: 199, naFila: 1, percentual: 99 });
     expect(progressoDosAutos([]).percentual).toBe(0);
+  });
+});
+
+describe("clienteDoViosParaParte", () => {
+  const clientes = [
+    { nome: "Empresa Alfa Servicos Ltda - Em Recuperacao Judicial", pastas: 40 },
+    { nome: "Empresa Alfa Servicos Ltda", pastas: 3 },
+    { nome: "Empresa Alfa Servicos Nordeste Ltda", pastas: 9 },
+    { nome: "Outra Empresa S.A.", pastas: 2 },
+  ];
+  it("acha o nome do VIOS sem olhar Ltda, acento nem recuperação judicial (o de mais pastas)", () => {
+    expect(clienteDoViosParaParte(["Empresa Alfa Serviços Ltda."], clientes)).toBe("Empresa Alfa Servicos Ltda - Em Recuperacao Judicial");
+    expect(clienteDoViosParaParte(["Outra Empresa SA"], clientes)).toBe("Outra Empresa S.A.");
+    expect(clienteDoViosParaParte(["Outra Empresa S.A"], clientes)).toBe("Outra Empresa S.A.");
+  });
+  it("sem um igual, aceita o que começa pelo outro; sigla não confere", () => {
+    expect(clienteDoViosParaParte(["Empresa Alfa Servicos Nordeste"], clientes)).toBe("Empresa Alfa Servicos Nordeste Ltda");
+    expect(clienteDoViosParaParte(["GSV"], clientes)).toBeNull();
   });
 });
