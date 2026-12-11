@@ -23,7 +23,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ ped
       after(async () => {
         for (const documentoId of ids) {
           try {
-            await lerDocumento(documentoId);
+            await lerDocumento(documentoId, { automatica: true });
           } catch (erro) {
             console.error("[robos/autos] leitura depois do download:", erro instanceof Error ? erro.message : erro);
           }

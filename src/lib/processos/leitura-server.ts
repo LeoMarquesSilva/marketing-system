@@ -2,7 +2,7 @@ import "server-only";
 
 import { createOpenAI } from "@ai-sdk/openai";
 import { generateObject } from "ai";
-import { openAIKey } from "@/lib/openai-keys";
+import { chaveDoSaneamento } from "./area-cobranca-server";
 import { OPENAI_DEFAULT_MODEL, isOpenAIReasoningModel } from "@/lib/openai-models";
 import { custoDaChamada } from "@/lib/vistagem/sugestao-ia";
 import { carregarAcordos } from "./acordos-dados";
@@ -10,6 +10,7 @@ import { sugestoesDosAcordos, type AcordoSugerido } from "./acordos-leitura";
 import { carregarDocumento, descartarSeConcluido, pedirContinuacaoNoEproc } from "./autos-server";
 import { BUCKET_AUTOS, type SugestaoNova } from "./autos-types";
 import { ProcessosError } from "./errors";
+import { gravarPaginasSemFalhar } from "./fenix-server";
 import { extrairPaginas, type TextoDoPdf } from "./leitura-pdf";
 import { avisoDasRepetidas, impressoesDasPaginas, marcasLidas, paginasParaLer } from "./paginas-repetidas";
 import { migracaoParaEproc } from "./migracao-eproc";
@@ -263,10 +264,14 @@ async function gravarSugestoes(processoId: string, documentoId: string, sugestoe
  * Lê um PDF dos autos: extrai o texto, pede a leitura à IA bloco a bloco e grava as sugestões como
  * pendentes. Não altera o cadastro: isso só acontece quando alguém aprova a sugestão.
  */
-export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeitura> {
+export async function lerDocumento(documentoId: string, opcoes: { automatica?: boolean } = {}): Promise<ResultadoDaLeitura> {
   const documento = await carregarDocumento(documentoId);
   if (documento.arquivoRemovidoEm) throw new ProcessosError("O PDF destes autos já foi descartado. Peça de novo ao robô ou anexe o arquivo para uma nova leitura.", 409);
-  const apiKey = openAIKey("processos");
+  // O custo da IA é cobrado da área do processo (cada área tem o seu projeto na OpenAI). Leitura pedida por alguém
+  // exige a área; a automática, depois do robô, não para (o PDF já veio): sem área, usa a chave de reserva.
+  const { area, apiKey } = await chaveDoSaneamento(documento.processoId);
+  if (!area && !opcoes.automatica) throw new ProcessosError("Defina a área do processo antes de ler o PDF: o custo da leitura pela IA é cobrado da área.", 422);
+  if (!area) console.warn(`[processos] leitura automática sem área (chave de reserva): documento ${documentoId}`);
   if (!apiKey) throw new ProcessosError("A chave da OpenAI não está configurada: o PDF fica guardado e pode ser lido depois.", 503);
 
   // Só uma leitura por vez em cada documento.
@@ -280,6 +285,9 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
     .select("id");
   if (erroTomar) falhou("iniciar a leitura", erroTomar);
   if (!tomado?.length) throw new ProcessosError("Este documento já está sendo lido. Aguarde alguns minutos.", 409);
+  // Quem paga esta leitura (soma do custo por área). À parte: sem a coluna (migration ainda não aplicada), só avisa.
+  const { error: erroArea } = await db().from("proc_documentos").update({ area_cobrada: area }).eq("id", documentoId);
+  if (erroArea) console.warn("[processos] gravar a área cobrada da leitura:", erroArea.message);
 
   const inicio = Date.now();
   try {
@@ -292,6 +300,8 @@ export async function lerDocumento(documentoId: string): Promise<ResultadoDaLeit
       console.error("[processos] extrair o texto do PDF:", erro instanceof Error ? erro.message : erro);
       throw new ProcessosError("O arquivo não pôde ser lido como PDF (corrompido ou protegido por senha).", 422);
     }
+    // O texto de cada página fica pesquisável para a Fenix IA citar a página (falhar aqui não derruba a leitura).
+    await gravarPaginasSemFalhar(documentoId, documento.processoId, texto.paginas, texto.total);
     const semTexto = texto.paginas.filter((pagina) => pagina.trim().length < MINIMO_TEXTO_PAGINA).length;
     // Só vão para a IA as páginas que ela ainda não leu (em outro PDF do processo ou antes, neste mesmo).
     const impressoes = impressoesDasPaginas(texto.paginas);

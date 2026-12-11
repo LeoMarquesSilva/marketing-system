@@ -2,6 +2,8 @@ import "server-only";
 
 import { z } from "zod";
 import { openAIKey } from "@/lib/openai-keys";
+import { MENSAGEM_SEM_AREA } from "./area-cobranca";
+import { areaDeCobranca } from "./area-cobranca-server";
 import {
   BUCKET_AUTOS,
   DIAS_DE_GUARDA_PADRAO,
@@ -168,6 +170,8 @@ export async function carregarAutos(processoId: string): Promise<AutosDoProcesso
  */
 export async function pedirAutos(processoId: string, entrada: Record<string, unknown>, ator: Ator): Promise<AutosDoProcesso> {
   const processo = await carregarProcesso(processoId);
+  // A área é obrigatória: o custo da leitura pela IA, que vem logo depois do download, é cobrado dela.
+  if (!(await areaDeCobranca(processoId))) throw new ProcessosError(MENSAGEM_SEM_AREA, 422);
   // Processo que já veio do eproc (migrado do e-SAJ): o eproc traz o processo inteiro, inclusive o histórico do
   // e-SAJ, e baixa só as peças novas. O pedido vai para lá mesmo que o cadastro ainda diga e-SAJ.
   const robo = roboDosAutos(processo.cnj, (await jaVeioDoEproc(processoId)) ? "eproc" : processo.sistema);
@@ -352,12 +356,18 @@ export interface ResultadoDasAtualizacoes {
   emAndamento: number;
   /** Sem robô para o tribunal ou sistema (anexar à mão), sem CNJ, ou em segredo de justiça sem liberação. */
   semRobo: number;
+  /** Sem área no processo: não foram pedidos (a área paga a leitura pela IA). */
+  semArea: number;
 }
 
 /** Pede ao robô a atualização dos autos de vários processos; o que não dá para pedir é contado, não falha. */
 export async function pedirAtualizacoes(ids: string[], ator: Ator, desde?: string | null): Promise<ResultadoDasAtualizacoes> {
-  const resultado: ResultadoDasAtualizacoes = { pedidos: 0, emAndamento: 0, semRobo: 0 };
+  const resultado: ResultadoDasAtualizacoes = { pedidos: 0, emAndamento: 0, semRobo: 0, semArea: 0 };
   for (const id of ids) {
+    if (!(await areaDeCobranca(id))) {
+      resultado.semArea += 1;
+      continue;
+    }
     try {
       await pedirAutos(id, desde ? { desde } : {}, ator);
       resultado.pedidos += 1;

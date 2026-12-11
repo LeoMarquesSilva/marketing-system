@@ -32,6 +32,7 @@ import { Input } from "@/components/ui/input";
 import type { EntradaDetalhe, EntradaResumo, EnvioDaLinha, ItemDaEntrada, PreviaDaEntrada } from "@/lib/processos/entrada-server";
 import type { PrazoDoProcesso } from "@/lib/processos/prazos-server";
 import { acaoDaClasse, classeEhRito } from "@/lib/processos/classe";
+import { ESCRITORIOS } from "@/lib/vistagem/triagem";
 import { cn } from "@/lib/utils";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
@@ -426,6 +427,8 @@ function Entrada({ id }: { id: string }) {
   const [filtroPasta, setFiltroPasta] = useState("");
   const [lista, setLista] = useState("");
   const [envio, setEnvio] = useState(false);
+  // Linhas sem área confirmada no "Pedir autos": o quadro pede a área antes (ela paga a leitura pela IA).
+  const [areaAntesDosAutos, setAreaAntesDosAutos] = useState<ItemDaEntrada[] | null>(null);
   const [areaEscolhida, setAreaEscolhida] = useState("");
   const [conferindo, setConferindo] = useState<string | null>(null);
   const [versaoAreas, setVersaoAreas] = useState(0);
@@ -499,6 +502,38 @@ function Entrada({ id }: { id: string }) {
   }
 
   const escolhidos = () => (selecao.size ? [...selecao] : null);
+
+  function pedirAutos() {
+    const alvo = validos.filter((item) => !selecao.size || selecao.has(item.id));
+    const semArea = alvo.filter((item) => !item.areaConfirmadaEm);
+    if (semArea.length) {
+      setAreaAntesDosAutos(semArea);
+      return;
+    }
+    void rodar("autos", { itens: escolhidos() }, undefined, mensagemDosAutos);
+  }
+
+  function mensagemDosAutos(resultado: Record<string, unknown>): string {
+    const fora = Array.isArray(resultado.semAreaConfirmada) ? resultado.semAreaConfirmada.length : 0;
+    return `${String(resultado.pedidos ?? 0)} pedido(s) ao robô. Acompanhe em Robô de autos.${fora ? ` ${fora} linha(s) sem área confirmada ficaram de fora.` : ""}`;
+  }
+
+  /** Confirma a área das linhas (a sugerida ou a escolhida para todas) e só então pede os autos. */
+  async function confirmarAreaEPedirAutos(linhas: ItemDaEntrada[], area: string | null) {
+    setEtapa("area");
+    setErro("");
+    try {
+      const { resultado } = await processosApi.post<{ resultado: { confirmadas: number; semBase: number } }>(`/entrada/${id}`, { acao: "area", itens: linhas.map((item) => item.id), area });
+      setAreaAntesDosAutos(null);
+      setVersaoAreas((versao) => versao + 1);
+      await rodar("autos", { itens: escolhidos() }, undefined, (autos) =>
+        `${resultado.confirmadas} área(s) confirmada(s). ${mensagemDosAutos(autos)}${resultado.semBase ? ` ${resultado.semBase} sem a classe precisam da área escolhida.` : ""}`
+      );
+    } catch (falha) {
+      setErro(mensagemDeErro(falha));
+      setEtapa("");
+    }
+  }
 
   async function enviar(tipoAcao: string) {
     setEtapa("enviar");
@@ -626,7 +661,7 @@ function Entrada({ id }: { id: string }) {
           <Button variant="outline" size="sm" disabled={ocupado} onClick={() => void rodar("classificar", {}, undefined, (resultado) => `Áreas reclassificadas: ${String(resultado.alteradas)} mudaram (as confirmadas ficam).`)}>
             {etapa === "classificar" ? <LoaderCircle className="animate-spin" /> : <Shapes />} Reaplicar a regra de área
           </Button>
-          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => void rodar("autos", { itens: escolhidos() }, undefined, () => "Autos pedidos ao robô. Acompanhe em Robô de autos.")}>
+          <Button variant="outline" size="sm" disabled={ocupado} onClick={() => pedirAutos()}>
             {etapa === "autos" ? <LoaderCircle className="animate-spin" /> : <FolderSearch />} 2. Pedir autos{selecao.size ? ` (${selecao.size})` : ""}
           </Button>
           <Button
@@ -811,6 +846,12 @@ function Entrada({ id }: { id: string }) {
           setVersaoAreas((versao) => versao + 1);
           void carregar();
         }}
+      />
+      <DialogoAreaAntesDosAutos
+        linhas={areaAntesDosAutos}
+        ocupado={etapa === "area" || etapa === "autos"}
+        onFechar={() => setAreaAntesDosAutos(null)}
+        onConfirmar={(linhas, area) => void confirmarAreaEPedirAutos(linhas, area)}
       />
       <DialogoEnvio aberto={envio} ocupado={etapa === "enviar"} itens={itens.filter((item) => selecao.has(item.id))} onFechar={() => setEnvio(false)} onEnviar={(tipoAcao) => void enviar(tipoAcao)} />
     </div>
@@ -1066,6 +1107,93 @@ function LinhaDaEntrada({
 }
 
 /** O envio ao robô: o que vai (abertura da pasta + prazos aceitos) e o que ainda impede cada linha. */
+/** Antes de pedir os autos: as linhas sem área confirmada. A área paga a leitura pela IA (projeto dela na OpenAI). */
+function DialogoAreaAntesDosAutos({
+  linhas,
+  ocupado,
+  onFechar,
+  onConfirmar,
+}: {
+  linhas: ItemDaEntrada[] | null;
+  ocupado: boolean;
+  onFechar: () => void;
+  onConfirmar: (linhas: ItemDaEntrada[], area: string | null) => void;
+}) {
+  const [area, setArea] = useState<string | null>(null);
+  const lista = linhas ?? [];
+  const semBase = lista.filter(semBaseParaArea);
+  const comSugestao = lista.filter((item) => !semBaseParaArea(item));
+  const porArea = new Map<string, number>();
+  for (const item of comSugestao) porArea.set(item.area ?? "Sem sugestão", (porArea.get(item.area ?? "Sem sugestão") ?? 0) + 1);
+
+  return (
+    <DialogoAcao
+      aberto={Boolean(linhas)}
+      onFechar={onFechar}
+      ocupado={ocupado}
+      icone={Shapes}
+      titulo={`${lista.length} linha${lista.length === 1 ? "" : "s"} sem área confirmada`}
+      descricao="A área é obrigatória antes de pedir os autos: a leitura pela IA, logo depois do download, é cobrada do projeto da área na OpenAI."
+      rodape={
+        <>
+          <Button variant="ghost" onClick={onFechar} disabled={ocupado}>
+            Cancelar
+          </Button>
+          {area ? (
+            <Button onClick={() => onConfirmar(lista, area)} disabled={ocupado}>
+              {ocupado ? <LoaderCircle className="animate-spin" /> : <FolderSearch />} {area} para todas e pedir autos
+            </Button>
+          ) : (
+            <Button onClick={() => onConfirmar(comSugestao, null)} disabled={ocupado || !comSugestao.length}>
+              {ocupado ? <LoaderCircle className="animate-spin" /> : <FolderSearch />} Confirmar a sugerida e pedir autos
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        {comSugestao.length ? (
+          <div>
+            <p className="font-medium text-[#10293a]">Área sugerida</p>
+            <ul className="mt-1 space-y-0.5 text-muted-foreground">
+              {[...porArea].map(([nome, quantas]) => (
+                <li key={nome}>
+                  {nome}: {quantas} linha{quantas === 1 ? "" : "s"}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {semBase.length ? (
+          <p className="text-amber-800">
+            {semBase.length} linha{semBase.length === 1 ? "" : "s"} sem a classe (linha{semBase.length === 1 ? "" : "s"} {semBase.map((item) => item.linha).slice(0, 12).join(", ")}
+            {semBase.length > 12 ? "…" : ""}): a regra pôs Cível por falta de base. Escolha a área abaixo ou na linha.
+          </p>
+        ) : null}
+        <div>
+          <p className="font-medium text-[#10293a]">Ou escolha uma área para todas</p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {ESCRITORIOS.map((opcao) => (
+              <button
+                key={opcao}
+                type="button"
+                onClick={() => setArea((atual) => (atual === opcao ? null : opcao))}
+                className={cn(
+                  "rounded-full border px-3 py-1 text-xs transition-colors",
+                  area === opcao ? "border-[#347796] bg-[#347796] text-white" : "border-[#d7e3e7] text-[#10293a] hover:bg-[#f2f7f8]"
+                )}
+              >
+                {opcao}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">Depois, corrija as exceções linha a linha.</p>
+        </div>
+      </div>
+    </DialogoAcao>
+  );
+}
+
 function DialogoEnvio({
   aberto,
   ocupado,
