@@ -20,6 +20,7 @@ import {
   progressoDosAutos,
   REGRAS_PADRAO_DE_AREA,
   type EstadoDosAutos,
+  partesParaAPasta,
 } from "./entrada";
 import { clienteDoViosParaParte } from "./entrada";
 
@@ -266,5 +267,23 @@ describe("clienteDoViosParaParte", () => {
   it("sem um igual, aceita o que começa pelo outro; sigla não confere", () => {
     expect(clienteDoViosParaParte(["Empresa Alfa Servicos Nordeste"], clientes)).toBe("Empresa Alfa Servicos Nordeste Ltda");
     expect(clienteDoViosParaParte(["GSV"], clientes)).toBeNull();
+  });
+});
+
+describe("partesParaAPasta", () => {
+  it("leva só as partes (sem advogados), o cadastro antes da IA e a mesma pessoa uma vez, com o documento", () => {
+    const partes = partesParaAPasta([
+      { nome: "Empresa Cliente Ltda", documento: null, polo: "passivo", papel: "parte", origem: "cadastro" },
+      { nome: "Fulano de Tal", documento: "111.444.777-35", polo: "ativo", papel: "parte", origem: "ia" },
+      { nome: "Advogada Exemplo", documento: null, polo: "ativo", papel: "advogado", origem: "ia" },
+      { nome: "EMPRESA CLIENTE LTDA", documento: "11.222.333/0001-81", polo: "passivo", papel: "parte", origem: "ia" },
+      { nome: "Sem Polo", documento: null, polo: null, papel: "parte", origem: "cadastro" },
+      { nome: "Banco Exemplo", documento: "123", polo: "terceiro", papel: null, origem: "cadastro" },
+    ]);
+    expect(partes).toEqual([
+      { nome: "Empresa Cliente Ltda", cpf_cnpj: "11222333000181", polo: "Passivo", origem: "cadastro" },
+      { nome: "Banco Exemplo", cpf_cnpj: null, polo: "Terceiro", origem: "cadastro" },
+      { nome: "Fulano de Tal", cpf_cnpj: "11144477735", polo: "Ativo", origem: "ia" },
+    ]);
   });
 });

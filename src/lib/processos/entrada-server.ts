@@ -28,11 +28,13 @@ import {
   lerRegrasDeArea,
   nomeDaCor,
   palavrasDoCliente,
+  partesParaAPasta,
   poloDoCliente,
   progressoDosAutos,
   type EstadoDosAutos,
   type LeituraDaLista,
   type LinhaDaLista,
+  type ParteDaPasta,
   type PoloCliente,
   type ProgressoDosAutos,
   type RegraDeArea,
@@ -990,7 +992,12 @@ export async function enviarItemAoRobo(itemId: string, ator: Ator, opcoes: { aca
         .eq("status", "pendente");
       if (erroCapa) falhou("gravar a capa do pedido", erroCapa);
     }
-    const robo = await mandarAoRobo(pedidoId, { autor: atorPastas.nome, automatico: false });
+    const partes = await partesDoProcessoParaAPasta(item.processo_id as string);
+    const robo = await mandarAoRobo(pedidoId, {
+      autor: atorPastas.nome,
+      automatico: false,
+      partes: partes.map(({ nome, cpf_cnpj, polo }) => ({ nome, cpf_cnpj, polo })),
+    });
     envio = {
       situacao: robo?.situacao === "fila" ? "fila" : robo?.situacao === "feito" ? "feito" : robo?.situacao === "erro" ? "erro" : "pendente",
       pedidoId,
@@ -1382,6 +1389,42 @@ function ajustesDaLinha(item: Linha, processo: Linha | undefined, escolhas: Esco
 }
 
 /** A ação que a leitura dos autos sugeriu (pelo pedido) e ninguém decidiu ainda. */
+/** As partes do processo para a pasta nova: as do cadastro e as que a IA leu nos autos e ainda esperam decisão. */
+async function partesDoProcessoParaAPasta(processoId: string): Promise<ParteDaPasta[]> {
+  const [{ data: cadastro, error: erroCadastro }, { data: sugeridas, error: erroSugeridas }] = await Promise.all([
+    db().from("proc_partes").select("polo, papel, ordem, pessoa:proc_pessoas(nome, documento)").eq("processo_id", processoId).order("ordem"),
+    db()
+      .from("proc_sugestoes")
+      .select("valor")
+      .eq("processo_id", processoId)
+      .eq("situacao", "pendente")
+      .eq("tipo", "parte_nova")
+      .order("criado_em"),
+  ]);
+  if (erroCadastro) falhou("ler as partes do processo", erroCadastro);
+  if (erroSugeridas) falhou("ler as partes sugeridas", erroSugeridas);
+  const pessoaDe = (linha: Linha) => (Array.isArray(linha.pessoa) ? linha.pessoa[0] : linha.pessoa) as Linha | null | undefined;
+  return partesParaAPasta([
+    ...(cadastro ?? []).map((linha) => ({
+      nome: (pessoaDe(linha)?.nome as string | null) ?? null,
+      documento: (pessoaDe(linha)?.documento as string | null) ?? null,
+      polo: (linha.polo as string | null) ?? null,
+      papel: (linha.papel as string | null) ?? null,
+      origem: "cadastro" as const,
+    })),
+    ...(sugeridas ?? []).map((linha) => {
+      const valor = (linha.valor ?? {}) as Linha;
+      return {
+        nome: (valor.nome as string | null) ?? null,
+        documento: (valor.documento as string | null) ?? null,
+        polo: (valor.polo as string | null) ?? null,
+        papel: (valor.papel as string | null) ?? null,
+        origem: "ia" as const,
+      };
+    }),
+  ]);
+}
+
 async function acaoSugeridaPelaIa(processoId: string): Promise<string | null> {
   const { data, error } = await db()
     .from("proc_sugestoes")
@@ -1477,6 +1520,8 @@ export interface ConferenciaDaLinha {
   doCadastro: Partial<Record<ChaveDaCapa, string>>;
   /** As sugestões da IA ainda sem decisão: o campo, o valor proposto e a página dos autos. */
   sugestoes: { id: string; tipo: string; campo: string; valor: string; resumo: string; pagina: number | null }[];
+  /** As partes que o robô inclui na pasta nova, além do cliente (do cadastro e as que a IA leu nos autos). */
+  partes: ParteDaPasta[];
   /** Para escolher: os clientes do grupo no VIOS (os de mais pastas primeiro), as ações e os usuários do VIOS. */
   opcoes: { clientes: string[]; acoes: string[]; usuarios: string[] };
 }
@@ -1535,6 +1580,7 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
     envio: (item.envio as EnvioDaLinha | null) ?? null,
     doCadastro: doCadastroParaACapa(processo, campos),
     sugestoes: await sugestoesPendentes(processoId),
+    partes: await partesDoProcessoParaAPasta(processoId),
     opcoes: {
       clientes: (listas.clientes ?? [])
         .filter((existente) => grupo && existente.grupo && chaveNome(existente.grupo) === chaveNome(grupo))

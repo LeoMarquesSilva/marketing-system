@@ -619,3 +619,51 @@ export function progressoDosAutos(estados: readonly EstadoDosAutos[]): Progresso
     percentual: estados.length ? Math.floor((baixados / estados.length) * 100) : 0,
   };
 }
+
+// ─── Partes que vão para a pasta nova ───────────────────────────────────────
+
+export interface ParteDoProcessoParaAPasta {
+  nome: string | null;
+  documento: string | null;
+  polo: string | null;
+  papel: string | null;
+  /** "cadastro" (já nas partes do processo) ou "ia" (sugestão da leitura dos autos ainda sem decisão). */
+  origem: "cadastro" | "ia";
+}
+
+export interface ParteDaPasta {
+  nome: string;
+  cpf_cnpj: string | null;
+  polo: "Ativo" | "Passivo" | "Terceiro";
+  origem: "cadastro" | "ia";
+}
+
+const POLO_DA_PASTA: Record<string, ParteDaPasta["polo"]> = { ativo: "Ativo", passivo: "Passivo", terceiro: "Terceiro" };
+const chaveDoNome = (nome: string) =>
+  nome.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, " ").trim().toUpperCase();
+
+/**
+ * As partes do processo (o polo ativo, o passivo e terceiros, sem advogados, sócios e fiadores) que o robô inclui
+ * na pasta nova. O cadastro vem antes da sugestão da IA; a mesma pessoa (pelo CPF/CNPJ ou pelo nome) entra uma vez,
+ * com o documento de quem o tiver.
+ */
+export function partesParaAPasta(partes: ParteDoProcessoParaAPasta[]): ParteDaPasta[] {
+  const ordenadas = [...partes].sort((a, b) => (a.origem === b.origem ? 0 : a.origem === "cadastro" ? -1 : 1));
+  const saida: ParteDaPasta[] = [];
+  for (const parte of ordenadas) {
+    const nome = (parte.nome ?? "").trim();
+    const polo = POLO_DA_PASTA[(parte.polo ?? "").toLowerCase()];
+    if (!nome || !polo || (parte.papel ?? "parte") !== "parte") continue;
+    const doc = (parte.documento ?? "").replace(/\D/g, "");
+    const cpfCnpj = doc.length === 11 || doc.length === 14 ? doc : null;
+    const mesma = saida.find(
+      (outra) => (cpfCnpj && outra.cpf_cnpj === cpfCnpj) || chaveDoNome(outra.nome) === chaveDoNome(nome)
+    );
+    if (mesma) {
+      if (!mesma.cpf_cnpj && cpfCnpj) mesma.cpf_cnpj = cpfCnpj;
+      continue;
+    }
+    saida.push({ nome, cpf_cnpj: cpfCnpj, polo, origem: parte.origem });
+  }
+  return saida;
+}

@@ -888,7 +888,15 @@ export type CapaDoVios = Record<Exclude<ChaveDaCapa, "etiqueta" | "materias">, s
   etiquetas: string[];
   materias: string[];
   clienteCpfCnpj?: string | null;
+  /** As partes que o robô inclui na pasta nova, além do cliente (pessoas do VIOS, achadas pelo CPF/CNPJ ou pelo nome). */
+  partes?: ParteParaOVios[];
 };
+
+export interface ParteParaOVios {
+  nome: string;
+  cpf_cnpj: string | null;
+  polo: "Ativo" | "Passivo" | "Terceiro";
+}
 
 const emLista = (valor: string | null) => (valor ?? "").split(";").map((item) => item.trim()).filter(Boolean);
 
@@ -896,7 +904,7 @@ export function capaParaOVios(campos: CampoDaCapa[]): CapaDoVios {
   const valor = (chave: ChaveDaCapa) => campos.find((campo) => campo.chave === chave)?.valor ?? null;
   const texto = Object.fromEntries(
     CHAVES_DA_CAPA.filter((chave) => chave !== "etiqueta" && chave !== "materias").map((chave) => [chave, valor(chave)])
-  ) as Omit<CapaDoVios, "etiquetas" | "materias">;
+  ) as Omit<CapaDoVios, "etiquetas" | "materias" | "clienteCpfCnpj" | "partes">;
   return { ...texto, etiquetas: emLista(valor("etiqueta")), materias: emLista(valor("materias")) };
 }
 
