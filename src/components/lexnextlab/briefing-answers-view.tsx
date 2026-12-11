@@ -5,17 +5,25 @@ import { cn } from "@/lib/utils";
 import {
   MODULE_RATINGS,
   MODULE_RATING_LABELS,
+  attachmentKey,
   formatBytes,
+  formatFieldValue,
   isAnswered,
+  questionDone,
   processFilled,
   type AnswerValue,
   type BriefingQuestion,
   type BriefingSection,
   type ChoiceAnswer,
+  type CountsAnswer,
+  type FieldsAnswer,
   type FilesAnswer,
   type ModuleRating,
   type ModulesAnswer,
   type MultiAnswer,
+  type FileRef,
+  type PeopleAnswer,
+  type Person,
   type ProcessItem,
   type ProcessesAnswer,
 } from "@/lib/lexnextlab/types";
@@ -26,6 +34,44 @@ const RATING_STYLE: Record<ModuleRating, string> = {
   seria_bom: "bg-[#e8f8f8] text-[#285f7a] ring-[#47cdd0]/40",
   nao_preciso: "bg-slate-50 text-slate-600 ring-slate-200",
 };
+
+function FilesView({ files }: { files: FileRef[] }) {
+  if (!files.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {files.map((file) => (
+        <li key={file.path}>
+          <a
+            href={teamFileHref(file.path, file.name)}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 rounded-md border border-[#dce9eb] bg-white px-3 py-2 text-sm text-[#285f7a] hover:border-[#47cdd0]/60"
+          >
+            <Paperclip className="size-4" aria-hidden />
+            <span className="max-w-56 truncate">{file.name}</span>
+            <span className="text-xs text-[#8a9ca3]">{formatBytes(file.size)}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PeopleView({ people }: { people: Person[] }) {
+  const filled = people.filter((p) => p.name.trim() || p.role.trim());
+  if (!filled.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {filled.map((person, i) => (
+        <li key={i} className="inline-flex items-center gap-2 rounded-md bg-[#f2f6f7] px-2.5 py-1 text-sm">
+          <UserRound className="size-3.5 text-[#5a717b]" aria-hidden />
+          <span className="font-medium text-[#0d2a38]">{person.name.trim() || "Sem nome"}</span>
+          {person.role.trim() && <span className="text-[#5a717b]">· {person.role.trim()}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function Empty() {
   return <p className="text-sm italic text-[#8a9ca3]">Sem resposta.</p>;
@@ -42,7 +88,7 @@ function ProcessView({ item }: { item: ProcessItem }) {
   }
   const steps = item.steps.filter((step) => step.trim());
   const facts: Array<{ icon: typeof UserRound; label: string; value: string }> = [
-    { icon: UserRound, label: "Quem faz", value: item.who },
+    { icon: UserRound, label: "Quem faz (anotado)", value: item.who },
     { icon: Zap, label: "Como começa", value: item.trigger },
     { icon: Wrench, label: "Ferramentas", value: item.tools },
     { icon: Clock3, label: "Tempo", value: item.time },
@@ -70,8 +116,19 @@ function ProcessView({ item }: { item: ProcessItem }) {
             <Empty />
           )}
         </div>
-        {facts.length > 0 && (
+        {(facts.length > 0 || (item.people ?? []).length > 0) && (
           <dl className="space-y-3 text-sm">
+            {(item.people ?? []).some((p) => p.name.trim() || p.role.trim()) && (
+              <div>
+                <dt className="flex items-center gap-1.5 text-xs font-medium text-[#5a717b]">
+                  <UserRound className="size-3.5" aria-hidden />
+                  Quem faz
+                </dt>
+                <dd className="mt-1">
+                  <PeopleView people={item.people} />
+                </dd>
+              </div>
+            )}
             {facts.map(({ icon: Icon, label, value }) => (
               <div key={label}>
                 <dt className="flex items-center gap-1.5 text-xs font-medium text-[#5a717b]">
@@ -84,6 +141,11 @@ function ProcessView({ item }: { item: ProcessItem }) {
           </dl>
         )}
       </div>
+      {(item.files ?? []).length > 0 && (
+        <div className="border-t border-[#eef3f4] px-4 py-3">
+          <FilesView files={item.files} />
+        </div>
+      )}
       {(item.pain.trim() || item.ideal.trim()) && (
         <div className="grid gap-px border-t border-[#eef3f4] bg-[#eef3f4] sm:grid-cols-2">
           {item.pain.trim() && (
@@ -119,6 +181,55 @@ function AnswerView({ question, value, token }: { question: BriefingQuestion; va
       ) : (
         <Empty />
       );
+    case "campos": {
+      if (!isAnswered(question, value)) return <Empty />;
+      const answer = value as FieldsAnswer;
+      return (
+        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+          {question.fields.map((field) => {
+            const shown = formatFieldValue(field, answer[field.id]);
+            return (
+              <div key={field.id} className={field.wide ? "sm:col-span-2" : undefined}>
+                <dt className="text-xs text-[#5a717b]">{field.label}</dt>
+                <dd className={cn("text-sm", shown ? "font-medium text-[#0d2a38]" : "text-[#8a9ca3]")}>{shown || "Não informado"}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      );
+    }
+    case "pessoas":
+      return isAnswered(question, value) ? <PeopleView people={(value as PeopleAnswer).people} /> : <Empty />;
+    case "quantidades": {
+      if (!isAnswered(question, value)) return <Empty />;
+      const answer = value as CountsAnswer;
+      const filled = question.items.filter((item) => typeof answer.values?.[item.id] === "number");
+      const extras = (answer.extras ?? []).filter((e) => e.label.trim());
+      const total = filled.reduce((sum, item) => sum + (answer.values[item.id] ?? 0), 0) + extras.reduce((sum, e) => sum + (e.value ?? 0), 0);
+      return (
+        <div className="space-y-2">
+          <ul className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+            {filled.map((item) => (
+              <li key={item.id} className="flex items-baseline justify-between gap-3 border-b border-dashed border-[#e6eef0] py-1 text-sm">
+                <span className="text-[#3b5560]">{item.label}</span>
+                <span className="font-semibold text-[#0d2a38] tabular-nums">{answer.values[item.id]}</span>
+              </li>
+            ))}
+            {extras.map((extra, i) => (
+              <li key={`extra-${i}`} className="flex items-baseline justify-between gap-3 border-b border-dashed border-[#e6eef0] py-1 text-sm">
+                <span className="text-[#3b5560]">{extra.label.trim()}</span>
+                <span className="font-semibold text-[#0d2a38] tabular-nums">{extra.value ?? "–"}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-[#5a717b]">
+            Total: <span className="font-semibold text-[#0d2a38] tabular-nums">{total}</span> {question.unit}
+            {question.items.length > filled.length ? ` · ${question.items.length - filled.length} sem número` : ""}
+          </p>
+          {answer.other?.trim() && <p className="text-sm text-[#0d2a38]">Outros: {answer.other.trim()}</p>}
+        </div>
+      );
+    }
     case "escolha": {
       if (!isAnswered(question, value)) return <Empty />;
       const answer = value as ChoiceAnswer;
@@ -235,7 +346,7 @@ export function BriefingAnswersView({
     <div className="space-y-6">
       {sections.map((section, index) => {
         const Icon = SECTION_ICONS[section.icon] ?? FileText;
-        const done = section.questions.filter((q) => isAnswered(q, answers[q.id])).length;
+        const done = section.questions.filter((q) => questionDone(q, answers)).length;
         return (
           <section
             key={section.id}
@@ -259,6 +370,7 @@ export function BriefingAnswersView({
                 <div key={question.id} className="space-y-2 px-5 py-4">
                   <h3 className="text-sm font-medium text-[#3b5560]">{question.title}</h3>
                   <AnswerView question={question} value={answers[question.id]} />
+                  {question.attach && <FilesView files={(answers[attachmentKey(question.id)] as { files?: FileRef[] } | undefined)?.files ?? []} />}
                 </div>
               ))}
             </div>

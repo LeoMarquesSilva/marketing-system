@@ -5,38 +5,48 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  CheckCircle2,
+  ChevronDown,
   CloudOff,
   Eye,
-  FileText,
   History,
   LoaderCircle,
   Lock,
   Send,
   ShieldCheck,
-  Sparkles,
+  SquarePen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
+  attachmentKey,
   briefingProgress,
   formatMoment,
-  isAnswered,
+  questionDone,
+  roleOptions,
   type AnswerValue,
   type BriefingAnswers,
+  type BriefingProgress,
+  type BriefingSection,
   type BriefingStatus,
+  type FilesAnswer,
   type PublicBriefing,
 } from "@/lib/lexnextlab/types";
-import { SECTION_ICONS } from "../shared";
-import { QuestionField } from "./fields";
+import { InlineAttachments, QuestionField } from "./fields";
 
 type SaveState = "idle" | "pending" | "saving" | "saved" | "error";
 
-const HERO_BG = "radial-gradient(120% 120% at 88% 0%, #1d5466 0%, #12293b 42%, #0a1420 100%)";
+/** Fundo do painel: o azul-marinho das propostas com o brilho azul-petróleo do deck de lançamento. */
+const PANEL_BG = "radial-gradient(130% 70% at 100% 0%, #17485a 0%, #112a3c 38%, #0c1825 100%)";
 
-function SaveIndicator({ state, lastSaved, preview }: { state: SaveState; lastSaved: string | null; preview: boolean }) {
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} e ${names[names.length - 1]}`;
+}
+
+function SaveIndicator({ state, lastSaved, preview, tone = "dark" }: { state: SaveState; lastSaved: string | null; preview: boolean; tone?: "dark" | "light" }) {
+  const base = tone === "dark" ? "text-white/60" : "text-[#5d6a73]";
   if (preview) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-white/70">
+      <span className={cn("inline-flex items-center gap-1.5 text-xs", base)}>
         <Eye className="size-3.5" aria-hidden />
         Prévia: nada é salvo
       </span>
@@ -44,7 +54,7 @@ function SaveIndicator({ state, lastSaved, preview }: { state: SaveState; lastSa
   }
   if (state === "saving" || state === "pending") {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-white/70">
+      <span className={cn("inline-flex items-center gap-1.5 text-xs", base)}>
         <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
         Salvando…
       </span>
@@ -52,45 +62,126 @@ function SaveIndicator({ state, lastSaved, preview }: { state: SaveState; lastSa
   }
   if (state === "error") {
     return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-amber-200">
+      <span className={cn("inline-flex items-center gap-1.5 text-xs", tone === "dark" ? "text-amber-200" : "text-amber-800")}>
         <CloudOff className="size-3.5" aria-hidden />
         Sem conexão, tentando de novo
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-white/70">
+    <span className={cn("inline-flex items-center gap-1.5 text-xs", base)}>
       <Check className="size-3.5 text-[#d5b170]" aria-hidden />
       {lastSaved ? `Salvo ${formatMoment(lastSaved)}` : "Tudo salvo"}
     </span>
   );
 }
 
-function TeamFaces({ team }: { team: PublicBriefing["team"] }) {
+/** Lista de etapas com o estado de cada uma (painel no computador, menu no celular). */
+function StepList({
+  sections,
+  progress,
+  step,
+  submitted,
+  onGo,
+}: {
+  sections: BriefingSection[];
+  progress: BriefingProgress;
+  step: number;
+  submitted: boolean;
+  onGo: (index: number) => void;
+}) {
+  const reviewIndex = sections.length;
+  return (
+    <ol className="relative space-y-0.5">
+      <span className="absolute top-5 bottom-5 left-[19px] w-px bg-white/12" aria-hidden />
+      {sections.map((section, index) => {
+        const stats = progress.sections[index];
+        const done = stats.total > 0 && stats.answered === stats.total;
+        const started = stats.answered > 0;
+        const active = index === step;
+        return (
+          <li key={section.id} className="relative">
+            <button
+              type="button"
+              onClick={() => onGo(index)}
+              aria-current={active ? "step" : undefined}
+              className={cn(
+                "group flex w-full items-center gap-3.5 rounded-lg py-2 pr-3 pl-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#d5b170]/60",
+                active ? "bg-white/[0.07]" : "hover:bg-white/[0.04]"
+              )}
+            >
+              <span
+                className={cn(
+                  "relative z-10 flex size-[26px] shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-colors",
+                  done
+                    ? "bg-[#d5b170] text-[#101f2e]"
+                    : active
+                      ? "bg-[#0f2234] text-[#e1c48d] ring-2 ring-[#d5b170]"
+                      : started
+                        ? "bg-[#0f2234] text-white/80 ring-1 ring-[#d5b170]/50"
+                        : "bg-[#0f2234] text-white/50 ring-1 ring-white/20"
+                )}
+              >
+                {done ? <Check className="size-3.5" strokeWidth={3} aria-hidden /> : index + 1}
+              </span>
+              <span className={cn("min-w-0 flex-1 text-[15px] leading-5", active ? "font-semibold text-white" : "text-white/75 group-hover:text-white")}>
+                {section.title}
+              </span>
+              <span className={cn("text-xs tabular-nums", active ? "text-white/70" : "text-white/40")}>
+                {stats.answered}/{stats.total}
+              </span>
+            </button>
+          </li>
+        );
+      })}
+      <li className="relative">
+        <button
+          type="button"
+          onClick={() => onGo(reviewIndex)}
+          aria-current={step === reviewIndex ? "step" : undefined}
+          className={cn(
+            "group flex w-full items-center gap-3.5 rounded-lg py-2 pr-3 pl-1.5 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#d5b170]/60",
+            step === reviewIndex ? "bg-white/[0.07]" : "hover:bg-white/[0.04]"
+          )}
+        >
+          <span
+            className={cn(
+              "relative z-10 flex size-[26px] shrink-0 items-center justify-center rounded-full",
+              submitted ? "bg-[#d5b170] text-[#101f2e]" : step === reviewIndex ? "bg-[#0f2234] text-[#e1c48d] ring-2 ring-[#d5b170]" : "bg-[#0f2234] text-white/50 ring-1 ring-white/20"
+            )}
+          >
+            {submitted ? <Check className="size-3.5" strokeWidth={3} aria-hidden /> : <Send className="size-3" aria-hidden />}
+          </span>
+          <span className={cn("flex-1 text-[15px] leading-5", step === reviewIndex ? "font-semibold text-white" : "text-white/75 group-hover:text-white")}>
+            {submitted ? "Enviado" : "Revisar e enviar"}
+          </span>
+        </button>
+      </li>
+    </ol>
+  );
+}
+
+function TeamSignature({ team, tone }: { team: PublicBriefing["team"]; tone: "dark" | "light" }) {
   if (!team.length) return null;
+  const ring = tone === "dark" ? "border-[#0f2234]" : "border-white";
   return (
     <div className="flex items-center gap-3">
-      <div className="flex -space-x-2.5">
+      <div className="flex -space-x-2">
         {team.map((person) =>
           person.photo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img
-              key={person.name}
-              src={person.photo_url}
-              alt={person.name}
-              className="size-10 rounded-full border-2 border-[#12293b] object-cover"
-            />
+            <img key={person.name} src={person.photo_url} alt="" className={cn("size-9 rounded-full border-2 object-cover", ring)} />
           ) : (
-            <span key={person.name} className="flex size-10 items-center justify-center rounded-full border-2 border-[#12293b] bg-[#1d3a4d] text-sm font-semibold text-[#e1c48d]">
+            <span key={person.name} className={cn("flex size-9 items-center justify-center rounded-full border-2 bg-[#1d3a4d] text-xs font-semibold text-[#e1c48d]", ring)} aria-hidden>
               {person.name.charAt(0)}
             </span>
           )
         )}
       </div>
-      <p className="text-sm leading-5 text-white/75">
-        Quem vai ler suas respostas:
+      <p className={cn("text-sm leading-5", tone === "dark" ? "text-white/65" : "text-[#5d6a73]")}>
+        <span className={tone === "dark" ? "text-white" : "font-medium text-[#101f2e]"}>{joinNames(team.map((p) => p.name.split(" ")[0]))}</span>
         <br />
-        <span className="text-white">{team.map((p) => p.name.split(" ")[0]).join(", ")}</span>
+        LexNext Lab · Bismarchi | Pires
       </p>
     </div>
   );
@@ -105,8 +196,9 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
   const [submittedAt, setSubmittedAt] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>("idle");
-  /** -1 = capa; 0..n-1 = etapas; n = revisão e envio. */
+  /** -1 = abertura; 0..n-1 = etapas; n = revisão e envio. */
   const [step, setStep] = useState(-1);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [justSent, setJustSent] = useState(false);
@@ -115,7 +207,7 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
   const dirty = useRef<Set<string>>(new Set());
   const timer = useRef<number | null>(null);
   const inFlight = useRef<Promise<void> | null>(null);
-  const topRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     fetch(`/api/briefing/${token}${preview ? "?previa=1" : ""}`, { cache: "no-store" })
@@ -132,8 +224,7 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
       .catch((err: unknown) => setLoadError(err instanceof Error ? err.message : "Não foi possível abrir o briefing."));
   }, [token, preview]);
 
-  const closed = status === "encerrado";
-  const readOnly = closed;
+  const readOnly = status === "encerrado";
 
   /** Manda o que mudou desde o último envio. */
   const flush = useCallback(
@@ -178,13 +269,10 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
     [preview, token]
   );
 
-  const schedule = useCallback(
-    (delay = 1200) => {
-      if (timer.current) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => void flush(), delay);
-    },
-    [flush]
-  );
+  const schedule = useCallback(() => {
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void flush(), 1200);
+  }, [flush]);
 
   // Sem conexão: tenta de novo a cada 8 s.
   useEffect(() => {
@@ -228,8 +316,10 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
   const goTo = (next: number) => {
     void flush();
     setStep(next);
+    setMenuOpen(false);
     setJustSent(false);
-    window.requestAnimationFrame(() => topRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    window.scrollTo({ top: 0 });
+    mainRef.current?.focus({ preventScroll: true });
   };
 
   const submit = async () => {
@@ -238,16 +328,16 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
     const ok = await flush({ submit: true });
     setSending(false);
     if (ok) setJustSent(true);
-    else setSendError("Não foi possível enviar agora. Confira a internet e tente de novo; suas respostas continuam salvas aqui.");
+    else setSendError("Não foi possível enviar agora. Confira a internet e tente de novo; as respostas continuam salvas aqui.");
   };
 
   if (loadError) {
     return (
-      <main className="flex min-h-dvh items-center justify-center px-6" style={{ background: HERO_BG }}>
-        <div className="max-w-md space-y-4 text-center text-white">
+      <main className="flex min-h-dvh items-center justify-center px-6 text-center text-white" style={{ background: PANEL_BG }}>
+        <div className="max-w-md space-y-6">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/lexnextlab/logo-fundo-escuro.png" alt="LexNext Lab" className="mx-auto h-16 w-auto" />
-          <p className="text-lg font-semibold">{loadError}</p>
+          <img src="/lexnextlab/lockup-fundo-escuro.png" alt="LexNext Lab" className="mx-auto h-9 w-auto" />
+          <p className="text-lg leading-7">{loadError}</p>
         </div>
       </main>
     );
@@ -255,8 +345,8 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
 
   if (!data || !progress) {
     return (
-      <main className="flex min-h-dvh items-center justify-center" style={{ background: HERO_BG }}>
-        <LoaderCircle className="size-6 animate-spin text-[#d5b170]" aria-label="Carregando" />
+      <main className="flex min-h-dvh items-center justify-center" style={{ background: PANEL_BG }}>
+        <LoaderCircle className="size-6 animate-spin text-[#d5b170]" aria-label="Carregando o briefing" />
       </main>
     );
   }
@@ -265,349 +355,305 @@ export function BriefingForm({ token, preview }: { token: string; preview: boole
   const firstName = data.contact_name?.trim().split(/\s+/)[0] ?? null;
   const pct = progress.total ? Math.round((progress.answered / progress.total) * 100) : 0;
   const started = progress.answered > 0;
-  const firstPending = sections.findIndex((s) => s.questions.some((q) => !isAnswered(q, answers[q.id])));
-
-  /* ------------------------------------------------------------ capa */
-  if (step === -1) {
-    return (
-      <main className="min-h-dvh bg-[#f7f2ea] text-[#16232e]">
-        <section className="relative overflow-hidden text-white" style={{ background: HERO_BG }}>
-          <div className="mx-auto max-w-5xl px-5 pt-8 pb-12 sm:px-8 sm:pt-10 sm:pb-16">
-            <div className="flex items-center justify-between gap-4">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/lexnextlab/logo-fundo-escuro.png" alt="LexNext Lab" className="h-16 w-auto sm:h-20" />
-              {data.client_logo_url && (
-                <span className="flex size-14 items-center justify-center overflow-hidden rounded-full bg-white p-2">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={data.client_logo_url} alt={data.client_name} className="max-h-full max-w-full object-contain" />
-                </span>
-              )}
-            </div>
-            {preview && (
-              <p className="mt-6 inline-flex items-center gap-2 rounded-md bg-white/10 px-3 py-1.5 text-sm text-white/85">
-                <Eye className="size-4" aria-hidden />
-                Prévia da equipe: o que você escrever aqui não é salvo.
-              </p>
-            )}
-            <div className="mt-10 grid gap-10 lg:grid-cols-[1fr_20rem] lg:items-end">
-              <div className="space-y-5">
-                <p className="text-sm font-semibold tracking-normal text-[#d5b170] uppercase">Briefing · {data.client_name}</p>
-                <h1 className="max-w-2xl text-3xl leading-tight font-semibold text-balance sm:text-[2.6rem]">{data.title}</h1>
-                <div className="max-w-2xl space-y-3 text-[15px] leading-7 text-white/80">
-                  {data.intro.split(/\n{2,}/).map((paragraph, i) => (
-                    <p key={i}>{paragraph}</p>
-                  ))}
-                </div>
-              </div>
-              <div className="space-y-5 rounded-lg border border-white/10 bg-white/[0.05] p-5">
-                {closed ? (
-                  <p className="flex items-center gap-2 text-sm text-white/85">
-                    <Lock className="size-4 text-[#d5b170]" aria-hidden />
-                    Este briefing foi encerrado. Dá para ler as respostas, mas não mudar.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="flex items-baseline justify-between text-sm">
-                      <span className="text-white/75">{started ? "Seu progresso" : `${sections.length} etapas, sem pressa`}</span>
-                      <span className="font-semibold text-[#e1c48d] tabular-nums">{pct}%</span>
-                    </div>
-                    <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                      <div className="h-full rounded-full bg-[#d5b170]" style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => goTo(started && firstPending >= 0 ? firstPending : 0)}
-                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-[#d5b170] px-5 text-[15px] font-semibold text-[#101f2e] transition-colors hover:bg-[#e1c48d] focus-visible:ring-[3px] focus-visible:ring-white/50 focus-visible:outline-none"
-                >
-                  {closed ? "Ver respostas" : started ? "Continuar de onde parei" : "Começar"}
-                  <ArrowRight className="size-4" aria-hidden />
-                </button>
-                <TeamFaces team={data.team} />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="mx-auto max-w-5xl px-5 py-10 sm:px-8">
-          <div className="grid gap-4 sm:grid-cols-3">
-            {[
-              { icon: History, title: "Salva sozinho", text: "Cada resposta fica guardada enquanto você escreve. Pode fechar e voltar pelo mesmo link." },
-              { icon: Sparkles, title: "Do seu jeito", text: "Nenhuma pergunta é obrigatória. Texto corrido, tópicos ou áudio transcrito, tudo serve." },
-              { icon: ShieldCheck, title: "Só a equipe lê", text: "As respostas ficam guardadas no sistema e só a equipe do LexNext Lab tem acesso." },
-            ].map(({ icon: Icon, title, text }) => (
-              <div key={title} className="flex gap-3">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-full border border-[#eadfcb] bg-white text-[#a9803c]">
-                  <Icon className="size-5" aria-hidden />
-                </span>
-                <div>
-                  <p className="text-[15px] font-semibold">{title}</p>
-                  <p className="text-sm leading-6 text-[#5d6a73]">{text}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <h2 className="mt-12 text-lg font-semibold">As etapas</h2>
-          <ol className="mt-4 grid gap-3 md:grid-cols-2">
-            {sections.map((section, index) => {
-              const Icon = SECTION_ICONS[section.icon] ?? FileText;
-              const stats = progress.sections[index];
-              const done = stats.total > 0 && stats.answered === stats.total;
-              return (
-                <li key={section.id}>
-                  <button
-                    type="button"
-                    onClick={() => goTo(index)}
-                    className="flex w-full items-center gap-4 rounded-lg border border-[#eadfcb] bg-white px-4 py-3.5 text-left transition-colors hover:border-[#c9b48a] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 focus-visible:outline-none"
-                  >
-                    <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#f8f0e5] text-[#a9803c]">
-                      <Icon className="size-5" aria-hidden />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-xs text-[#8a6a2f]">Etapa {index + 1}</span>
-                      <span className="block text-[15px] font-semibold">{section.title}</span>
-                      <span className="block truncate text-sm text-[#5d6a73]">{section.summary}</span>
-                    </span>
-                    <span className={cn("text-xs tabular-nums", done ? "font-semibold text-emerald-700" : "text-[#8a959c]")}>
-                      {done ? <CheckCircle2 className="size-5" aria-label="Completa" /> : `${stats.answered}/${stats.total}`}
-                    </span>
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <p className="mt-10 text-center text-xs text-[#8a959c]">LexNext Lab · Bismarchi | Pires</p>
-        </section>
-      </main>
-    );
-  }
-
-  /* ------------------------------------------------------------ etapas e envio */
+  const firstPending = sections.findIndex((s) => s.questions.some((q) => !questionDone(q, answers)));
+  const resumeAt = started && firstPending >= 0 ? firstPending : 0;
+  const isCover = step === -1;
   const isReview = step >= sections.length;
-  const section = isReview ? null : sections[step];
-  const SectionIcon = section ? (SECTION_ICONS[section.icon] ?? FileText) : Send;
+  const section = !isCover && !isReview ? sections[step] : null;
+  const sectionStats = section ? progress.sections[step] : null;
+  const submitted = Boolean(submittedAt);
+
+  const stepList = <StepList sections={sections} progress={progress} step={step} submitted={submitted} onGo={goTo} />;
 
   return (
-    <main className="min-h-dvh bg-[#f7f2ea] text-[#16232e]">
-      <div ref={topRef} />
-      <header className="sticky top-0 z-30 text-white shadow-[0_8px_24px_-16px_rgba(0,0,0,0.6)]" style={{ background: HERO_BG }}>
-        <div className="mx-auto flex max-w-6xl items-center gap-4 px-4 py-3 sm:px-6">
-          <button type="button" onClick={() => goTo(-1)} className="flex shrink-0 items-center gap-2.5 rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-white/40" aria-label="Voltar para a capa">
+    <div className="min-h-dvh bg-white text-[#101f2e] selection:bg-[#d5b170]/35 selection:text-[#101f2e] lg:grid lg:grid-cols-[minmax(19rem,22rem)_1fr]">
+      {/* ------------------------------------------------ painel (computador) */}
+      <aside className="sticky top-0 hidden h-dvh flex-col text-white lg:flex" style={{ background: PANEL_BG }}>
+        <div className="px-7 pt-8">
+          <button type="button" onClick={() => goTo(-1)} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#d5b170]/60" aria-label="Abertura do briefing">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/lexnextlab/simbolo.png" alt="" className="size-8" />
-            <span className="hidden text-left sm:block">
-              <span className="block text-xs text-white/60">Briefing</span>
-              <span className="block max-w-56 truncate text-sm font-semibold">{data.client_name}</span>
-            </span>
+            <img src="/lexnextlab/lockup-fundo-escuro.png" alt="LexNext Lab" className="h-8 w-auto" />
           </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-3 text-xs">
-              <span className="text-white/75 tabular-nums">
-                {progress.answered} de {progress.total} respondidas
+          <div className="mt-9 flex items-center gap-3.5">
+            {data.client_logo_url && (
+              <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white p-1.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={data.client_logo_url} alt="" className="max-h-full max-w-full object-contain" />
               </span>
-              <SaveIndicator state={saveState} lastSaved={lastSaved} preview={preview} />
-            </div>
-            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/10">
-              <div className="h-full rounded-full bg-[#d5b170] transition-[width] duration-500" style={{ width: `${pct}%` }} />
+            )}
+            <div className="min-w-0">
+              <p className="text-xl leading-6 font-semibold tracking-[-0.01em]">{data.client_name}</p>
+              <p className="mt-1 text-sm leading-5 text-white/60">{data.title}</p>
             </div>
           </div>
         </div>
+        <nav aria-label="Etapas do briefing" className="mt-7 min-h-0 flex-1 overflow-y-auto px-5 pb-4 [scrollbar-color:rgba(255,255,255,0.18)_transparent] [scrollbar-width:thin]">
+          {stepList}
+        </nav>
+        <div className="space-y-5 border-t border-white/10 px-7 py-6">
+          <div className="space-y-2">
+            <div className="flex items-baseline justify-between text-sm">
+              <span className="text-white/70 tabular-nums">
+                {progress.answered} de {progress.total} respondidas
+              </span>
+              <span className="font-semibold text-[#e1c48d] tabular-nums">{pct}%</span>
+            </div>
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full rounded-full bg-[#d5b170] transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+            </div>
+            <SaveIndicator state={saveState} lastSaved={lastSaved} preview={preview} />
+          </div>
+        </div>
+      </aside>
+
+      {/* ------------------------------------------------ barra (celular) */}
+      <header className="sticky top-0 z-30 text-white shadow-[0_10px_24px_-18px_rgba(0,0,0,0.7)] lg:hidden" style={{ background: PANEL_BG }}>
+        <div className="flex items-center gap-3 px-4 py-3">
+          <button type="button" onClick={() => goTo(-1)} className="shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-[#d5b170]/60" aria-label="Abertura do briefing">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/lexnextlab/simbolo.png" alt="" className="size-8" />
+          </button>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold">{data.client_name}</p>
+            <SaveIndicator state={saveState} lastSaved={lastSaved} preview={preview} />
+          </div>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-expanded={menuOpen}
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-[#d5b170]/60"
+          >
+            {isCover ? "Etapas" : isReview ? "Envio" : `Etapa ${step + 1} de ${sections.length}`}
+            <ChevronDown className={cn("size-4 transition-transform", menuOpen && "rotate-180")} aria-hidden />
+          </button>
+        </div>
+        <div className="h-1 bg-white/10">
+          <div className="h-full bg-[#d5b170] transition-[width] duration-700 ease-out" style={{ width: `${pct}%` }} />
+        </div>
+        {menuOpen && (
+          <nav aria-label="Etapas do briefing" className="max-h-[70dvh] overflow-y-auto px-3 py-3">
+            {stepList}
+          </nav>
+        )}
       </header>
 
-      <div className="mx-auto grid max-w-6xl gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[15rem_1fr] lg:py-10">
-        <nav aria-label="Etapas" className="lg:sticky lg:top-24 lg:self-start">
-          <ol className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-col lg:gap-1 lg:overflow-visible lg:px-0">
-            {sections.map((s, index) => {
-              const Icon = SECTION_ICONS[s.icon] ?? FileText;
-              const stats = progress.sections[index];
-              const done = stats.total > 0 && stats.answered === stats.total;
-              const active = index === step;
-              return (
-                <li key={s.id} className="shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => goTo(index)}
-                    aria-current={active ? "step" : undefined}
-                    className={cn(
-                      "flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors",
-                      active ? "bg-[#101f2e] font-semibold text-white" : "text-[#3f4c55] hover:bg-white"
-                    )}
-                  >
-                    <Icon className={cn("size-4 shrink-0", active ? "text-[#d5b170]" : "text-[#a9803c]")} aria-hidden />
-                    <span className="flex-1 whitespace-nowrap lg:whitespace-normal">{s.title}</span>
-                    {done ? (
-                      <Check className={cn("size-4", active ? "text-[#d5b170]" : "text-emerald-700")} aria-label="Completa" />
-                    ) : (
-                      <span className={cn("text-xs tabular-nums", active ? "text-white/70" : "text-[#8a959c]")}>
-                        {stats.answered}/{stats.total}
-                      </span>
-                    )}
-                  </button>
-                </li>
-              );
-            })}
-            <li className="shrink-0 lg:mt-2 lg:border-t lg:border-[#eadfcb] lg:pt-2">
-              <button
-                type="button"
-                onClick={() => goTo(sections.length)}
-                aria-current={isReview ? "step" : undefined}
-                className={cn(
-                  "flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors",
-                  isReview ? "bg-[#101f2e] font-semibold text-white" : "text-[#3f4c55] hover:bg-white"
-                )}
-              >
-                <Send className={cn("size-4 shrink-0", isReview ? "text-[#d5b170]" : "text-[#a9803c]")} aria-hidden />
-                <span className="flex-1 whitespace-nowrap">{submittedAt ? "Enviado" : "Revisar e enviar"}</span>
-              </button>
-            </li>
-          </ol>
-        </nav>
-
-        <div className="min-w-0 space-y-6">
+      {/* ------------------------------------------------ área de escrita */}
+      <main ref={mainRef} tabIndex={-1} className="min-w-0 outline-none">
+        <div key={step} className="mx-auto w-full max-w-[47rem] px-5 pt-10 pb-16 animate-in fade-in-0 slide-in-from-bottom-2 duration-300 sm:px-8 lg:px-12 lg:pt-16">
           {preview && (
-            <p className="flex items-center gap-2 rounded-md border border-[#eadfcb] bg-white px-4 py-3 text-sm text-[#5d6a73]">
-              <Eye className="size-4 text-[#a9803c]" aria-hidden />
-              Prévia da equipe: o que você escrever aqui não é salvo.
+            <p className="mb-8 flex items-center gap-2 rounded-lg bg-[#f6f1e7] px-4 py-3 text-sm text-[#5b4a2a]">
+              <Eye className="size-4 shrink-0" aria-hidden />
+              Prévia da equipe: o que for escrito aqui não é salvo.
             </p>
           )}
-          {closed && (
-            <p className="flex items-center gap-2 rounded-md border border-[#eadfcb] bg-white px-4 py-3 text-sm text-[#5d6a73]">
-              <Lock className="size-4 text-[#a9803c]" aria-hidden />
+          {readOnly && (
+            <p className="mb-8 flex items-center gap-2 rounded-lg bg-[#f6f1e7] px-4 py-3 text-sm text-[#5b4a2a]">
+              <Lock className="size-4 shrink-0" aria-hidden />
               Este briefing foi encerrado pela equipe. As respostas ficam só para leitura.
             </p>
           )}
 
-          <div className="flex items-start gap-4">
-            <span className="flex size-14 shrink-0 items-center justify-center rounded-full border border-[#eadfcb] bg-white text-[#a9803c] shadow-[0_6px_20px_-12px_rgba(138,106,47,0.6)]">
-              <SectionIcon className="size-6" aria-hidden />
-            </span>
-            <div className="min-w-0 space-y-1.5">
-              <p className="text-sm font-medium text-[#8a6a2f]">{isReview ? "Última etapa" : `Etapa ${step + 1} de ${sections.length}`}</p>
-              <h1 className="text-2xl leading-tight font-semibold sm:text-3xl">{section ? section.title : submittedAt ? "Briefing enviado" : "Revisar e enviar"}</h1>
-              {section && <p className="max-w-3xl text-[15px] leading-7 text-[#3f4c55]">{section.intro}</p>}
-            </div>
-          </div>
+          {isCover && (
+            <article>
+              <h1 className="text-4xl leading-[1.1] font-semibold tracking-[-0.025em] text-balance sm:text-5xl">
+                {firstName ? `Olá, ${firstName}.` : "Olá!"}
+              </h1>
+              <div className="mt-7 max-w-[62ch] space-y-4 text-[17px] leading-[1.7] text-[#2b3a45]">
+                {data.intro.split(/\n{2,}/).map((paragraph, i) => (
+                  <p key={i}>{paragraph}</p>
+                ))}
+              </div>
+              <div className="mt-8">
+                <TeamSignature team={data.team} tone="light" />
+              </div>
 
-          {section ? (
-            <div className="space-y-4">
-              {section.questions.map((question, index) => {
-                const wide = question.type === "processos" || question.type === "modulos";
-                return (
-                  <section
-                    key={question.id}
-                    aria-labelledby={`q-${question.id}`}
-                    className={cn("space-y-3", wide ? "" : "rounded-lg border border-[#eadfcb] bg-white p-5 sm:p-6")}
-                  >
-                    {!(wide && section.questions.length === 1) && (
-                      <div className="space-y-1">
-                        <h2 id={`q-${question.id}`} className="flex gap-2 text-base font-semibold sm:text-[17px]">
-                          <span className="text-[#a9803c] tabular-nums">{index + 1}.</span>
-                          {question.title}
+              <dl className="mt-12 divide-y divide-[#efe9de] border-y border-[#efe9de]">
+                {[
+                  { icon: History, term: "Salva sozinho", text: "Cada resposta fica guardada enquanto você escreve. Dá para fechar e voltar pelo mesmo link." },
+                  { icon: SquarePen, term: "Do seu jeito", text: "Nenhuma pergunta é obrigatória. Texto corrido, tópicos ou áudio transcrito, tudo serve." },
+                  { icon: ShieldCheck, term: "Só a equipe lê", text: "As respostas ficam guardadas no sistema e só a equipe do LexNext Lab tem acesso." },
+                ].map(({ icon: Icon, term, text }) => (
+                  <div key={term} className="grid gap-1 py-4 sm:grid-cols-[13rem_1fr] sm:gap-6">
+                    <dt className="flex items-center gap-2.5 text-[15px] font-semibold">
+                      <Icon className="size-4 text-[#a9803c]" aria-hidden />
+                      {term}
+                    </dt>
+                    <dd className="text-[15px] leading-6 text-[#5d6a73]">{text}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-3">
+                <button
+                  type="button"
+                  onClick={() => goTo(readOnly ? 0 : resumeAt)}
+                  className="inline-flex min-h-12 items-center gap-2.5 rounded-lg bg-[#101f2e] px-6 text-[15px] font-semibold text-white shadow-[0_8px_20px_-10px_rgba(16,31,46,0.7)] transition-colors hover:bg-[#1b3446] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/50 focus-visible:outline-none"
+                >
+                  {readOnly ? "Ver as respostas" : started ? `Continuar em ${sections[resumeAt].title}` : "Começar"}
+                  <ArrowRight className="size-4 text-[#d5b170]" aria-hidden />
+                </button>
+                <span className="text-sm text-[#5d6a73] tabular-nums">
+                  {sections.length} etapas · {progress.total} perguntas{started ? ` · ${pct}% respondido` : ""}
+                </span>
+              </div>
+            </article>
+          )}
+
+          {section && sectionStats && (
+            <article>
+              <h1 className="text-3xl leading-tight font-semibold tracking-[-0.02em] text-balance sm:text-[2.5rem]">{section.title}</h1>
+              <p className="mt-3 text-sm text-[#5d6a73] tabular-nums">
+                Etapa {step + 1} de {sections.length} · {sectionStats.answered} de {sectionStats.total} respondidas
+              </p>
+              <p className="mt-5 max-w-[62ch] text-[17px] leading-[1.7] text-[#2b3a45]">{section.intro}</p>
+
+              <div className="mt-10">
+                {section.questions.map((question, index) => {
+                  const alone = section.questions.length === 1 && (question.type === "processos" || question.type === "modulos");
+                  return (
+                    <section key={question.id} aria-labelledby={`q-${question.id}`} className="border-t border-[#efe9de] py-8 first:border-t-0 first:pt-0">
+                      <div className={cn("mb-4 space-y-1.5", alone && "sr-only")}>
+                        <h2 id={`q-${question.id}`} className="flex gap-3 text-lg leading-snug font-semibold">
+                          <span className="w-5 shrink-0 text-right text-[15px] text-[#a9803c] tabular-nums" aria-hidden>
+                            {index + 1}
+                          </span>
+                          <span>{question.title}</span>
                         </h2>
-                        {question.help && <p className="text-sm leading-6 text-[#5d6a73]">{question.help}</p>}
+                        {question.help && <p className="pl-8 text-[15px] leading-6 text-[#5d6a73]">{question.help}</p>}
                       </div>
-                    )}
-                    <QuestionField
-                      question={question}
-                      value={answers[question.id]}
-                      onChange={(value) => setAnswer(question.id, value)}
-                      disabled={readOnly}
-                      token={token}
-                      preview={preview}
-                    />
-                  </section>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-5">
-              {justSent || (submittedAt && !justSent && status === "respondido") ? (
-                <div className="rounded-lg p-6 text-white sm:p-8" style={{ background: HERO_BG }}>
-                  <CheckCircle2 className="size-10 text-[#d5b170]" aria-hidden />
-                  <h2 className="mt-4 text-2xl font-semibold">{firstName ? `Recebemos, ${firstName}!` : "Recebemos o briefing!"}</h2>
-                  <p className="mt-2 max-w-2xl text-[15px] leading-7 text-white/80">
+                      <div className={alone ? undefined : "sm:pl-8"}>
+                        <QuestionField
+                          question={question}
+                          value={answers[question.id]}
+                          onChange={(value) => setAnswer(question.id, value)}
+                          disabled={readOnly}
+                          token={token}
+                          preview={preview}
+                          roles={"rolesFrom" in question ? roleOptions(sections, answers, question.rolesFrom) : []}
+                        />
+                        {question.attach && (
+                          <div className="mt-3">
+                            <InlineAttachments
+                              files={(answers[attachmentKey(question.id)] as FilesAnswer | undefined)?.files ?? []}
+                              disabled={readOnly}
+                              token={token}
+                              preview={preview}
+                              onChange={(files) => setAnswer(attachmentKey(question.id), { files })}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
+            </article>
+          )}
+
+          {isReview && (
+            <article>
+              {justSent || (submitted && status === "respondido") ? (
+                <>
+                  <h1 className="text-3xl leading-tight font-semibold tracking-[-0.02em] sm:text-[2.5rem]">
+                    {firstName ? `Recebemos, ${firstName}.` : "Recebemos o briefing."}
+                  </h1>
+                  <p className="mt-5 max-w-[62ch] text-[17px] leading-[1.7] text-[#2b3a45]">
                     Obrigado pelo tempo e pelo cuidado. A equipe do LexNext Lab vai ler tudo e volta a falar com você para os próximos passos.
                     Se lembrar de mais alguma coisa, é só abrir este mesmo link e ajustar: as mudanças chegam para a gente sozinhas.
                   </p>
-                  {submittedAt && <p className="mt-4 text-sm text-white/60">Enviado {formatMoment(submittedAt)}.</p>}
-                </div>
+                  {submittedAt && <p className="mt-3 text-sm text-[#5d6a73]">Enviado {formatMoment(submittedAt)}.</p>}
+                </>
               ) : (
-                <p className="max-w-3xl text-[15px] leading-7 text-[#3f4c55]">
-                  Confira o que ficou em branco. Nada é obrigatório: se alguma pergunta não se aplica, pode enviar assim mesmo.
-                </p>
+                <>
+                  <h1 className="text-3xl leading-tight font-semibold tracking-[-0.02em] sm:text-[2.5rem]">Revisar e enviar</h1>
+                  <p className="mt-5 max-w-[62ch] text-[17px] leading-[1.7] text-[#2b3a45]">
+                    Confira o que ficou em branco. Nada é obrigatório: se alguma pergunta não se aplica, pode enviar assim mesmo.
+                  </p>
+                </>
               )}
 
-              <ul className="divide-y divide-[#f1e9da] rounded-lg border border-[#eadfcb] bg-white">
+              <ul className="mt-10 divide-y divide-[#efe9de] border-y border-[#efe9de]">
                 {sections.map((s, index) => {
                   const stats = progress.sections[index];
-                  const pending = s.questions.filter((q) => !isAnswered(q, answers[q.id]));
+                  const pending = s.questions.filter((q) => !questionDone(q, answers));
                   return (
-                    <li key={s.id} className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center">
+                    <li key={s.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:gap-6">
+                      <span
+                        className={cn(
+                          "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums",
+                          pending.length ? "bg-[#f3ede2] text-[#8a6a2f]" : "bg-[#101f2e] text-[#e1c48d]"
+                        )}
+                        aria-hidden
+                      >
+                        {pending.length ? index + 1 : <Check className="size-3.5" strokeWidth={3} />}
+                      </span>
                       <div className="min-w-0 flex-1">
                         <p className="text-[15px] font-semibold">{s.title}</p>
-                        <p className="text-sm text-[#5d6a73]">
+                        <p className="text-sm leading-6 text-[#5d6a73]">
                           {pending.length === 0
                             ? "Tudo respondido"
                             : `Em branco: ${pending.map((q) => q.title.replace(/\?$/, "")).slice(0, 3).join("; ")}${pending.length > 3 ? ` e mais ${pending.length - 3}` : ""}`}
                         </p>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <span className={cn("text-sm tabular-nums", pending.length ? "text-[#8a959c]" : "font-semibold text-emerald-700")}>
-                          {stats.answered}/{stats.total}
-                        </span>
-                        {pending.length > 0 && !readOnly && (
-                          <button type="button" onClick={() => goTo(index)} className="min-h-10 rounded-md px-3 text-sm font-medium text-[#8a6a2f] hover:bg-[#f8f0e5]">
-                            Completar
-                          </button>
-                        )}
-                      </div>
+                      <span className="text-sm text-[#5d6a73] tabular-nums">
+                        {stats.answered}/{stats.total}
+                      </span>
+                      {pending.length > 0 && !readOnly && (
+                        <button
+                          type="button"
+                          onClick={() => goTo(index)}
+                          className="min-h-10 rounded-lg px-3 text-sm font-medium text-[#8a6a2f] transition-colors hover:bg-[#f6f1e7] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 focus-visible:outline-none"
+                        >
+                          Completar
+                        </button>
+                      )}
                     </li>
                   );
                 })}
               </ul>
 
               {!readOnly && (
-                <div className="space-y-3">
+                <div className="mt-10 space-y-3">
                   <button
                     type="button"
                     onClick={() => void submit()}
                     disabled={sending || preview}
-                    className="flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-[#101f2e] px-6 text-[15px] font-semibold text-white transition-colors hover:bg-[#1b3446] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                    className="inline-flex min-h-12 items-center gap-2.5 rounded-lg bg-[#101f2e] px-6 text-[15px] font-semibold text-white shadow-[0_8px_20px_-10px_rgba(16,31,46,0.7)] transition-colors hover:bg-[#1b3446] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/50 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {sending ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Send className="size-4 text-[#d5b170]" aria-hidden />}
-                    {submittedAt ? "Enviar de novo com os ajustes" : "Enviar briefing"}
+                    {submitted ? "Enviar de novo com os ajustes" : "Enviar briefing"}
                   </button>
                   {preview && <p className="text-sm text-[#5d6a73]">Na prévia o envio fica desligado.</p>}
                   {sendError && <p className="text-sm text-[#9f2d2d]">{sendError}</p>}
                 </div>
               )}
-            </div>
+            </article>
           )}
 
-          <div className="flex items-center justify-between gap-3 border-t border-[#eadfcb] pt-6">
-            <button
-              type="button"
-              onClick={() => goTo(step - 1)}
-              className="inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-[15px] font-medium text-[#3f4c55] hover:bg-white"
-            >
-              <ArrowLeft className="size-4" aria-hidden />
-              {step === 0 ? "Capa" : "Etapa anterior"}
-            </button>
-            {!isReview && (
+          {!isCover && (
+            <nav aria-label="Navegação entre etapas" className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-[#efe9de] pt-6">
               <button
                 type="button"
-                onClick={() => goTo(step + 1)}
-                className="inline-flex min-h-11 items-center gap-2 rounded-md bg-[#101f2e] px-5 text-[15px] font-semibold text-white transition-colors hover:bg-[#1b3446]"
+                onClick={() => goTo(step - 1)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-[15px] font-medium text-[#2b3a45] transition-colors hover:bg-[#f6f1e7] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/40 focus-visible:outline-none"
               >
-                {step === sections.length - 1 ? "Revisar e enviar" : "Próxima etapa"}
-                <ArrowRight className="size-4 text-[#d5b170]" aria-hidden />
+                <ArrowLeft className="size-4" aria-hidden />
+                {step === 0 ? "Abertura" : sections[step - 1]?.title ?? "Voltar"}
               </button>
-            )}
-          </div>
+              {!isReview && (
+                <button
+                  type="button"
+                  onClick={() => goTo(step + 1)}
+                  className="inline-flex min-h-11 items-center gap-2.5 rounded-lg bg-[#101f2e] px-5 text-[15px] font-semibold text-white transition-colors hover:bg-[#1b3446] focus-visible:ring-[3px] focus-visible:ring-[#d5b170]/50 focus-visible:outline-none"
+                >
+                  {step === sections.length - 1 ? "Revisar e enviar" : sections[step + 1].title}
+                  <ArrowRight className="size-4 text-[#d5b170]" aria-hidden />
+                </button>
+              )}
+            </nav>
+          )}
         </div>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

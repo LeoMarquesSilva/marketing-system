@@ -10,13 +10,14 @@ import {
   MAX_FILE_BYTES,
   MAX_FILES,
   briefingProgress,
+  collectFiles,
+  keepOwnFiles,
   safeFileName,
   sanitizeAnswers,
   type BriefingAnswers,
   type BriefingSection,
   type BriefingStatus,
   type ClientInput,
-  type FilesAnswer,
   type LabBriefingDetail,
   type LabBriefingSummary,
   type LabClient,
@@ -263,9 +264,7 @@ export async function deleteLabClient(id: string): Promise<void> {
 }
 
 function attachmentPaths(answers: BriefingAnswers): string[] {
-  return Object.values(answers).flatMap((value) =>
-    value && typeof value === "object" && "files" in value ? (value as FilesAnswer).files.map((file) => file.path) : []
-  );
+  return collectFiles(answers).map((file) => file.path);
 }
 
 /* ------------------------------------------------------------------ briefings */
@@ -527,13 +526,7 @@ export async function savePublicAnswers(
     throw new LabHttpError("Este briefing foi encerrado e não recebe mais respostas.", 409, "CLOSED");
   }
   const sections = (row.sections as BriefingSection[]) ?? [];
-  const incoming = sanitizeAnswers(sections, patch);
-  const prefix = `briefings/${row.id as string}/`;
-  for (const value of Object.values(incoming)) {
-    if (value && typeof value === "object" && "files" in value) {
-      (value as FilesAnswer).files = (value as FilesAnswer).files.filter((file) => file.path.startsWith(prefix));
-    }
-  }
+  const incoming = keepOwnFiles(sanitizeAnswers(sections, patch), `briefings/${row.id as string}/`);
   const answers = { ...((row.answers as BriefingAnswers) ?? {}), ...incoming };
   const progress = briefingProgress(sections, answers);
   const now = new Date().toISOString();
