@@ -81,6 +81,7 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   { key: "/documentario", label: "Minidocumentário 10 anos (ver e aprovar)", manualOnly: true },
   { key: "/documentario/editar", label: "Minidocumentário 10 anos · editar, gravar e subir acervo", manualOnly: true },
   { key: "/documentario/acervo/enviar", label: "Minidocumentário 10 anos · só subir e catalogar fotos do acervo (junto com “ver e aprovar”)", manualOnly: true },
+  { key: "/lexnextlab", label: "LexNext Lab · clientes, briefings e propostas (nem admin entra sem esta chave)", manualOnly: true },
   { key: "/admin", label: "Configurações", admin: true },
 ];
 
@@ -545,6 +546,21 @@ export function isDocumentarioPath(pathname: string): boolean {
   return pathname === DOCUMENTARIO_KEY || pathname.startsWith(`${DOCUMENTARIO_KEY}/`);
 }
 
+/** LexNext Lab (clientes, briefings e propostas do Lab): chave manual em Usuários. */
+export const LEXNEXTLAB_KEY = "/lexnextlab";
+
+/**
+ * Só quem tem a chave /lexnextlab, inclusive admin (desde 10/12/2026: Samuel, Leonardo
+ * Marques, Vinicius e Felipe). A página pública do briefing (/briefing/<token>) não passa por aqui.
+ */
+export function hasLexNextLabAccess(profile: AccessProfile | null | undefined): boolean {
+  return Boolean(profile?.permissions?.includes(LEXNEXTLAB_KEY));
+}
+
+export function isLexNextLabPath(pathname: string): boolean {
+  return pathname === LEXNEXTLAB_KEY || pathname.startsWith(`${LEXNEXTLAB_KEY}/`);
+}
+
 /**
  * Fora do módulo, o perfil só-PE27 abre apenas a troca de senha e a confirmação da festa
  * de 10 anos (os consultores foram convidados e confirmam pela mesma página da equipe).
@@ -803,6 +819,9 @@ export function canAccessPath(
   if (isPe27OnlyProfile(profile)) {
     return isPe27Path(pathname) || PE27_ONLY_EXTRA_PATHS.includes(pathname);
   }
+
+  // LexNext Lab: só a chave libera (admin sem a chave não entra).
+  if (isLexNextLabPath(pathname)) return hasLexNextLabAccess(profile);
 
   if (pathname === HOME_PATH) return canSeeHome(profile);
 

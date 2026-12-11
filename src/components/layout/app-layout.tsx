@@ -32,6 +32,8 @@ const BARE_LAYOUT_PATHS = [
   "/manuais",
   "/materiais",
   "/briefings",
+  // Briefing do LexNext Lab que o cliente responde por link.
+  "/briefing",
   "/ficha-cadastral",
   "/dress-code",
   "/entregas",

@@ -13,6 +13,8 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Award,
+  Building2,
+  ClipboardPen,
   BookCheck,
   CalendarClock,
   CalendarHeart,
@@ -139,6 +141,8 @@ import {
   isVistagemPath,
   isCollaboratorPhotosManager,
   resolveAllowedSections,
+  hasLexNextLabAccess,
+  isLexNextLabPath,
   type AccessProfile,
 } from "@/lib/access-control";
 import { isContentCollaborator, isContentManager } from "@/lib/content-areas";
@@ -774,6 +778,33 @@ export const NAV_FRONTS: NavFront[] = [
     ],
   },
   {
+    // Braço de tecnologia do escritório vendendo sistemas a outros escritórios e empresas.
+    // Só quem tem a chave /lexnextlab (nem admin sem ela).
+    id: "lexnextlab",
+    label: "LexNext Lab",
+    features: [
+      {
+        id: "lexnextlab-clientes",
+        label: "Clientes do Lab",
+        title: "Clientes",
+        shortLabel: "Lab",
+        icon: Building2,
+        pages: [{ href: "/lexnextlab", label: "Clientes" }],
+      },
+      {
+        // Briefing: o cliente responde por link (/briefing/<token>), sem login. Proposta: PDF enviado + valores.
+        id: "lexnextlab-documentos",
+        label: "Briefings e propostas",
+        shortLabel: "Briefings",
+        icon: ClipboardPen,
+        pages: [
+          { href: "/lexnextlab/briefings", label: "Briefings" },
+          { href: "/lexnextlab/propostas", label: "Propostas" },
+        ],
+      },
+    ],
+  },
+  {
     id: "administracao",
     label: "Administração",
     collapsedByDefault: true,
@@ -860,6 +891,8 @@ const COLLABORATOR_PAGES = new Set([
 export function createNavVisibility(profile: NavProfile | null | undefined, extras: NavExtras = {}): (href: string) => boolean {
   const base = createBaseNavVisibility(profile);
   return (href) => {
+    // LexNext Lab: só a chave libera, inclusive para admin.
+    if (isLexNextLabPath(href)) return hasLexNextLabAccess(profile);
     // Convites da festa: admins e responsáveis por algum convite, até o dia da festa (a tela continua aberta pelo link).
     if (href === CONVITES_FESTA_PATH) {
       return convitesFestaNoMenu() && !isPe27OnlyProfile(profile) && (isAdminRole(profile) || extras.festaConvites === true);
