@@ -322,7 +322,10 @@ export function DialogoConferencia({
         setResponsavel((atual) => atual || lida.responsavel || "");
         setRevisor((atual) => atual || lida.revisor || "");
         setCapa((atual) => ({ ...lida.doCadastro, ...atual }));
-        setVincular((atual) => (atual === null ? Boolean(lida.vinculo) : atual));
+        // Marcado quando dá para ligar: o principal tem pasta, está nesta entrada (abre antes) ou já está vinculado.
+        setVincular((atual) =>
+          atual === null ? Boolean(lida.vinculo && (lida.vinculo.pastaDoPrincipal || lida.vinculo.linhaDoPrincipal || lida.vinculo.confirmado)) : atual
+        );
         setPrincipal((atual) => atual || lida.vinculo?.principal || "");
         setTipoVinculo((atual) => atual || lida.vinculo?.tipo || "incidente");
         // Os campos que a IA leu vêm marcados para aprovar; o resto (acordos, pagamentos, partes) a pessoa escolhe.
@@ -524,7 +527,11 @@ export function DialogoConferencia({
               {conferencia.vinculo ? (
                 <p className="text-xs text-muted-foreground">
                   {conferencia.vinculo.confirmado ? "Já vinculado no cadastro" : "Sugerido"}: {conferencia.vinculo.motivo}
-                  {conferencia.vinculo.linhaDoPrincipal ? ` O principal é a linha ${conferencia.vinculo.linhaDoPrincipal} desta entrada.` : ""}
+                  {conferencia.vinculo.linhaDoPrincipal
+                    ? ` O principal é a linha ${conferencia.vinculo.linhaDoPrincipal} desta entrada.`
+                    : conferencia.vinculo.pastaDoPrincipal
+                      ? ""
+                      : ` O principal (${conferencia.vinculo.principal}) não tem pasta no VIOS: marque só se a pasta dele for aberta antes.`}
                 </p>
               ) : null}
               {vincular ? (
