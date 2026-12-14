@@ -132,6 +132,14 @@ describe("visibilidade por perfil", () => {
     );
   });
 
+  it("Gestão de Prazos aparece no menu da Insolvência, com ou sem chaves marcadas, e não no das outras áreas", () => {
+    const tela = "/operacoes-legais/gestao-prazos";
+    expect(visibleHrefs({ role: null, permissions: null, department: "Insolvência" })).toContain(tela);
+    expect(visibleHrefs({ role: null, permissions: ["/eventos"], department: "Insolvência" })).toContain(tela);
+    expect(visibleHrefs({ role: null, permissions: null, department: "Trabalhista" })).not.toContain(tela);
+    expect(visibleHrefs({ role: null, permissions: ["/operacoes-legais/vistagem"], department: "Trabalhista" })).not.toContain(tela);
+  });
+
   it("Central de Solicitações: o advogado só solicita e acompanha; Pendências e Check são de quem tem a chave", () => {
     const advogado = { role: null, permissions: null, department: "Trabalhista" };
     const centralDoAdvogado = buildNav(advogado)

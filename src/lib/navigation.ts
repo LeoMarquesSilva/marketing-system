@@ -12,6 +12,7 @@
 
 import type { LucideIcon } from "lucide-react";
 import {
+  AlarmClock,
   Award,
   Building2,
   ClipboardPen,
@@ -100,6 +101,9 @@ import {
   isPastasPath,
   canSeeMalaDiretaPath,
   isMalaDiretaPath,
+  GESTAO_PRAZOS_KEY,
+  hasGestaoPrazosAccess,
+  isGestaoPrazosPath,
   MALA_DIRETA_KEY,
   MALA_DIRETA_NOVA_PATH,
   MALA_DIRETA_CONFERENCIA_PATH,
@@ -717,6 +721,15 @@ export const NAV_FRONTS: NavFront[] = [
         configuracoes: { href: MALA_DIRETA_MODELOS_PATH, label: "Modelos" },
       },
       {
+        // Gestão de Prazos: a planilha "FATAIS e D-1" da Insolvência. Os prazos vêm do VIOS, o jurídico preenche o andamento e
+        // quem acompanha vê cada mudança na hora.
+        id: "gestao-prazos",
+        label: "Gestão de Prazos",
+        shortLabel: "Prazos",
+        icon: AlarmClock,
+        pages: [{ href: GESTAO_PRAZOS_KEY, label: "Fatais e D-1" }],
+      },
+      {
         // Cadastro único de pessoas (clientes, partes, sócios, fiadores, advogados), usado por Processos.
         id: "cadastro-pessoas",
         label: "Pessoas",
@@ -947,6 +960,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
       if (isPautaPath(href)) return hasPautaAccess(profile);
       if (isPastasPath(href)) return canSeePastasPath(profile, href);
       if (isMalaDiretaPath(href)) return canSeeMalaDiretaPath(profile, href);
+      if (isGestaoPrazosPath(href)) return hasGestaoPrazosAccess(profile);
       if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
       if (href.startsWith("/operacoes-legais")) return hasOperacoesLegaisAccess(profile);
       if (href === "/icp") return hasIcpAccess(profile);
@@ -972,6 +986,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
       // Advogado sem nenhuma chave marcada também pede abertura de pasta (pela área).
       if (isPastasPath(href)) return canSeePastasPath(profile, href);
       if (isMalaDiretaPath(href)) return canSeeMalaDiretaPath(profile, href);
+      if (isGestaoPrazosPath(href)) return hasGestaoPrazosAccess(profile);
       if (href === "/rh/ferias") return feriasView;
       if (href === "/conteudo/gustavo") return gustavo;
       if (href === TEAM_POSTS_PATH) return teamPosts;
@@ -991,6 +1006,7 @@ function createBaseNavVisibility(profile: NavProfile | null | undefined): (href:
     if (isPautaPath(href)) return hasPautaAccess(profile);
     if (isPastasPath(href)) return canSeePastasPath(profile, href);
     if (isMalaDiretaPath(href)) return canSeeMalaDiretaPath(profile, href);
+    if (isGestaoPrazosPath(href)) return hasGestaoPrazosAccess(profile);
     if (isDocumentarioPath(href)) return hasDocumentarioAccess(profile);
     if (href.startsWith("/operacoes-legais/")) return hasOperacoesLegaisAccess(profile);
     switch (href) {

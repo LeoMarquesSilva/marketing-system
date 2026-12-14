@@ -61,6 +61,7 @@ export const ACCESS_SECTIONS: AccessSection[] = [
   { key: "/operacoes-legais/pauta", label: "Pauta de Audiências (distribuição, troca de titular e backup)", manualOnly: true },
   { key: "/operacoes-legais/pastas", label: "Central de Solicitações · controladoria (Pendências e Check)", manualOnly: true },
   { key: "/operacoes-legais/mala-direta", label: "Mala Direta · controladoria (validar, SharePoint, protocolo e modelos)", manualOnly: true },
+  { key: "/operacoes-legais/gestao-prazos", label: "Gestão de Prazos · acompanhamento (marca o que conta como fatal e confere com o VIOS)", manualOnly: true },
   { key: "/operacoes-legais/planner", label: "Planner de Operações Legais", manualOnly: true },
   { key: "/eventos", label: "Gestão de eventos" },
   { key: "/facilities", label: "Gestão de Fornecedores e Prestadores de Serviços (Facilities)", manualOnly: true },
@@ -122,6 +123,11 @@ export const MALA_DIRETA_NOVA_PATH = "/operacoes-legais/mala-direta/nova";
 export const MALA_DIRETA_CONFERENCIA_PATH = "/operacoes-legais/mala-direta/conferencia";
 /** Modelos (.docx): só a controladoria. */
 export const MALA_DIRETA_MODELOS_PATH = "/operacoes-legais/mala-direta/modelos";
+/**
+ * Gestão de Prazos (FATAIS e D-1 da Insolvência): a Insolvência abre e preenche as colunas do jurídico; a chave é de quem
+ * acompanha ("Computável como fatal?" e conferir com o VIOS na hora).
+ */
+export const GESTAO_PRAZOS_KEY = "/operacoes-legais/gestao-prazos";
 export const OPS_PLANNER_KEY = "/operacoes-legais/planner";
 export const TEAM_SURVEYS_KEY = "/operacoes-legais/pesquisas";
 export const ICP_KEY = "/icp";
@@ -678,6 +684,24 @@ export function canSeeMalaDiretaPath(profile: AccessProfile | null | undefined, 
   return canRequestMalaDireta(profile);
 }
 
+/** Gestão de Prazos, quem acompanha: admin ou liberação manual em Usuários. */
+export function acompanhaGestaoPrazos(profile: AccessProfile | null | undefined): boolean {
+  if (!profile) return false;
+  if (isAdminRole(profile)) return true;
+  return Boolean(profile.permissions?.includes(GESTAO_PRAZOS_KEY));
+}
+
+/** Abre e preenche a Gestão de Prazos: quem acompanha e a Insolvência (a mesma regra da política gestao_prazos_pode_ver). */
+export function hasGestaoPrazosAccess(profile: AccessProfile | null | undefined): boolean {
+  if (acompanhaGestaoPrazos(profile)) return true;
+  const departamento = (profile?.department ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  return departamento === "insolvencia";
+}
+
+export function isGestaoPrazosPath(pathname: string): boolean {
+  return pathname === GESTAO_PRAZOS_KEY || pathname.startsWith(`${GESTAO_PRAZOS_KEY}/`);
+}
+
 /** Painel de Vistagem e agendamento: admin ou liberação manual em Usuários. */
 export function hasVistagemAccess(profile: AccessProfile | null | undefined): boolean {
   if (!profile) return false;
@@ -899,6 +923,10 @@ export function canAccessPath(
 
   if (isPastasPath(pathname)) {
     return canSeePastasPath(profile, pathname);
+  }
+
+  if (isGestaoPrazosPath(pathname)) {
+    return hasGestaoPrazosAccess(profile);
   }
 
   if (isPe27Path(pathname)) {

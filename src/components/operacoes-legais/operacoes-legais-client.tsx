@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
-import { CalendarCheck, CalendarClock, FileSpreadsheet, FileStack, FolderPlus, Gavel, LoaderCircle, Scale, SquareKanban, StickyNote, Tags } from "lucide-react";
+import { AlarmClock, CalendarCheck, CalendarClock, FileSpreadsheet, FileStack, FolderPlus, Gavel, LoaderCircle, Scale, SquareKanban, StickyNote, Tags } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import { hasOperacoesLegaisAccess } from "@/lib/access-control";
 
@@ -32,6 +32,12 @@ const MODULES = [
     description: "Petição em massa (substabelecimento, renúncia…): o jurídico confere os processos, a controladoria valida e salva no SharePoint.",
     icon: FileStack,
     href: "/operacoes-legais/mala-direta",
+  },
+  {
+    title: "Gestão de Prazos",
+    description: "Fatais e D-1 da Insolvência: os prazos vêm do VIOS, o jurídico preenche e o acompanhamento é ao vivo.",
+    icon: AlarmClock,
+    href: "/operacoes-legais/gestao-prazos",
   },
   {
     title: "Planner de Operações Legais",

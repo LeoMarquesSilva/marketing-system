@@ -1,0 +1,70 @@
+"use client";
+
+import { useEffect, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { LoaderCircle } from "lucide-react";
+import { useAuth } from "@/contexts/auth-context";
+import { hasGestaoPrazosAccess } from "@/lib/access-control";
+import { authFetch } from "@/lib/auth-fetch";
+
+const BASE = "/api/operacoes-legais/gestao-prazos";
+
+async function ler<T>(resposta: Response): Promise<T> {
+  const corpo = (await resposta.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!resposta.ok) throw new Error(corpo?.error ?? "Não foi possível concluir a operação.");
+  return corpo as T;
+}
+
+export const prazosApi = {
+  get: async <T,>(caminho = "") => ler<T>(await authFetch(`${BASE}${caminho}`)),
+  post: async <T,>(caminho: string) => ler<T>(await authFetch(`${BASE}${caminho}`, { method: "POST" })),
+  patch: async <T,>(caminho: string, corpo: unknown) =>
+    ler<T>(await authFetch(`${BASE}${caminho}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })),
+};
+
+export function mensagemDeErro(erro: unknown): string {
+  return erro instanceof Error ? erro.message : "Não foi possível concluir a operação.";
+}
+
+export function AcessoGestaoPrazos({ children }: { children: ReactNode }) {
+  const { user, profile, loading } = useAuth();
+  const router = useRouter();
+  const permitido = Boolean(user) && hasGestaoPrazosAccess(profile);
+  useEffect(() => {
+    if (!loading && !permitido) router.replace("/");
+  }, [loading, permitido, router]);
+  if (loading || !permitido) {
+    return (
+      <div className="flex min-h-[48vh] items-center justify-center">
+        <LoaderCircle className="size-6 animate-spin text-muted-foreground" aria-label="Carregando" />
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+const FUSO_MS = 3 * 60 * 60 * 1000;
+
+/** "14/12 às 10:32" */
+export function quando(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const t = new Date(Date.parse(iso) - FUSO_MS).toISOString();
+  return `${t.slice(8, 10)}/${t.slice(5, 7)} às ${t.slice(11, 16)}`;
+}
+
+/** "11/12" */
+export function diaMes(iso: string | null | undefined): string {
+  return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "";
+}
+
+/** "segunda-feira, 14/12/2026" */
+export function diaPorExtenso(iso: string): string {
+  const semana = new Date(`${iso}T12:00:00Z`).toLocaleDateString("pt-BR", { weekday: "long", timeZone: "UTC" });
+  return `${semana}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+/** "Maria Souza Lima" → "Maria Lima": cabe na coluna e não confunde os homônimos de primeiro nome. */
+export function nomeCurto(nome: string): string {
+  const partes = nome.trim().split(/\s+/);
+  return partes.length > 2 ? `${partes[0]} ${partes[partes.length - 1]}` : nome.trim();
+}

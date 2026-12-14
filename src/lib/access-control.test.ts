@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACCESS_PRESETS,
+  acompanhaGestaoPrazos,
   canAccessPath,
   canRequestPastas,
   canSeeTeamPosts,
@@ -479,6 +480,19 @@ describe("tela inicial e dashboard de marketing", () => {
     expect(canAccessPath({ role: null, permissions: null, department: "Trabalhista" }, "/")).toBe(true);
     expect(canAccessPath({ role: "designer", permissions: null }, "/")).toBe(true);
     expect(canAccessPath({ role: null, permissions: ["/pe27"] }, "/")).toBe(false);
+  });
+
+  it("Gestão de Prazos: a Insolvência abre e preenche; acompanhar é da chave; as outras áreas ficam de fora", () => {
+    const tela = "/operacoes-legais/gestao-prazos";
+    const insolvencia = { role: null, permissions: ["/eventos"], department: "Insolvência" };
+    const comChave = { role: null, permissions: [tela], department: "Operações Legais" };
+    expect(canAccessPath(insolvencia, tela)).toBe(true);
+    expect(acompanhaGestaoPrazos(insolvencia)).toBe(false);
+    expect(canAccessPath(comChave, tela)).toBe(true);
+    expect(acompanhaGestaoPrazos(comChave)).toBe(true);
+    expect(canAccessPath({ role: "admin" }, tela)).toBe(true);
+    expect(canAccessPath({ role: null, permissions: ["/operacoes-legais/vistagem"], department: "Trabalhista" }, tela)).toBe(false);
+    expect(isManualOnlyKey(tela)).toBe(true);
   });
 
   it("todo mundo entra pela tela inicial; o perfil só-PE27, pelo módulo", () => {
