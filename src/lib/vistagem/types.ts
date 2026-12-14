@@ -3,6 +3,7 @@ import type { AlteracaoDaVistagem } from "./alterar-vistagem";
 import type { ContagemPrazo } from "./dias-uteis";
 import type { TarefaNoVios } from "./fila-vios";
 import type { FluxoDaTarefa } from "./fluxo-vios";
+import type { PublicacoesNoProcesso } from "./mesmo-processo";
 import type { ResultadoSugestao, SugestaoIa } from "./sugestao-ia";
 import type { SugestaoTriagem } from "./sugestao-triagem";
 import type { PastaSioe, Pendencia } from "./triagem";
@@ -175,6 +176,8 @@ export interface PublicacaoResumo {
   centralErro: string | null;
   /** Sem pasta no VIOS: dados sugeridos (processo citado, parte cliente ou IA) para a controladoria conferir. */
   sugestaoTriagem: SugestaoTriagem | null;
+  /** Mais de uma publicação do processo na mesma data (só a fila do jurídico e o detalhe trazem); null se for a única. */
+  noProcesso?: PublicacoesNoProcesso | null;
   teor: string;
   /** true quando `teor` foi encurtado na listagem. */
   teorResumido: boolean;

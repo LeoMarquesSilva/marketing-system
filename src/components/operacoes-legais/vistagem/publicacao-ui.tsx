@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronRight, FileText, ShieldAlert } from "lucide-react";
+import { ChevronRight, Files, FileText, ShieldAlert } from "lucide-react";
 import { authFetch } from "@/lib/auth-fetch";
+import { explicacaoNoProcesso, rotuloNoProcesso } from "@/lib/vistagem/mesmo-processo";
 import type { Pendencia } from "@/lib/vistagem/triagem";
 import type { PublicacaoResumo, PublicacaoStatus } from "@/lib/vistagem/types";
 import { LogoGrupo, SeloArea } from "./marcas";
@@ -91,6 +92,27 @@ export function DadosPasta({ publicacao }: { publicacao: PublicacaoResumo }) {
 export function StatusPublicacao({ status }: { status: PublicacaoStatus }) {
   const info = STATUS[status] ?? { rotulo: status, tom: "neutro" as const };
   return <Selo tom={info.tom}>{info.rotulo}</Selo>;
+}
+
+/** "2 publicações neste processo": há outra do mesmo processo na mesma data, e não é duplicidade. Sem outra, nada. */
+export function SeloNoProcesso({ publicacao }: { publicacao: PublicacaoResumo }) {
+  if (!publicacao.noProcesso) return null;
+  return (
+    <Selo tom="processo" icone={Files} titulo={explicacaoNoProcesso(publicacao.noProcesso, formatarData(publicacao.dataPublicacao))}>
+      {rotuloNoProcesso(publicacao.noProcesso)}
+    </Selo>
+  );
+}
+
+/** Na publicação aberta: o selo acima com a explicação por escrito ao lado. */
+export function AvisoNoProcesso({ publicacao }: { publicacao: PublicacaoResumo }) {
+  if (!publicacao.noProcesso) return null;
+  return (
+    <div className="space-y-1.5 rounded-md border border-[#47cdd0]/60 bg-[#e8f8f8] px-3 py-2">
+      <SeloNoProcesso publicacao={publicacao} />
+      <p className="text-xs leading-relaxed text-[#183f50]">{explicacaoNoProcesso(publicacao.noProcesso, formatarData(publicacao.dataPublicacao))}</p>
+    </div>
+  );
 }
 
 /** Classificação eSocial dada pelo jurídico (Trabalhista); não vai para o VIOS. */

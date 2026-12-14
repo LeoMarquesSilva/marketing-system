@@ -90,6 +90,7 @@ import { ehCienciaNf, linhasParaFila, modoDaPublicacao, podeTerGravadoNoVios, re
 import { avisarErrosDoRobo } from "./aviso-erro-robo-server";
 import { LIMITE_TRECHO_SINTESE, materiasDaLista, precisaDeMateria, precisaDeSistema, sistemaDaLista } from "./dados-processo";
 import { mascararCnj } from "./processo";
+import { FORA_DA_CONTAGEM, digitosDoProcesso, publicacoesNoProcesso, type LinhaDoProcesso, type PublicacoesNoProcesso } from "./mesmo-processo";
 import { buscarPastaPorCi, cadastroDaPasta, semMateria, semSistema, sinteseECadastroDaPasta, type CadastroDaPasta } from "./sioe";
 import { ESCRITORIOS, ehPastaDeAtendimento, tipoDaPastaDaPublicacao, type PastaSioe, type Pendencia } from "./triagem";
 import { montarHistorico, type HistoricoPublicacao } from "./historico";
@@ -413,14 +414,13 @@ export async function listarFilaJuridico(
   }
   const linhas = (data ?? []) as PublicacaoRow[];
   const devolvidas = linhas.filter((row) => row.devolvido_em);
-  const [devolucoes, nomes] = devolvidas.length
-    ? await Promise.all([
-        devolucoesDasPublicacoes(devolvidas.map((row) => row.id)),
-        nomesDosUsuarios(devolvidas.map((row) => row.vistado_por)).catch(() => new Map<string, string>()),
-      ])
-    : [new Map<string, DevolucaoDaPublicacao>(), new Map<string, string>()];
+  const [devolucoes, nomes, noProcesso] = await Promise.all([
+    devolucoesDasPublicacoes(devolvidas.map((row) => row.id)),
+    nomesDosUsuarios(devolvidas.map((row) => row.vistado_por)).catch(() => new Map<string, string>()),
+    publicacoesDoMesmoProcesso(linhas),
+  ]);
   const publicacoes = linhas.map((row) => {
-    const resumo = publicacaoResumo(row, 600);
+    const resumo = { ...publicacaoResumo(row, 600), noProcesso: noProcesso.get(row.id) ?? null };
     if (!row.devolvido_em) return resumo;
     return {
       ...resumo,
@@ -429,6 +429,46 @@ export async function listarFilaJuridico(
     };
   });
   return { publicacoes, porEscritorio };
+}
+
+/**
+ * Etiqueta "2 publicações neste processo": as do mesmo processo na mesma data, por id da publicação. É só um aviso: se
+ * a consulta falhar, a Vistagem abre sem ele.
+ */
+async function publicacoesDoMesmoProcesso(
+  linhas: Pick<PublicacaoRow, "numero_processo" | "data_publicacao">[]
+): Promise<Map<string, PublicacoesNoProcesso>> {
+  const processos = [...new Set(linhas.flatMap((row) => digitosDoProcesso(row.numero_processo) ?? []))];
+  const datas = [...new Set(linhas.flatMap((row) => row.data_publicacao ?? []))];
+  if (!processos.length || !datas.length) return new Map();
+  try {
+    const lotes = Array.from({ length: Math.ceil(processos.length / 200) }, (_, i) => processos.slice(i * 200, (i + 1) * 200));
+    const respostas = await Promise.all(
+      lotes.map((lote) =>
+        admin()
+          .from("vistagem_publicacoes")
+          .select("id, processo_digitos, data_publicacao, status, vistado_por")
+          .in("processo_digitos", lote)
+          .in("data_publicacao", datas)
+          .not("status", "in", `(${FORA_DA_CONTAGEM.join(",")})`)
+          .limit(1000)
+      )
+    );
+    const achadas = respostas.flatMap(({ data, error }) => {
+      if (error) throw new Error(error.message);
+      return (data ?? []) as LinhaDoProcesso[];
+    });
+    const repetidas = publicacoesNoProcesso(achadas, new Map());
+    // Cada processo com uma só (o caso comum): nem busca os nomes de quem vistou.
+    if (!repetidas.size) return repetidas;
+    const nomes = await nomesDosUsuarios(achadas.filter((row) => repetidas.has(row.id)).map((row) => row.vistado_por)).catch(
+      () => new Map<string, string>()
+    );
+    return publicacoesNoProcesso(achadas, nomes);
+  } catch (erro) {
+    console.error("[vistagem] publicações do mesmo processo", erro instanceof Error ? erro.message : erro);
+    return new Map();
+  }
 }
 
 interface DevolucaoDaPublicacao {
@@ -602,7 +642,7 @@ export async function obterVistagem(
   }
   let fluxosErro: string | null = null;
   let sinteseErro: string | null = null;
-  const [inconsistencias, feriados, pastaVios, arvore, daPasta, sintesesPedidas, cargos, materiasVios, sistemasVios] = await Promise.all([
+  const [inconsistencias, feriados, pastaVios, arvore, daPasta, sintesesPedidas, cargos, materiasVios, sistemasVios, noProcesso] = await Promise.all([
     inconsistenciasPorPublicacao([id]),
     carregarFeriados().catch(() => [] as string[]),
     publicacao.pasta_ci ? buscarPastasVios([publicacao.pasta_ci]) : Promise.resolve(new Map<string, { vinculo: string | null; auxiliarSigla: string | null }>()),
@@ -640,6 +680,7 @@ export async function obterVistagem(
           return [] as MateriaVios[];
         })
       : Promise.resolve([] as MateriaVios[]),
+    previa ? Promise.resolve(new Map<string, PublicacoesNoProcesso>()) : publicacoesDoMesmoProcesso([publicacao]),
   ]);
   const sintese = daPasta?.sintese ?? null;
   // Feriados do VIOS do processo e o nome de cada feriado, para o calendário barrar o dia e mostrar qual é.
@@ -661,7 +702,7 @@ export async function obterVistagem(
   );
   const fluxos = catalogo && arvore ? fluxosDoCatalogo(catalogo, arvoreDaPublicacao(arvore, areas, publicacao)) : {};
   return {
-    publicacao: publicacaoResumo(publicacao, null),
+    publicacao: { ...publicacaoResumo(publicacao, null), noProcesso: noProcesso.get(id) ?? null },
     agendamentos: agendamentos.get(id) ?? [],
     inconsistencias: inconsistencias.get(id) ?? [],
     sintese,

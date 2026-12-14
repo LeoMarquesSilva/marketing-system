@@ -209,7 +209,7 @@ export function Indicador({
 
 /* --------------------------------------------------------------- selos */
 
-export type TomSelo = "neutro" | "marca" | "escuro" | "perigo" | "alerta" | "sucesso" | "ia" | "etiqueta";
+export type TomSelo = "neutro" | "marca" | "escuro" | "perigo" | "alerta" | "sucesso" | "ia" | "etiqueta" | "processo";
 
 const TOM_SELO: Record<TomSelo, string> = {
   neutro: "bg-slate-100 text-slate-700 ring-slate-200",
@@ -222,6 +222,8 @@ const TOM_SELO: Record<TomSelo, string> = {
   ia: "bg-[#eeedf5] text-[#48466e] ring-[#48466e]/15",
   // Etiqueta da pasta em destaque (RC-Insolvência): o índigo cheio, que é tom de categoria e não de estado.
   etiqueta: "bg-[#48466e] text-white ring-[#48466e]",
+  // Mais de uma publicação no mesmo processo: o ciano cheio da marca, que nenhum outro selo usa.
+  processo: "bg-[#47cdd0] text-[#10293a] ring-[#47cdd0]",
 };
 
 /** Ícone da etiqueta em destaque nas opções do filtro, na mesma cor do selo. */
