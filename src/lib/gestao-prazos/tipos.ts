@@ -54,6 +54,8 @@ export interface ListaDoDia {
   viosLidoEm: string | null;
   /** Nomes da Insolvência para "Responsável pela Revisão". */
   pessoas: string[];
+  /** Foto pela chave do nome (chaveNome); só quem tem. */
+  fotos: Record<string, string>;
   eu: string;
   /** Marca "Computável como fatal?" e confere com o VIOS na hora. */
   acompanha: boolean;

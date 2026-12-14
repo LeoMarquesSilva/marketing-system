@@ -2,6 +2,7 @@ import "server-only";
 
 import { hojeEmBrasilia, somarDias } from "@/lib/audiencias/agenda";
 import { loadEhDiaUtil } from "@/lib/ops-planner/business-days-server";
+import { pessoasPorNome } from "@/lib/vistagem/pessoas-server";
 import { sama } from "@/lib/vistagem/sama";
 import { AREAS_DA_INSOLVENCIA, PROTOCOLAR, cisAnteriores, herdar, linhaDoVios, montarListas, mudouNoVios, precisaConferir, type PreenchimentoAnterior, type TarefaVios } from "./montar";
 import { GestaoPrazosError, db, exigirQueAcompanha, falhou, type Ator } from "./server";
@@ -122,6 +123,17 @@ async function pessoasDaInsolvencia(): Promise<string[]> {
   return (data ?? []).map((u) => String(u.name ?? "").trim()).filter(Boolean);
 }
 
+/** As fotos do RH e dos usuários, pelo nome. Se a leitura falhar, a tela mostra as iniciais. */
+async function fotosDe(prazos: PrazoDoDia[], equipe: string[]): Promise<Record<string, string>> {
+  const nomes = prazos.flatMap((p) => [...p.responsaveisProtocolo, p.revisorVios, p.responsavelRevisao, p.atualizadoPor]);
+  try {
+    return (await pessoasPorNome([...nomes, ...equipe])).fotos;
+  } catch (e) {
+    console.error("[gestao-prazos] fotos", e);
+    return {};
+  }
+}
+
 /** A lista de um dia (sem `dia`: hoje ou, fora de dia útil, o último com lista). A de hoje é montada na primeira abertura. */
 export async function lerDia(pedido: string | null, ator: Ator): Promise<ListaDoDia> {
   if (pedido && !DIA.test(pedido)) throw new GestaoPrazosError("Dia inválido.");
@@ -136,6 +148,7 @@ export async function lerDia(pedido: string | null, ator: Ator): Promise<ListaDo
   }
   const dia = pedido ?? (dias.some((d) => d.dia === hoje) ? hoje : (dias[0]?.dia ?? hoje));
   const [prazos, pessoas] = await Promise.all([prazosEntre(dia, dia), pessoasDaInsolvencia()]);
+  const fotos = await fotosDe(prazos, [...pessoas, ator.nome]);
   const registro = dias.find((d) => d.dia === dia);
   return {
     dia,
@@ -145,6 +158,7 @@ export async function lerDia(pedido: string | null, ator: Ator): Promise<ListaDo
     antigos: ator.acompanha ? (registro?.antigos ?? []) : [],
     viosLidoEm: registro?.vios_lido_em ?? null,
     pessoas,
+    fotos,
     eu: ator.nome,
     acompanha: ator.acompanha,
   };

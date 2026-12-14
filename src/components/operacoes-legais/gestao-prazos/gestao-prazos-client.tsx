@@ -7,12 +7,14 @@ import { Button } from "@/components/ui/button";
 import { hojeEmBrasilia } from "@/lib/audiencias/agenda";
 import { pendente, semPreenchimento, type CampoEditavel, type ListaDoDia, type PrazoDoDia, type Quadro } from "@/lib/gestao-prazos/tipos";
 import { cn } from "@/lib/utils";
-import { linkTarefaVios } from "@/lib/vistagem/vios-links";
+import { chaveNome } from "@/lib/vistagem/agendamento";
+import { CiDoVios } from "../pauta/comum";
+import { AvatarPessoa } from "../vistagem/combobox-busca";
 import { Seletor, SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
-import { Aviso, BarraAba, Busca, CabecalhoLista, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio } from "../vistagem/ui";
+import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio } from "../vistagem/ui";
 import { AcessoGestaoPrazos, diaMes, diaPorExtenso, mensagemDeErro, prazosApi, quando } from "./comum";
 import { HistoricoDialog } from "./historico-dialog";
-import { COLUNAS_D1, COLUNAS_FATAIS, LinhaPrazo, type Preencher } from "./linha-prazo";
+import { LinhaPrazo, TabelaDePrazos, type Preencher } from "./linha-prazo";
 import { usePrazosAoVivo, type EstadoAoVivo } from "./use-prazos-ao-vivo";
 
 interface Cartao {
@@ -180,6 +182,7 @@ function Gestao() {
   }
 
   const prazos = useMemo(() => dados?.prazos ?? [], [dados]);
+  const fotos = dados?.fotos;
 
   const pessoas = useMemo<OpcaoSeletor[]>(() => {
     const contagem = new Map<string, number>();
@@ -187,8 +190,13 @@ function Gestao() {
       const nomes = new Set([...p.responsaveisProtocolo, ...(p.responsavelRevisao ? [p.responsavelRevisao] : [])]);
       for (const nome of nomes) contagem.set(nome, (contagem.get(nome) ?? 0) + 1);
     }
-    return [...contagem].sort(([a], [b]) => a.localeCompare(b, "pt-BR")).map(([nome, n]) => ({ valor: nome, rotulo: nome, contagem: n }));
-  }, [prazos]);
+    return [...contagem].sort(([a], [b]) => a.localeCompare(b, "pt-BR")).map(([nome, n]) => ({
+      valor: nome,
+      rotulo: nome,
+      icone: <AvatarPessoa nome={nome} foto={fotos?.[chaveNome(nome)]} className="size-5" />,
+      contagem: n,
+    }));
+  }, [prazos, fotos]);
 
   // Os cartões contam o que sobra da busca e da pessoa; o cartão escolhido filtra a lista.
   const daBusca = useMemo(() => {
@@ -277,10 +285,7 @@ function Gestao() {
           <ul className="space-y-0.5">
             {dados.antigos.map((a) => (
               <li key={a.ci}>
-                <a href={linkTarefaVios(a.ci)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-                  CI {a.ci}
-                </a>
-                , protocolar era {diaMes(a.data)}: {[a.tarefa, a.carteira].filter(Boolean).join(" · ")}
+                CI <CiDoVios ci={a.ci} />, protocolar era {diaMes(a.data)}: {[a.tarefa, a.carteira].filter(Boolean).join(" · ")}
               </li>
             ))}
           </ul>
@@ -332,6 +337,9 @@ function Gestao() {
             Limpar filtros
           </Button>
         ) : null}
+        <span className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
+          <CircleCheck className="size-3 text-emerald-700" aria-hidden /> já tem baixa no VIOS
+        </span>
       </div>
 
       <div className={cn("space-y-4 transition-opacity duration-150", carregando && "opacity-60")} aria-busy={carregando}>
@@ -343,6 +351,7 @@ function Gestao() {
             total={prazos.filter((p) => p.quadro === quadro).length}
             prazos={visiveis.filter((p) => p.quadro === quadro)}
             pessoas={dados.pessoas}
+            fotos={dados.fotos}
             acompanha={dados.acompanha}
             destacados={destacados}
             preencher={preencher}
@@ -351,7 +360,7 @@ function Gestao() {
         ))}
       </div>
 
-      {historico ? <HistoricoDialog prazo={historico} aoFechar={() => setHistorico(null)} /> : null}
+      {historico ? <HistoricoDialog prazo={historico} fotos={dados.fotos} aoFechar={() => setHistorico(null)} /> : null}
     </div>
   );
 }
@@ -377,9 +386,9 @@ const TEXTO: Record<Quadro, { titulo: string; descricao: (dia: string) => string
     titulo: "Fatais",
     descricao: () => "Passaram da data de protocolar e continuavam abertos no VIOS.",
     vazio: "Nenhum prazo passou da data de protocolar.",
-    faixa: "border-l-4 border-l-red-600",
+    faixa: "bg-red-700",
   },
-  d1: { titulo: "D-1", descricao: (dia) => `Protocolar em ${diaMes(dia)}.`, vazio: "Nenhum prazo para protocolar neste dia.", faixa: "border-l-4 border-l-[#48466e]" },
+  d1: { titulo: "D-1", descricao: (dia) => `Protocolar em ${diaMes(dia)}.`, vazio: "Nenhum prazo para protocolar neste dia.", faixa: "bg-[#6f2a68]" },
 };
 
 function QuadroDePrazos({
@@ -388,6 +397,7 @@ function QuadroDePrazos({
   total,
   prazos,
   pessoas,
+  fotos,
   acompanha,
   destacados,
   preencher,
@@ -398,6 +408,7 @@ function QuadroDePrazos({
   total: number;
   prazos: PrazoDoDia[];
   pessoas: string[];
+  fotos: Record<string, string>;
   acompanha: boolean;
   destacados: ReadonlySet<string>;
   preencher: Preencher;
@@ -406,35 +417,29 @@ function QuadroDePrazos({
   const { titulo, descricao, vazio, faixa } = TEXTO[quadro];
   return (
     <Painel className="@container" aria-labelledby={`quadro-${quadro}`}>
-      <PainelTopo id={`quadro-${quadro}`} titulo={titulo} descricao={descricao(dia)} className={faixa}>
-        <Selo tom={quadro === "fatal" && total ? "perigo" : "neutro"}>{prazos.length === total ? `${total} ${total === 1 ? "prazo" : "prazos"}` : `${prazos.length} de ${total}`}</Selo>
+      <PainelTopo
+        id={`quadro-${quadro}`}
+        titulo={titulo}
+        descricao={descricao(dia)}
+        className={cn("border-b-0 py-2 [&_h2]:text-base [&_h2]:text-white [&_p]:text-white/85", faixa)}
+      >
+        <Selo>{prazos.length === total ? `${total} ${total === 1 ? "prazo" : "prazos"}` : `${prazos.length} de ${total}`}</Selo>
       </PainelTopo>
       {prazos.length ? (
-        <>
-          <CabecalhoLista className={cn("hidden gap-x-3 @5xl:grid", quadro === "fatal" ? COLUNAS_FATAIS : COLUNAS_D1)}>
-            <span>Prazo</span>
-            <span>Resp. pelo protocolo</span>
-            <span>Enviado</span>
-            <span>Revisado</span>
-            <span>Protocolado</span>
-            <span>Reagendado / Cancelado</span>
-            <span>Resp. pela revisão</span>
-            {quadro === "fatal" ? <span>Conta como fatal?</span> : null}
-          </CabecalhoLista>
-          <ul className="divide-y divide-[#e6eef0]">
-            {prazos.map((p) => (
-              <LinhaPrazo
-                key={p.id}
-                prazo={p}
-                pessoas={pessoas}
-                acompanha={acompanha}
-                destacado={destacados.has(p.id)}
-                preencher={preencher}
-                abrirHistorico={abrirHistorico}
-              />
-            ))}
-          </ul>
-        </>
+        <TabelaDePrazos quadro={quadro} rotuladaPor={`quadro-${quadro}`}>
+          {prazos.map((p) => (
+            <LinhaPrazo
+              key={p.id}
+              prazo={p}
+              pessoas={pessoas}
+              fotos={fotos}
+              acompanha={acompanha}
+              destacado={destacados.has(p.id)}
+              preencher={preencher}
+              abrirHistorico={abrirHistorico}
+            />
+          ))}
+        </TabelaDePrazos>
       ) : (
         <Vazio icone={CalendarCheck} titulo={total ? "Nenhum prazo com estes filtros." : vazio} />
       )}

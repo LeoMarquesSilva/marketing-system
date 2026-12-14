@@ -4,6 +4,9 @@ import { useEffect, useState } from "react";
 import { History } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ROTULO_CAMPO, rotuloReagendado, type MudancaDoPrazo, type PrazoDoDia } from "@/lib/gestao-prazos/tipos";
+import { chaveNome } from "@/lib/vistagem/agendamento";
+import { CiDoVios } from "../pauta/comum";
+import { AvatarPessoa } from "../vistagem/combobox-busca";
 import { Aviso, Carregando, Vazio } from "../vistagem/ui";
 import { mensagemDeErro, prazosApi, quando } from "./comum";
 
@@ -14,7 +17,7 @@ function legivel(campo: string, valor: string | null): string {
   return campo === "reagendado" ? rotuloReagendado(valor) : valor;
 }
 
-export function HistoricoDialog({ prazo, aoFechar }: { prazo: PrazoDoDia; aoFechar: () => void }) {
+export function HistoricoDialog({ prazo, fotos, aoFechar }: { prazo: PrazoDoDia; fotos: Record<string, string>; aoFechar: () => void }) {
   const [mudancas, setMudancas] = useState<MudancaDoPrazo[] | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   useEffect(() => {
@@ -34,7 +37,7 @@ export function HistoricoDialog({ prazo, aoFechar }: { prazo: PrazoDoDia; aoFech
         <DialogHeader>
           <DialogTitle>Histórico do prazo</DialogTitle>
           <DialogDescription>
-            {prazo.tarefa} · CI {prazo.ci}
+            {prazo.tarefa} · CI <CiDoVios ci={prazo.ci} />
           </DialogDescription>
         </DialogHeader>
         {erro ? (
@@ -50,7 +53,8 @@ export function HistoricoDialog({ prazo, aoFechar }: { prazo: PrazoDoDia; aoFech
                 <p className="text-foreground [overflow-wrap:anywhere]">
                   <span className="font-medium">{ROTULO_CAMPO[m.campo] ?? m.campo}</span>: {legivel(m.campo, m.de)} → {legivel(m.campo, m.para)}
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                  {m.por ? <AvatarPessoa nome={m.por} foto={fotos[chaveNome(m.por)]} className="size-5" /> : null}
                   {m.por ?? "—"}, {quando(m.em)}
                 </p>
               </li>

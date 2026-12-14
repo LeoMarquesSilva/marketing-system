@@ -52,6 +52,13 @@ export function quando(iso: string | null | undefined): string {
   return `${t.slice(8, 10)}/${t.slice(5, 7)} às ${t.slice(11, 16)}`;
 }
 
+/** Coluna estreita: a hora, se foi no próprio dia da lista; senão, o dia. */
+export function horaOuDia(iso: string | null | undefined, dia: string): string {
+  if (!iso) return "";
+  const t = new Date(Date.parse(iso) - FUSO_MS).toISOString();
+  return t.slice(0, 10) === dia ? t.slice(11, 16) : diaMes(t);
+}
+
 /** "11/12" */
 export function diaMes(iso: string | null | undefined): string {
   return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : "";
@@ -61,10 +68,4 @@ export function diaMes(iso: string | null | undefined): string {
 export function diaPorExtenso(iso: string): string {
   const semana = new Date(`${iso}T12:00:00Z`).toLocaleDateString("pt-BR", { weekday: "long", timeZone: "UTC" });
   return `${semana}, ${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-}
-
-/** "Maria Souza Lima" → "Maria Lima": cabe na coluna e não confunde os homônimos de primeiro nome. */
-export function nomeCurto(nome: string): string {
-  const partes = nome.trim().split(/\s+/);
-  return partes.length > 2 ? `${partes[0]} ${partes[partes.length - 1]}` : nome.trim();
 }
