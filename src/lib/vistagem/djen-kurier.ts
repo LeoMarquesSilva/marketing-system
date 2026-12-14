@@ -304,10 +304,10 @@ function contarPorArquivo(publicacoes: PublicacaoKurier[]): { arquivo: string; q
   return [...contagem.entries()].map(([arquivo, quantas]) => ({ arquivo, quantas })).sort((a, b) => a.arquivo.localeCompare(b.arquivo));
 }
 
-/** "arq. 11/11: 53 + arq. 12/11: 53": de qual arquivo da Kurier veio cada parte do dia (ou "BKP: 74"). */
+/** "arq. 11/11/2026: 53 + arq. 12/11/2026: 53": de qual arquivo da Kurier veio cada parte do dia (ou "BKP: 74"). */
 export const partesDaKurier = (porArquivo: { arquivo: string; quantas: number }[]) =>
   porArquivo
-    .map(({ arquivo, quantas }) => `${/^\d{4}-\d{2}-\d{2}$/.test(arquivo) ? `arq. ${arquivo.slice(8, 10)}/${arquivo.slice(5, 7)}` : arquivo}: ${quantas}`)
+    .map(({ arquivo, quantas }) => `${/^\d{4}-\d{2}-\d{2}$/.test(arquivo) ? `arq. ${arquivo.slice(8, 10)}/${arquivo.slice(5, 7)}/${arquivo.slice(0, 4)}` : arquivo}: ${quantas}`)
     .join(" + ");
 
 /** A data de publicação que mais aparece nas publicações da Kurier do dia (todas costumam ter a mesma). */

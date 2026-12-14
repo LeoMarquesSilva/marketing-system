@@ -102,7 +102,7 @@ describe("leitura do VIOS: primeiro dia da sessão virtual", () => {
 describe("itens a confirmar", () => {
   it("sessão virtual do VIOS começa no primeiro dia e diz até quando vai", () => {
     const item = itemDoVios(tarefa({ tarefaCi: "943354", tipo: "sessao", tarefa: "SESSÃO DE JULGAMENTO", inicio: "2026-12-03T16:15:00.000Z", conclusao: "2026-11-26T16:15:00.000Z" }));
-    expect(item).toMatchObject({ chave: "vios:943354", inicio: "2026-11-26T16:15:00.000Z", ultimoDia: "2026-12-03", tipoDescricao: "SESSÃO DE JULGAMENTO (até 03/12)", viosInicio: "2026-11-26T16:15:00.000Z" });
+    expect(item).toMatchObject({ chave: "vios:943354", inicio: "2026-11-26T16:15:00.000Z", ultimoDia: "2026-12-03", tipoDescricao: "SESSÃO DE JULGAMENTO (até 03/12/2026)", viosInicio: "2026-11-26T16:15:00.000Z" });
   });
 
   it("perícia entra como presencial", () => {

@@ -24,7 +24,7 @@ function OccurrenceDots({ routine, today }: { routine: OpsRoutineSummary; today:
         return (
           <span
             key={item.task_id}
-            title={`${formatDate(item.occurrence_date, today)}: ${label}`}
+            title={`${formatDate(item.occurrence_date)}: ${label}`}
             className={cn(
               "size-2.5 rounded-full",
               item.on_time === true && "bg-emerald-500",
@@ -126,7 +126,7 @@ export function RoutinesClient({ context, initialRoutines }: { context: OpsPlann
                   </div>
                   <div className="flex flex-wrap items-center gap-4">
                     <span className="text-xs text-muted-foreground">
-                      {routine.active && routine.next_dates.length > 0 ? `Próximas: ${routine.next_dates.map((date) => formatDate(date, context.today)).join(", ")}` : routine.active ? "Sem próximas datas" : ""}
+                      {routine.active && routine.next_dates.length > 0 ? `Próximas: ${routine.next_dates.map((date) => formatDate(date)).join(", ")}` : routine.active ? "Sem próximas datas" : ""}
                     </span>
                     <OccurrenceDots routine={routine} today={context.today} />
                     <AvatarStack ids={routine.assignee_ids} people={maps.people} />

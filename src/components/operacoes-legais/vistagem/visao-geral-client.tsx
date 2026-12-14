@@ -51,7 +51,7 @@ import { Aviso, BarraAba, Carregando, Painel, PainelTopo, Selo, Vazio } from "./
 const numero = (valor: number) => valor.toLocaleString("pt-BR");
 
 const DIA_DA_SEMANA = new Intl.DateTimeFormat("pt-BR", { weekday: "short", timeZone: "UTC" });
-const DIA_POR_EXTENSO = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", timeZone: "UTC" });
+const DIA_POR_EXTENSO = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
 
 const dataUtc = (data: string) => {
   const [ano, mes, dia] = data.split("-").map(Number);
@@ -59,7 +59,7 @@ const dataUtc = (data: string) => {
 };
 /** "qui" */
 const diaDaSemana = (data: string) => DIA_DA_SEMANA.format(dataUtc(data)).replace(".", "");
-/** "quinta-feira, 05/11" */
+/** "quinta-feira, 05/11/2026" */
 const diaLongo = (data: string) => DIA_POR_EXTENSO.format(dataUtc(data));
 
 /** Partículas que não servem de sobrenome no nome curto. */
@@ -585,12 +585,16 @@ function GraficoPorDia({ dias }: { dias: VisaoGeral["porDia"] }) {
           {dias.map((dia, indice) => (
             <li key={dia.data} className="min-w-0 flex-1 whitespace-nowrap text-center text-[11px] leading-tight tabular-nums text-muted-foreground">
               {muitos ? (
-                indice % 5 === (dias.length - 1) % 5 ? formatarData(dia.data).slice(0, 5) : ""
+                indice % 5 === (dias.length - 1) % 5 ? (
+                  // A data inteira é mais larga que a coluna: centrada nela.
+                  <span className="relative left-1/2 inline-block -translate-x-1/2">{formatarData(dia.data)}</span>
+                ) : null
               ) : (
-                // Dia da semana em cima e o dia embaixo: cabe até no celular.
+                // Dia da semana em cima e a data embaixo; no celular, só o dia (a data inteira aparece ao tocar na barra).
                 <>
                   <span className="block">{diaDaSemana(dia.data)}</span>
-                  <span className="block text-foreground/70">{dia.data.slice(8, 10)}</span>
+                  <span className="block text-foreground/70 max-sm:hidden">{formatarData(dia.data)}</span>
+                  <span className="block text-foreground/70 sm:hidden">{dia.data.slice(8, 10)}</span>
                 </>
               )}
             </li>

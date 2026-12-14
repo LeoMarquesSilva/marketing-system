@@ -14,12 +14,14 @@ export function formatarData(iso: string | null): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+/** "14/12/2026, 09:30" (Brasília). Sempre com o ano (pedido de 14/12/2026), como todas as datas das telas. */
 export function formatarDataHora(iso: string | null): string {
   if (!iso) return "—";
   return new Intl.DateTimeFormat("pt-BR", {
     timeZone: "America/Sao_Paulo",
     day: "2-digit",
     month: "2-digit",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(iso));

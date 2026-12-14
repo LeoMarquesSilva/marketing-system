@@ -17,7 +17,7 @@ const ACAO: Record<AcaoDaFalha, { rotulo: string; tom: TomSelo }> = {
 const ONDE: Record<string, string> = { robo: "Robô", orqestrai: "ORQESTRAI", equipe: "Equipe" };
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
-const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const dataHora = (iso: string) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /**
  * O agente das falhas do robô de autos: por que cada processo não baixou (a causa reconhecida pelo erro), o que fazer

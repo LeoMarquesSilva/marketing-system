@@ -38,7 +38,7 @@ async function eventosDaAgenda(token: string, email: string, de: string, ate: st
   return eventos;
 }
 
-const hora = (iso: string) => `${local(iso).dia.slice(8, 10)}/${local(iso).dia.slice(5, 7)} ${local(iso).hora}`;
+const hora = (iso: string) => `${local(iso).dia.slice(8, 10)}/${local(iso).dia.slice(5, 7)}/${local(iso).dia.slice(0, 4)} ${local(iso).hora}`;
 
 /**
  * Lê nas agendas do Outlook da equipe da pauta (quem faz audiência) as prévias dos próximos 30 dias e põe na pauta como

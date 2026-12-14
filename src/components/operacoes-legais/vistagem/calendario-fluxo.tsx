@@ -16,7 +16,7 @@ export type TomDoMarco = "prazo" | "providencia" | "compromisso" | "revisar" | "
 export interface MarcoDoCalendario {
   chave: string;
   numero: number;
-  /** Nome no título do número ("Embargos de Declaração — 12/11"). */
+  /** Nome no título do número ("Embargos de Declaração — 12/11/2026"). */
   rotulo: string;
   data: string;
   tom: TomDoMarco;
@@ -181,7 +181,7 @@ export function CalendarioDoFluxo({
                       {doDia.map((marco) => (
                         <span
                           key={marco.chave}
-                          title={`${marco.numero}. ${marco.rotulo} — ${partes.dia}/${dia.slice(5, 7)}${marco.editada ? " (data alterada)" : ""}`}
+                          title={`${marco.numero}. ${marco.rotulo} — ${partes.dia}/${dia.slice(5, 7)}/${partes.ano}${marco.editada ? " (data alterada)" : ""}`}
                         >
                           <NumeroDoMarco numero={marco.numero} tom={marco.tom} editada={marco.editada} />
                         </span>

@@ -95,7 +95,7 @@ const FUSO_MS = 3 * 60 * 60 * 1000;
 export function quando(iso: string | null | undefined): string {
   if (!iso) return "—";
   const t = new Date(Date.parse(iso) - FUSO_MS).toISOString();
-  return `${t.slice(8, 10)}/${t.slice(5, 7)} às ${t.slice(11, 16)}`;
+  return `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)} às ${t.slice(11, 16)}`;
 }
 
 export function dataCurta(valor: string | null | undefined): string {

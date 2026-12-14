@@ -21,11 +21,11 @@ export function dataHoraDoMomento(momento: string | number): string {
   );
 }
 
-/** "Hoje · sexta-feira, 13/11", "Ontem · quinta-feira, 12/11" ou "quarta-feira, 11/11". `agora` em milissegundos. */
+/** "Hoje · sexta-feira, 13/11/2026", "Ontem · quinta-feira, 12/11/2026" ou "quarta-feira, 11/11/2026". `agora` em milissegundos. */
 export function tituloDoDia(dia: string, agora: number): string {
   const [ano, mes, numero] = dia.split("-").map(Number);
   const semana = new Intl.DateTimeFormat("pt-BR", { weekday: "long", timeZone: "UTC" }).format(new Date(Date.UTC(ano, mes - 1, numero)));
-  const data = `${semana}, ${String(numero).padStart(2, "0")}/${String(mes).padStart(2, "0")}`;
+  const data = `${semana}, ${String(numero).padStart(2, "0")}/${String(mes).padStart(2, "0")}/${ano}`;
   if (dia === diaDoMomento(agora)) return `Hoje · ${data}`;
   if (dia === diaDoMomento(agora - 86_400_000)) return `Ontem · ${data}`;
   return data;

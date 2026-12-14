@@ -16,10 +16,10 @@ import {
 import type { User } from "@/lib/users";
 import { cn } from "@/lib/utils";
 
-export function formatDate(iso: string | null | undefined, today?: string): string {
+/** "14/12/2026": sempre com o ano (pedido de 14/12/2026). */
+export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "";
-  const short = `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
-  return today && iso.slice(0, 4) !== today.slice(0, 4) ? `${short}/${iso.slice(0, 4)}` : short;
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 }
 
 export function formatDateTime(timestamp: string): string {
@@ -27,6 +27,7 @@ export function formatDateTime(timestamp: string): string {
     timeZone: "America/Sao_Paulo",
     day: "2-digit",
     month: "2-digit",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   }).format(new Date(timestamp));
@@ -118,10 +119,10 @@ export function DueLabel({
   if (!due) return <span className={cn("text-xs text-muted-foreground", className)}>Sem prazo</span>;
   const open = status !== "concluida" && status !== "cancelada";
   const hour = time ? ` ${time.slice(0, 5)}` : "";
-  let label = formatDate(due, today);
+  let label = formatDate(due);
   let tone = "text-muted-foreground";
   if (open && due < today) {
-    label = `Atrasada · ${formatDate(due, today)}`;
+    label = `Atrasada · ${formatDate(due)}`;
     tone = "font-semibold text-red-700";
   } else if (open && due === today) {
     label = "Hoje";

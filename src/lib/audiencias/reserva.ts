@@ -70,12 +70,12 @@ function oRoboLe(tipo: TipoAudiencia): boolean {
   return tipo !== "sessao" && tipo !== "pericia";
 }
 
-function ddmm(dia: string): string {
-  return `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+function dataBr(dia: string): string {
+  return `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
 }
 
 function descricao(tarefa: string, primeiroDia: string, ultimoDia: string): string {
-  return ultimoDia !== primeiroDia ? `${tarefa} (até ${ddmm(ultimoDia)})` : tarefa;
+  return ultimoDia !== primeiroDia ? `${tarefa} (até ${dataBr(ultimoDia)})` : tarefa;
 }
 
 export function itemDoVios(t: AudienciaNoVios): ItemDeReserva {

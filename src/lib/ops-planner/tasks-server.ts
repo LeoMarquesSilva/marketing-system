@@ -264,7 +264,7 @@ async function notifyAssigned(actor: OpsActor, task: OpsTask, recipients: string
       routine_id: task.routine_id,
       kind: "atribuida" as const,
       title: `${actor.name.split(" ")[0]} atribuiu a você: ${task.title}`,
-      body: task.due_date ? `Vence em ${task.due_date.slice(8, 10)}/${task.due_date.slice(5, 7)}` : null,
+      body: task.due_date ? `Vence em ${task.due_date.slice(8, 10)}/${task.due_date.slice(5, 7)}/${task.due_date.slice(0, 4)}` : null,
       dedupe_key: null,
     }))
   ).catch((error) => console.error("[ops-planner] aviso de atribuição", error));

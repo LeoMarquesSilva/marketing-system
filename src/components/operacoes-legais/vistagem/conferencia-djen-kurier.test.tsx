@@ -36,20 +36,20 @@ describe("ConferenciaDjenKurierView", () => {
     expect(texto).toContain("211 de 234 publicações da Kurier também no DJEN");
     expect(texto).toContain("Publicação Disponibilizado no DJEN");
     // A linha de hoje (publicação 12/11) traz o que a Kurier entregou hoje, disponibilizado ontem.
-    expect(texto).toContain("12/nov qui 11/nov qua 103 106 arq. 11/11: 53 + arq. 12/11: 53 101 5 2");
+    expect(texto).toContain("12/11/2026 qui 11/11/2026 qua 103 106 arq. 11/11/2026: 53 + arq. 12/11/2026: 53 101 5 2");
     // A de amanhã já tem o DJEN de hoje; a Kurier chega amanhã.
-    expect(texto).toContain("13/nov sex aguardando a Kurier 12/nov qui 115 — —");
-    expect(texto).toContain("128 arq. 05/11: 52 + arq. 06/11: 2 + BKP: 74");
+    expect(texto).toContain("13/11/2026 sex aguardando a Kurier 12/11/2026 qui 115 — —");
+    expect(texto).toContain("128 arq. 05/11/2026: 52 + arq. 06/11/2026: 2 + BKP: 74");
     expect(texto).toContain("sem busca no DJEN");
     expect(texto).toContain("Cada linha é um dia de publicação");
     expect(texto).toContain("Baixar Excel");
-    expect(texto).toContain("Desde 01/10");
+    expect(texto).toContain("Desde 01/10/2026");
     expect(texto).toContain("automática");
     expect(texto).not.toContain("Não deu para ler o BKP do SIOE");
   });
 
   it("dia sem nada nos dois lados não aparece", () => {
-    expect(tela()).not.toContain("09/nov seg");
+    expect(tela()).not.toContain("09/11/2026 seg");
   });
 
   it("avisa quando não deu para ler o BKP do SIOE", () => {

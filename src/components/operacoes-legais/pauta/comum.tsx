@@ -76,12 +76,12 @@ const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julh
 
 export function diaPorExtenso(diaIso: string): string {
   const d = new Date(`${diaIso}T12:00:00Z`);
-  return `${DIAS[d.getUTCDay()]}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]}`;
+  return `${DIAS[d.getUTCDay()]}, ${d.getUTCDate()} de ${MESES[d.getUTCMonth()]} de ${d.getUTCFullYear()}`;
 }
 
 export function diaCurto(diaIso: string): string {
   const d = new Date(`${diaIso}T12:00:00Z`);
-  return `${DIAS[d.getUTCDay()]!.slice(0, 3).toLowerCase()} ${diaIso.slice(8, 10)}/${diaIso.slice(5, 7)}`;
+  return `${DIAS[d.getUTCDay()]!.slice(0, 3).toLowerCase()} ${diaIso.slice(8, 10)}/${diaIso.slice(5, 7)}/${diaIso.slice(0, 4)}`;
 }
 
 /** Hora de Brasília; meia-noite é "sem horário" (tarefa do VIOS só com o dia). */
@@ -93,7 +93,7 @@ export function hora(iso: string): string {
 export function quando(iso: string | null): string {
   if (!iso) return "—";
   const { dia, hora: h } = local(iso);
-  return `${dia.slice(8, 10)}/${dia.slice(5, 7)} às ${h}`;
+  return `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)} às ${h}`;
 }
 
 /* ------------------------------------------------------------------ pessoas */
@@ -369,7 +369,7 @@ export function LinkDaSala({ aud }: { aud: Audiencia }) {
   } catch {
     // mostra como veio
   }
-  const fonte = aud.linkFonte === "pje" ? "No PJe" : aud.linkFonte === "djen" ? `Da intimação${aud.linkFonteData ? ` de ${aud.linkFonteData.slice(8, 10)}/${aud.linkFonteData.slice(5, 7)}` : ""}` : "Colocado à mão";
+  const fonte = aud.linkFonte === "pje" ? "No PJe" : aud.linkFonte === "djen" ? `Da intimação${aud.linkFonteData ? ` de ${aud.linkFonteData.slice(8, 10)}/${aud.linkFonteData.slice(5, 7)}/${aud.linkFonteData.slice(0, 4)}` : ""}` : "Colocado à mão";
   return (
     <div className="min-w-0">
       {/* Dentro de linhas clicáveis (Check): abrir a sala não abre a audiência junto. */}

@@ -219,7 +219,7 @@ export const ALERTAS_DO_VIOS: AlertaAudiencia["tipo"][] = ["mudou", "cancelada",
 
 function diaHora(iso: string): string {
   const v = local(iso);
-  const dia = `${v.dia.slice(8, 10)}/${v.dia.slice(5, 7)}`;
+  const dia = `${v.dia.slice(8, 10)}/${v.dia.slice(5, 7)}/${v.dia.slice(0, 4)}`;
   return v.hora === "00:00" ? `${dia} (sem horário)` : `${dia} às ${v.hora}`;
 }
 

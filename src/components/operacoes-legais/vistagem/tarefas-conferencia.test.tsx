@@ -59,7 +59,7 @@ describe("CartoesTarefas: ajustes da conferência", () => {
       })
     ).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(html).toContain("Ajustada na conferência por Maria Heloiza");
-    expect(html).toContain("09/11");
+    expect(html).toContain("09/11/2026");
     expect(html).toContain("14:30");
     expect(html).toContain("Responsável: Ana Souza");
     expect(html).toContain("Carla Dias");

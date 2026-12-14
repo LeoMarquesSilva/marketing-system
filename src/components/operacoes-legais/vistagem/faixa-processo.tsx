@@ -17,7 +17,7 @@ export const NA_FAIXA = "text-white/80 hover:bg-white/10 hover:text-white focus-
 export const BOTAO_FAIXA = "border-white/35 bg-transparent text-white hover:bg-white/10 hover:text-white focus-visible:ring-white/50 dark:bg-transparent";
 export const BOTAO_FAIXA_PRINCIPAL = "bg-[#47cdd0] font-semibold text-[#10293a] hover:bg-[#6ad8da] focus-visible:ring-white/60";
 
-/** "04/11, 12:00" → "04/11 às 12:00". */
+/** "04/11/2026, 12:00" → "04/11/2026 às 12:00". */
 const dataEHora = (iso: string | null) => formatarDataHora(iso).replace(", ", " às ");
 
 /**

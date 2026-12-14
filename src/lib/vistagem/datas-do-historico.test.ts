@@ -9,9 +9,9 @@ describe("datas dos históricos", () => {
 
   it("título do dia com Hoje e Ontem", () => {
     const agora = Date.parse("2026-11-13T20:00:00Z");
-    expect(tituloDoDia("2026-11-13", agora)).toBe("Hoje · sexta-feira, 13/11");
-    expect(tituloDoDia("2026-11-12", agora)).toBe("Ontem · quinta-feira, 12/11");
-    expect(tituloDoDia("2026-11-09", agora)).toBe("segunda-feira, 09/11");
+    expect(tituloDoDia("2026-11-13", agora)).toBe("Hoje · sexta-feira, 13/11/2026");
+    expect(tituloDoDia("2026-11-12", agora)).toBe("Ontem · quinta-feira, 12/11/2026");
+    expect(tituloDoDia("2026-11-09", agora)).toBe("segunda-feira, 09/11/2026");
   });
 
   it("agrupa pelo dia, na ordem", () => {

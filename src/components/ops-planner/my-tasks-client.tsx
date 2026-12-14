@@ -254,7 +254,7 @@ export function MyTasksClient({
                 </span>
               </span>
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                {item.due_date ? formatDate(item.due_date, context.today) : "Sem prazo"}
+                {item.due_date ? formatDate(item.due_date) : "Sem prazo"}
                 <ExternalLink className="size-3.5" aria-hidden />
               </span>
             </Link>

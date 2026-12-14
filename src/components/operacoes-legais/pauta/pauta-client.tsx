@@ -141,7 +141,7 @@ function Pauta() {
       if (este === pedido.current) setCarregando(false);
     }
   }, [inicio, dias]);
-  const rotuloPeriodo = inicio === hoje ? `Próximos ${dias} dias` : `${dias} dias desde ${inicio.slice(8, 10)}/${inicio.slice(5, 7)}`;
+  const rotuloPeriodo = inicio === hoje ? `Próximos ${dias} dias` : `${dias} dias desde ${inicio.slice(8, 10)}/${inicio.slice(5, 7)}/${inicio.slice(0, 4)}`;
 
   useEffect(() => {
     void carregar();

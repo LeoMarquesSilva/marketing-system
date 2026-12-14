@@ -38,7 +38,7 @@ export interface AlertContext {
 }
 
 export function formatShortDate(iso: string): string {
-  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 }
 
 function nextBusinessDay(today: string, ehDiaUtil: EhDiaUtil): string {

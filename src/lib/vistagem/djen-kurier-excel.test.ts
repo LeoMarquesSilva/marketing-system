@@ -113,7 +113,7 @@ describe("linhasDaPlanilha", () => {
     expect(soKurier).toMatchObject({
       "Por quê": "O DJEN, buscado pela OAB do Gustavo e do Ricardo, não trouxe esta comunicação.",
       "Kurier: situação": "Descartada",
-      "Outro lado em outros dias": "DJEN trouxe o processo em 10/11",
+      "Outro lado em outros dias": "DJEN trouxe o processo em 10/11/2026",
       "DJEN: ID da comunicação": null,
     });
     expect(soDjen).toMatchObject({
@@ -130,7 +130,7 @@ describe("linhasDaPlanilha", () => {
     expect(publicacoes[0]).toMatchObject({
       Situação: "Só no DJEN",
       "Por quê": "A Kurier deste dia ainda não chegou: vem no arquivo do dia da publicação.",
-      "Outro lado em outros dias": "Kurier trouxe o processo em 11/11",
+      "Outro lado em outros dias": "Kurier trouxe o processo em 11/11/2026",
       "Entra nos totais": "Não: a Kurier deste dia ainda não chegou",
     });
     expect(dias[0]).toMatchObject({ DJEN: 1, Kurier: 0, "Só no DJEN": null, "Situação do dia": "Aguardando a Kurier" });
@@ -154,7 +154,7 @@ describe("planilhaDaConferencia", () => {
     expect(publicacoes[1]["Kurier: arquivo de"]).toBe("12/11/2026");
     expect(livro.Sheets["Publicações"]["!autofilter"]).toBeTruthy();
     const resumoPorDia = XLSX.utils.sheet_to_json<Record<string, unknown>>(livro.Sheets["Resumo por dia"], { raw: false });
-    expect(resumoPorDia[1]).toMatchObject({ Publicação: "12/11/2026", Cobertura: "66.7%", "Kurier por arquivo": "arq. 11/11: 1 + arq. 12/11: 1 + BKP: 1" });
+    expect(resumoPorDia[1]).toMatchObject({ Publicação: "12/11/2026", Cobertura: "66.7%", "Kurier por arquivo": "arq. 11/11/2026: 1 + arq. 12/11/2026: 1 + BKP: 1" });
     const comoLer = XLSX.utils.sheet_to_json<string[]>(livro.Sheets["Como ler"], { header: 1 }).flat().join(" ");
     expect(comoLer).toContain("O que o DJEN disponibilizou hoje só chega na Kurier no arquivo de amanhã");
   });

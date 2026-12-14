@@ -184,18 +184,13 @@ function QuemFica({ texto, fotos }: { texto: string | null; fotos: Record<string
   );
 }
 
-/** Data numa linha só: "04/11 qua" (com o ano, "16/02/27 ter", quando não é o de hoje). */
+/** Data numa linha só: "04/11/2026 qua". Sempre com o ano (pedido de 14/12/2026). */
 export function DiaNaAgenda({ data, hoje }: { data: string | null; hoje: string }) {
   if (!data) return <span className="text-[11px] text-muted-foreground">data do VIOS</span>;
-  const partes = partesDaData(data);
-  const [, mes] = data.split("-");
   return (
-    <span className="whitespace-nowrap text-xs" title={`${formatarData(data)} · ${relativoAHoje(data, hoje)}`}>
-      <span className="font-semibold tabular-nums text-[#10293a]">
-        {partes.dia}/{mes}
-        {partes.ano !== hoje.slice(0, 4) ? `/${partes.ano.slice(2)}` : ""}
-      </span>{" "}
-      <span className="text-muted-foreground">{partes.semana}</span>
+    <span className="whitespace-nowrap text-xs" title={relativoAHoje(data, hoje)}>
+      <span className="font-semibold tabular-nums text-[#10293a]">{formatarData(data)}</span>{" "}
+      <span className="text-muted-foreground">{partesDaData(data).semana}</span>
     </span>
   );
 }
@@ -253,7 +248,7 @@ export function AgendaNoVios({
               <li
                 key={linha.chave}
                 className={cn(
-                  "grid grid-cols-[4.75rem_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1 px-3 py-1.5 @sm:grid-cols-[4.75rem_minmax(0,1fr)_minmax(0,8.5rem)]",
+                  "grid grid-cols-[6.25rem_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1 px-3 py-1.5 @sm:grid-cols-[6.25rem_minmax(0,1fr)_minmax(0,8.5rem)]",
                   linha.principal && "bg-[#f2fbfb]"
                 )}
               >

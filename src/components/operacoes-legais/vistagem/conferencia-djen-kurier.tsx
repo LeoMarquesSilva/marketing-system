@@ -8,7 +8,7 @@ import { authFetch } from "@/lib/auth-fetch";
 import { cn } from "@/lib/utils";
 import { partesDaData } from "@/lib/vistagem/como-fica-no-vios";
 import { ADVOGADOS_DJEN, INICIO_DA_CONFERENCIA, chaveDoAdvogado, partesDaKurier, type ConferenciaDjenKurier } from "@/lib/vistagem/djen-kurier";
-import { formatarDataHora } from "./publicacao-ui";
+import { formatarData, formatarDataHora } from "./publicacao-ui";
 import { Aviso, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo } from "./ui";
 
 type Periodo = "7" | "14" | "30" | "tudo";
@@ -32,7 +32,7 @@ function DataDoDia({ data }: { data: string }) {
   const partes = partesDaData(data);
   return (
     <span className="whitespace-nowrap tabular-nums">
-      {partes.dia}/{partes.mes} <span className="text-muted-foreground">{partes.semana}</span>
+      {formatarData(data)} <span className="text-muted-foreground">{partes.semana}</span>
     </span>
   );
 }
@@ -158,7 +158,7 @@ export function ConferenciaDjenKurierView({
           label="Período"
           value={periodo}
           options={[
-            { value: "tudo", label: `Desde ${INICIO_POR_EXTENSO.slice(0, 5)}` },
+            { value: "tudo", label: `Desde ${INICIO_POR_EXTENSO}` },
             { value: "30", label: "30 dias" },
             { value: "14", label: "14 dias" },
             { value: "7", label: "7 dias" },
@@ -276,7 +276,7 @@ export function ConferenciaDjenKurierView({
             <p>
               <strong className="font-medium text-foreground">Cada linha é um dia de publicação</strong> (disponibilizado no DJEN no dia útil
               anterior). A Kurier costuma entregar o dia em duas partes: uma no arquivo da véspera e o resto no arquivo do dia. Embaixo do
-              número da Kurier está quanto veio em cada arquivo (ex.: “arq. 11/11: 53 + arq. 12/11: 53”). A primeira linha é a de amanhã: o
+              número da Kurier está quanto veio em cada arquivo (ex.: “arq. 11/11/2026: 53 + arq. 12/11/2026: 53”). A primeira linha é a de amanhã: o
               DJEN já tem o que disponibilizou hoje, e a Kurier dele ainda vai chegar.
             </p>
             <p>

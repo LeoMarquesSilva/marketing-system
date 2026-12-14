@@ -51,7 +51,7 @@ describe("buildDailyNotifications", () => {
   it("na sexta, avisa o que vence no próximo dia útil (terça, depois de Finados)", () => {
     const out = buildDailyNotifications([task({ due_date: "2026-11-03" })], ctx("2026-10-30"));
     expect(kinds(out)).toEqual(["vence_amanha→ana"]);
-    expect(out[0].title).toBe("Vence 03/11: Folha");
+    expect(out[0].title).toBe("Vence 03/11/2026: Folha");
   });
 
   it("no fim de semana não manda o aviso de véspera", () => {
@@ -104,7 +104,7 @@ describe("avisos de rotina e de atribuição", () => {
   it("rotina gerada avisa os responsáveis com o vencimento", () => {
     const out = buildRoutineGeneratedNotifications([task({ routine_id: "r1", due_date: "2026-11-09" })], ctx("2026-11-06"));
     expect(out).toEqual([
-      expect.objectContaining({ kind: "rotina_gerada", recipient_id: "ana", body: "Vence em 09/11 · Pessoas e Cultura", routine_id: "r1" }),
+      expect.objectContaining({ kind: "rotina_gerada", recipient_id: "ana", body: "Vence em 09/11/2026 · Pessoas e Cultura", routine_id: "r1" }),
     ]);
   });
 

@@ -332,7 +332,7 @@ describe("estado no VIOS e alertas", () => {
     expect(estadoNoVios(concluida, AGORA.getTime())).toBe("concluida");
     expect(estadoNoVios(concluida, new Date("2026-12-11T00:00:00Z").getTime())).toBe("confere");
     const outra = aud({ ...base, viosTarefaCi: "900003", viosSituacao: "aberta", viosInicio: "2026-12-11T03:00:00.000Z" });
-    expect(alertasDaAudiencia(outra, { pessoas, todas: [] }).find((x) => x.tipo === "vios_diverge")?.texto).toBe("No VIOS está 11/12 (sem horário).");
+    expect(alertasDaAudiencia(outra, { pessoas, todas: [] }).find((x) => x.tipo === "vios_diverge")?.texto).toBe("No VIOS está 11/12/2026 (sem horário).");
     const confere = aud({ ...base, viosTarefaCi: "900004", viosSituacao: "aberta", viosInicio: "2026-12-10T12:00:00.000Z" });
     expect(estadoNoVios(confere)).toBe("confere");
     expect(pendenteNoVios(confere)).toBe(false);

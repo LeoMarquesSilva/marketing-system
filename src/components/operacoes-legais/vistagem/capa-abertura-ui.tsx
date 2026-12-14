@@ -99,7 +99,7 @@ function camposLargos(campos: CampoDaCapa[]): Set<ChaveDaCapa> {
 
 const segundos = (ms: number) => `${(ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
 const quando = (iso: string) =>
-  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
+  new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" });
 
 /** Lê o JSON da resposta; página de erro (HTML do servidor ou da Vercel) vira uma mensagem legível. */
 async function lerJson<T>(resposta: Response, padrao: string): Promise<T> {

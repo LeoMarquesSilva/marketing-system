@@ -218,7 +218,7 @@ describe("compararDjenKurier", () => {
       { arquivo: "2026-11-11", quantas: 1 },
       { arquivo: "BKP", quantas: 1 },
     ]);
-    expect(partesDaKurier(dia10.porArquivo)).toBe("arq. 10/11: 2 + arq. 11/11: 1 + BKP: 1");
+    expect(partesDaKurier(dia10.porArquivo)).toBe("arq. 10/11/2026: 2 + arq. 11/11/2026: 1 + BKP: 1");
   });
 });
 

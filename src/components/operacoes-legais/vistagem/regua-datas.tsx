@@ -100,7 +100,7 @@ export function ReguaDatas({
                 <span className={cn("size-2.5 shrink-0 rounded-full ring-[3px] ring-white", PONTO[tom], passou && tom === "neutro" && "bg-[#c9d8de]")} />
               </div>
               <p className={cn("font-semibold tabular-nums", compacta ? "text-xs" : "text-sm", DATA[tom], passou && tom === "neutro" && "text-muted-foreground")}>
-                {data.slice(8, 10)}/{data.slice(5, 7)}
+                {data.slice(8, 10)}/{data.slice(5, 7)}/{data.slice(0, 4)}
                 {compacta ? null : (
                   <span className="ml-1 font-sans text-[11px] font-normal text-muted-foreground">{DIAS_DA_SEMANA[new Date(`${data}T12:00:00Z`).getUTCDay()]}</span>
                 )}

@@ -96,7 +96,7 @@ describe("CartoesCheck: ajustes da Conferência", () => {
       })
     );
     expect(html).toContain("Ajustada na conferência por Giovanna Pereira de Souza");
-    expect(html).toContain("17/11");
+    expect(html).toContain("17/11/2026");
     expect(html).toContain("13:29");
     expect(html).toContain("Data e horário: 17/11/2026 às 13:30");
     expect(html).toContain("18/11/2026 às 14:00");

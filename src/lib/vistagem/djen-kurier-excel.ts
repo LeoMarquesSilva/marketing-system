@@ -34,8 +34,8 @@ export const dataDoExcel = (iso: string | null): number | null => {
   const [ano, mes, dia] = iso.slice(0, 10).split("-").map(Number);
   return Math.round((Date.UTC(ano, mes - 1, dia) - Date.UTC(1899, 11, 30)) / 86_400_000);
 };
-/** "2026-11-12" → "12/11" */
-const ddmm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+/** "2026-11-12" → "12/11/2026" */
+const dataBr = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 /** O dia entra nos totais? Senão, por quê. */
 function entraNosTotais(resumo: ResumoDoDia): string {
@@ -118,7 +118,7 @@ export function linhasDaPlanilha(detalhes: DetalheDoDia[]): { publicacoes: Linha
         ...comum("Só na Kurier", motivoSoNaKurier(kurier), kurier.processo, kurier.tribunal),
         ...colunasDaKurier(kurier),
         ...colunasDoDjen([]),
-        "Outro lado em outros dias": djenEmOutrosDias.length ? `DJEN trouxe o processo em ${djenEmOutrosDias.map(ddmm).join(", ")}` : null,
+        "Outro lado em outros dias": djenEmOutrosDias.length ? `DJEN trouxe o processo em ${djenEmOutrosDias.map(dataBr).join(", ")}` : null,
         "Entra nos totais": totais,
       });
     }
@@ -127,7 +127,7 @@ export function linhasDaPlanilha(detalhes: DetalheDoDia[]): { publicacoes: Linha
         ...comum("Só no DJEN", motivoSoNoDjen(dia), djen.processo, djen.tribunal),
         ...colunasDaKurier(null),
         ...colunasDoDjen([djen]),
-        "Outro lado em outros dias": kurierEmOutrosDias.length ? `Kurier trouxe o processo em ${kurierEmOutrosDias.map(ddmm).join(", ")}` : null,
+        "Outro lado em outros dias": kurierEmOutrosDias.length ? `Kurier trouxe o processo em ${kurierEmOutrosDias.map(dataBr).join(", ")}` : null,
         "Entra nos totais": totais,
       });
     }

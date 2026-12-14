@@ -411,9 +411,9 @@ function FeriadosDaControladoria({ dados, erro }: { dados: FeriadosParaConsultar
                   .filter((linha) => linha.dia.startsWith(ano))
                   .map((linha) => (
                     <li key={`${linha.fonte}-${linha.dia}-${linha.nome}`} className={cn("flex items-baseline gap-2 text-xs", !linha.vale && "text-muted-foreground")}>
-                      <span className="w-20 shrink-0 tabular-nums">
-                        {dataBr(linha.dia).slice(0, 5)}
-                        {linha.fim ? `–${dataBr(linha.fim).slice(0, 5)}` : ""}
+                      <span className={cn("shrink-0 tabular-nums", linha.fim ? "w-[8.75rem]" : "w-[4.5rem]")}>
+                        {dataBr(linha.dia)}
+                        {linha.fim ? ` a ${dataBr(linha.fim)}` : ""}
                       </span>
                       <span className={cn("min-w-0 flex-1", !linha.vale && "line-through decoration-slate-300")}>{linha.nome}</span>
                       {linha.fonte === "nacional" ? <span className="shrink-0 text-[10px] uppercase text-muted-foreground">calc.</span> : null}

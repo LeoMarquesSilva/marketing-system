@@ -66,12 +66,11 @@ function diaAnterior(iso: string): string {
   return new Date(Date.UTC(ano, mes - 1, dia - 1)).toISOString().slice(0, 10);
 }
 
-/** Cabeçalho do dia: "Hoje" e "Ontem" com a data ao lado; os outros dias, só a data ("seg, 03/11"). */
+/** Cabeçalho do dia: "Hoje" e "Ontem" com a data ao lado; os outros dias, só a data ("seg, 03/11/2026"). */
 function tituloDoDia(dia: string | null, hoje: string): { titulo: string; data: string | null } {
   if (!dia) return { titulo: "Sem data", data: null };
   const partes = partesDaData(dia);
-  const [, mes] = dia.split("-");
-  const data = `${partes.semana}, ${partes.dia}/${mes}`;
+  const data = `${partes.semana}, ${formatarData(dia)}`;
   if (dia === hoje) return { titulo: "Hoje", data };
   if (dia === diaAnterior(hoje)) return { titulo: "Ontem", data };
   return { titulo: data, data: null };
@@ -176,7 +175,7 @@ function LinhaTarefa({ item, fotos, hoje, semRobo = false }: { item: Agendamento
           {item.etiqueta === "PRAZO" && item.dataFatal ? (
             <span className="inline-flex items-center gap-1">
               <Flag className="size-3 text-red-600" aria-hidden />
-              fatal <span className="font-semibold tabular-nums text-red-700">{formatarData(item.dataFatal).slice(0, 5)}</span>
+              fatal <span className="font-semibold tabular-nums text-red-700">{formatarData(item.dataFatal)}</span>
             </span>
           ) : null}
           {doFluxo ? (

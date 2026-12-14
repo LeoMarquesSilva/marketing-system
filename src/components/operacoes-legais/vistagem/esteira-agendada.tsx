@@ -281,7 +281,7 @@ const ROTULO_PROBLEMA: Partial<Record<ChaveEtapa, { curto: string; inteiro: stri
   central: { curto: "Erro", inteiro: "Não chegou" },
 };
 
-/** "05/11, 23:23" → "05/11 às 23:23". */
+/** "05/11/2026, 23:23" → "05/11/2026 às 23:23". */
 const dataEHora = (iso: string | null) => (iso ? formatarDataHora(iso).replace(", ", " às ") : null);
 
 /**

@@ -95,11 +95,11 @@ export function dataCurta(valor: string | null | undefined): string {
   return `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
 }
 
-/** "30/11 às 14:32" (Brasília). */
+/** "30/11/2026 às 14:32" (Brasília). */
 export function quando(iso: string | null | undefined): string {
   if (!iso) return "—";
   const t = emBrasilia(iso);
-  return `${t.slice(8, 10)}/${t.slice(5, 7)} às ${t.slice(11, 16)}`;
+  return `${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)} às ${t.slice(11, 16)}`;
 }
 
 /** Há quanto tempo o pedido espera: "hoje", "ontem", "há 3 dias". */

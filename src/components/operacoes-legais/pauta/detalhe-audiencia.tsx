@@ -58,7 +58,7 @@ export function textoDoVios(aud: Audiencia): string {
   if (!aud.viosConferidoEm && !aud.viosInicio) return "Ainda não conferido";
   if (!aud.viosTarefaCi && !aud.viosInicio) return aud.situacao === "cancelada" ? "Nenhuma tarefa aberta" : "Nenhuma tarefa de audiência no VIOS";
   const v = aud.viosInicio ? local(aud.viosInicio) : null;
-  const dia = v ? (v.hora === "00:00" ? `${v.dia.slice(8, 10)}/${v.dia.slice(5, 7)} (sem horário)` : quando(aud.viosInicio)) : "—";
+  const dia = v ? (v.hora === "00:00" ? `${v.dia.slice(8, 10)}/${v.dia.slice(5, 7)}/${v.dia.slice(0, 4)} (sem horário)` : quando(aud.viosInicio)) : "—";
   const situacao = aud.viosSituacao === "concluida" ? "concluída" : aud.viosSituacao ?? "";
   const ci = aud.viosTarefaCi ? `CI ${aud.viosTarefaCi} · ` : "";
   const nota = estado === "confere" ? " · confere" : "";
@@ -251,7 +251,7 @@ function iconeDaAcao(acao: string): LucideIcon {
 
 const ROTULO_ACAO: Record<string, string> = { titular: "Troca de titular", backup: "Troca de backup", correspondente: "Correspondente" };
 
-/** De/para do histórico: data em ISO vira "30/11 às 11:20". */
+/** De/para do histórico: data em ISO vira "30/11/2026 às 11:20". */
 function valorDoHistorico(valor: string | null): string {
   if (!valor) return "—";
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(valor)) return quando(valor);
@@ -840,7 +840,7 @@ export function DetalheAudiencia({
                         {aud.linkFonte === "pje"
                           ? "Link do PJe"
                           : aud.linkFonte === "djen"
-                            ? `Link da intimação${aud.linkFonteData ? ` de ${aud.linkFonteData.slice(8, 10)}/${aud.linkFonteData.slice(5, 7)}` : ""}`
+                            ? `Link da intimação${aud.linkFonteData ? ` de ${aud.linkFonteData.slice(8, 10)}/${aud.linkFonteData.slice(5, 7)}/${aud.linkFonteData.slice(0, 4)}` : ""}`
                             : "Colocado à mão"}
                       </p>
                       {aud.linkAnterior ? <p className="truncate font-mono text-xs text-muted-foreground line-through" title="Link anterior">{linkCurto(aud.linkAnterior)}</p> : null}
@@ -910,7 +910,7 @@ export function DetalheAudiencia({
                 ) : (
                   <>
                     <p className={cn("font-medium tabular-nums", cancelada && "line-through")}>
-                      {quandoLocal.dia.slice(8, 10)}/{quandoLocal.dia.slice(5, 7)} às {hora(aud.inicio)}
+                      {quandoLocal.dia.slice(8, 10)}/{quandoLocal.dia.slice(5, 7)}/{quandoLocal.dia.slice(0, 4)} às {hora(aud.inicio)}
                     </p>
                     {aud.inicioOriginal ? <p className="text-xs font-medium text-amber-800">Mudada pela equipe (antes: {quando(aud.inicioOriginal)})</p> : null}
                     <p className="text-xs text-muted-foreground">Lida em {quando(aud.lidaEm)}</p>
@@ -933,7 +933,7 @@ export function DetalheAudiencia({
                   <>
                     <p className="font-medium tabular-nums">{aud.djenInicio ? quando(aud.djenInicio) : "Sem horário na intimação"}</p>
                     <p className="text-xs text-muted-foreground">
-                      Publicada em {aud.djenData.slice(8, 10)}/{aud.djenData.slice(5, 7)}
+                      Publicada em {aud.djenData.slice(8, 10)}/{aud.djenData.slice(5, 7)}/{aud.djenData.slice(0, 4)}
                       {aud.djenModalidade ? ` · ${ROTULO_MODALIDADE[aud.djenModalidade]}` : ""}
                     </p>
                   </>
@@ -945,7 +945,7 @@ export function DetalheAudiencia({
                 {aud.viosTarefaCi || aud.viosInicio ? (
                   <>
                     <p className={cn("font-medium tabular-nums", motivos.includes("horario") && "text-red-700")}>
-                      {aud.viosInicio ? (local(aud.viosInicio).hora === "00:00" ? `${local(aud.viosInicio).dia.slice(8, 10)}/${local(aud.viosInicio).dia.slice(5, 7)} (sem horário)` : quando(aud.viosInicio)) : "Sem data"}
+                      {aud.viosInicio ? (local(aud.viosInicio).hora === "00:00" ? `${local(aud.viosInicio).dia.slice(8, 10)}/${local(aud.viosInicio).dia.slice(5, 7)}/${local(aud.viosInicio).dia.slice(0, 4)} (sem horário)` : quando(aud.viosInicio)) : "Sem data"}
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {aud.viosTarefaCi ? (

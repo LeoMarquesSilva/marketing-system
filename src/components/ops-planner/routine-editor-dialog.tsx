@@ -499,7 +499,7 @@ export function RoutineEditorDialog({
                   <p className="mt-1 text-xs text-red-700">{preview.error}</p>
                 ) : (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Próximos vencimentos: {preview.dates.length ? preview.dates.map((date) => formatDate(date, context.today)).join(", ") : "nenhum"}
+                    Próximos vencimentos: {preview.dates.length ? preview.dates.map((date) => formatDate(date)).join(", ") : "nenhum"}
                     {draft.lead_days > 0 && ` · a tarefa aparece ${draft.lead_days} dia${draft.lead_days === 1 ? "" : "s"} antes`}
                   </p>
                 )}

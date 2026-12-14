@@ -81,14 +81,14 @@ function hora(iso: string): string {
   return new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 }
 
-function diaMes(iso: string): string {
-  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" }).format(new Date(iso));
+function dataBr(iso: string): string {
+  return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(iso));
 }
 
-/** "16:40" se for hoje; "25/11 09:10" se cair em outro dia. */
+/** "16:40" se for hoje; "25/11/2026 09:10" se cair em outro dia. */
 function quando(iso: string, agora: number): string {
   const mesmoDia = new Date(iso).toDateString() === new Date(agora).toDateString();
-  return mesmoDia ? hora(iso) : `${diaMes(iso)} ${hora(iso)}`;
+  return mesmoDia ? hora(iso) : `${dataBr(iso)} ${hora(iso)}`;
 }
 
 function duracao(minutos: number): string {
@@ -181,6 +181,9 @@ function Dado({ rotulo, valor, apoio }: { rotulo: string; valor: ReactNode; apoi
   );
 }
 
+/** "2026-11-24" → "24/11/2026" */
+const diaCompleto = (dia: string) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}/${dia.slice(0, 4)}`;
+
 /** Downloads por dia: colunas empilhadas (baixados embaixo, erros em cima), com o total só no pico e em hoje. */
 function GraficoPorDia({ dias }: { dias: RespostaDoPainel["porDia"] }) {
   const maximo = Math.max(1, ...dias.map((dia) => dia.concluidos + dia.erros));
@@ -191,7 +194,7 @@ function GraficoPorDia({ dias }: { dias: RespostaDoPainel["porDia"] }) {
       <div className="flex items-end gap-1.5 border-b border-[#dce9eb]" style={{ height: ALTURA + 18 }}>
         {dias.map((dia, indice) => {
           const total = dia.concluidos + dia.erros;
-          const rotulo = `${dia.dia.slice(8)}/${dia.dia.slice(5, 7)}`;
+          const rotulo = diaCompleto(dia.dia);
           const dica = `${rotulo}: ${plural(dia.concluidos, "baixado", "baixados")}, ${plural(dia.erros, "erro", "erros")}`;
           const mostrarTotal = total > 0 && (indice === pico || indice === dias.length - 1);
           return (
@@ -208,8 +211,15 @@ function GraficoPorDia({ dias }: { dias: RespostaDoPainel["porDia"] }) {
       </div>
       <div className="mt-1 flex gap-1.5">
         {dias.map((dia, indice) => (
-          <span key={dia.dia} className={cn("min-w-0 flex-1 text-center text-[11px] tabular-nums text-muted-foreground", indice % 2 !== (dias.length - 1) % 2 && "invisible sm:visible")}>
-            {dia.dia.slice(8)}/{dia.dia.slice(5, 7)}
+          // A data inteira é mais larga que a coluna: um dia sim, um não (no celular, um a cada quatro), centrada na coluna.
+          <span
+            key={dia.dia}
+            className={cn(
+              "flex min-w-0 flex-1 justify-center whitespace-nowrap text-[11px] tabular-nums text-muted-foreground",
+              (dias.length - 1 - indice) % 2 !== 0 ? "invisible" : (dias.length - 1 - indice) % 4 !== 0 && "invisible sm:visible"
+            )}
+          >
+            {diaCompleto(dia.dia)}
           </span>
         ))}
       </div>

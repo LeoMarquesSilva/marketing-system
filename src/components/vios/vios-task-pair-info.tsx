@@ -33,7 +33,7 @@ export function ViosTaskPairInfo({ task, className, compact }: ViosTaskPairInfoP
         <span>
           {label} CI {paired.vios_id}
           {paired.data_limite
-            ? ` · ${format(new Date(paired.data_limite + "T12:00:00"), "dd/MM", { locale: ptBR })}`
+            ? ` · ${format(new Date(paired.data_limite + "T12:00:00"), "dd/MM/yyyy", { locale: ptBR })}`
             : ""}
         </span>
       </p>

@@ -269,7 +269,7 @@ export function TaskDetailDialog({
                     </span>
                   </Fact>
                   <Fact label="Prazo">
-                    {task.due_date ? formatDate(task.due_date, context.today) : "Sem prazo"}
+                    {task.due_date ? formatDate(task.due_date) : "Sem prazo"}
                     {task.due_time && ` às ${task.due_time.slice(0, 5)}`}
                     {task.reschedule_count > 0 && (
                       <span className="ml-2 text-xs text-amber-700">
@@ -282,14 +282,14 @@ export function TaskDetailDialog({
                       {task.waiting_on}
                       {task.waiting_since && (
                         <span className="ml-1 text-xs text-muted-foreground">
-                          desde {formatDate(task.waiting_since, context.today)} ({waitingDays} dia{waitingDays === 1 ? "" : "s"})
+                          desde {formatDate(task.waiting_since)} ({waitingDays} dia{waitingDays === 1 ? "" : "s"})
                         </span>
                       )}
                     </Fact>
                   )}
                   <Fact label="Próximo passo">{task.next_step || <span className="text-muted-foreground">Não definido</span>}</Fact>
                   <Fact label="Tipo">{OPS_TIPO_LABEL[task.tipo]}</Fact>
-                  {task.start_date && <Fact label="Início">{formatDate(task.start_date, context.today)}</Fact>}
+                  {task.start_date && <Fact label="Início">{formatDate(task.start_date)}</Fact>}
                 </dl>
                 {task.description && <p className="mt-4 whitespace-pre-wrap break-words text-sm text-foreground">{task.description}</p>}
               </Section>
