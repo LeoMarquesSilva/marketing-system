@@ -331,7 +331,7 @@ export const PASSOS_GUIA: Record<ModuloGuia, PassoGuia[]> = {
       alvo: "cf-abas",
       titulo: "Quatro listas",
       texto:
-        "\"A conferir\" traz o que o jurídico vistou e espera a sua conferência. \"Enviadas ao robô\" mostra o que você validou, com o andamento de cada tarefa no VIOS. \"Abertura de pasta\" lista o que você validou sem pasta no VIOS e foi para a Central do SharePoint em vez do robô. \"Inconsistências\" reúne as registradas; as contestadas pelo jurídico pedem a sua decisão.",
+        "\"A conferir\" traz o que o jurídico vistou e espera a sua conferência. \"Enviadas ao robô\" mostra o que você validou, com o andamento de cada tarefa no VIOS. \"Abertura de pasta\" junta as pastas que o robô abriu pela Triagem Manual e o que você validou sem pasta no VIOS, que vira pedido na Central. \"Inconsistências\" reúne as registradas; as contestadas pelo jurídico pedem a sua decisão.",
     },
     {
       id: "busca",

@@ -15,7 +15,7 @@ import { admin, falhou } from "./server";
 import type { PublicacaoStatus } from "./types";
 
 /**
- * As pastas que o robô abriu de verdade pela Triagem Manual nos últimos DIAS_PASTAS_ABERTAS dias, a mais nova primeiro:
+ * Aba "Abertura de pasta" da Conferência: as pastas que o robô abriu de verdade pela Triagem Manual nos últimos DIAS_PASTAS_ABERTAS dias, a mais nova primeiro:
  * a fila do SAMA (abrir_pasta concluída, com a publicação; os pedidos da Central de Solicitações têm `pedido_id`), a
  * publicação no Orquestra e a situação da ATUALIZAÇÃO DE CADASTRO na cópia das tarefas do VIOS.
  */

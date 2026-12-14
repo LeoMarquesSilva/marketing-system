@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cadastroDaPasta, camposDaPastaAberta, dataIso, pastaAberta, type LinhaPastaAberta, type PublicacaoDaPastaAberta } from "./pastas-abertas";
+import { cadastroDaPasta, camposDaAbertura, camposDaPastaAberta, dataIso, pastaAberta, unirAberturas, type LinhaPastaAberta, type PublicacaoDaPastaAberta } from "./pastas-abertas";
+import type { ConferenciaItem } from "./types";
 
 /** A abertura do 4169469-68 (18/11/2026), como a fila do SAMA devolve. */
 const linha: LinhaPastaAberta = {
@@ -24,7 +25,7 @@ const publicacao: PublicacaoDaPastaAberta = {
   dataPublicacao: "2026-11-17",
 };
 
-describe("aba Pastas abertas da Triagem Manual", () => {
+describe("pastas que o robô abriu", () => {
   it("mostra a pasta, quem pediu, a ATUALIZAÇÃO DE CADASTRO com a situação no VIOS e a publicação", () => {
     const pasta = pastaAberta(linha, publicacao, new Map([["944361", "Aberta"]]));
     expect(pasta).toEqual({
@@ -77,5 +78,46 @@ describe("aba Pastas abertas da Triagem Manual", () => {
     expect(dataIso("19/11/2026")).toBe("2026-11-19");
     expect(dataIso("2026-11-19T10:00:00Z")).toBe("2026-11-19");
     expect(dataIso("")).toBeNull();
+  });
+});
+
+describe("aba Abertura de pasta: a Central e as pastas do robô numa lista só (14/12/2026)", () => {
+  const item = (id: string, publicacao: Partial<ConferenciaItem["publicacao"]> = {}): ConferenciaItem =>
+    ({
+      publicacao: { id, numeroProcesso: `processo ${id}`, status: "abertura_pasta", centralEnviadaEm: null, vistadoEm: null, teor: "", pastasCandidatas: [], djenIntimados: [], ...publicacao },
+      areaProcesso: null,
+      agendamentos: [{ tarefa: "CONTESTAÇÃO", responsavel: "Maria Exemplo" }],
+      inconsistencias: [],
+      vistadoPor: "Ana Souza",
+    }) as unknown as ConferenciaItem;
+  const pasta = pastaAberta(linha, publicacao, new Map())!;
+
+  it("a publicação que foi à Central e teve a pasta aberta pelo robô vira uma linha só", () => {
+    const unidas = unirAberturas([item(publicacao.id, { centralEnviadaEm: "2026-11-18T12:00:00Z" })], [pasta]);
+    expect(unidas).toHaveLength(1);
+    expect(unidas[0]).toMatchObject({ id: publicacao.id, em: pasta.abertaEm, pasta: { ci: "61594" } });
+    expect(unidas[0].item?.publicacao.id).toBe(publicacao.id);
+  });
+
+  it("junta as que só estão de um lado, a mais nova primeiro", () => {
+    const unidas = unirAberturas([item("antiga", { centralEnviadaEm: "2026-11-10T12:00:00Z" }), item("nova", { vistadoEm: "2026-12-14T12:00:00Z" })], [pasta]);
+    expect(unidas.map((unida) => unida.id)).toEqual(["nova", publicacao.id, "antiga"]);
+    expect(unidas.map((unida) => Boolean(unida.pasta))).toEqual([false, true, false]);
+    expect(unidas.map((unida) => Boolean(unida.item))).toEqual([true, false, true]);
+  });
+
+  it("duas pastas na mesma publicação: fica a última aberta", () => {
+    const antes = { ...pasta, id: "outra", ci: "61000", abertaEm: "2026-11-17T10:00:00Z" };
+    expect(unirAberturas([], [pasta, antes]).map((unida) => unida.pasta?.ci)).toEqual(["61594"]);
+  });
+
+  it("pasta de publicação que não existe mais continua na lista", () => {
+    const orfa = { ...pasta, publicacao: null };
+    expect(unirAberturas([], [orfa])[0]).toMatchObject({ id: orfa.id, item: null });
+  });
+
+  it("a busca olha os dois lados", () => {
+    const campos = camposDaAbertura(unirAberturas([item(publicacao.id)], [pasta])[0]);
+    expect(campos).toEqual(expect.arrayContaining(["Ana Souza", "CONTESTAÇÃO", "61594", "Giovanna Pereira de Souza"]));
   });
 });

@@ -1,16 +1,20 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronRight, CircleAlert, ExternalLink, FolderPlus, LoaderCircle, RotateCcw, ShieldAlert } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronRight, CircleAlert, ExternalLink, FolderPlus, LoaderCircle, RotateCcw, SearchX, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authFetch } from "@/lib/auth-fetch";
 import { ROTULO_ETIQUETA } from "@/lib/vistagem/agendamento";
 import { ehAberturaDePasta, ehPedidoDePasta, linkDoItemNaCentral } from "@/lib/vistagem/central";
+import { DIAS_PASTAS_ABERTAS, SITUACAO_DA_PUBLICACAO, type AberturaUnida } from "@/lib/vistagem/pastas-abertas";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import type { ConferenciaItem, PublicacaoResumo } from "@/lib/vistagem/types";
+import { cn } from "@/lib/utils";
+import { BotaoHistorico } from "./historico-publicacao";
 import { IconeTribunal, LogoGrupo, SeloArea } from "./marcas";
+import { PastaNoVios } from "./pastas-abertas";
 import { formatarData, formatarDataHora } from "./publicacao-ui";
-import { Painel, PainelTopo, Selo, Vazio } from "./ui";
+import { Aviso, CabecalhoLista, Painel, PainelTopo, Selo, Vazio } from "./ui";
 
 /** Etiqueta da publicação sem pasta no VIOS, ao lado do selo de risco. Só visual; não aparece nas outras. */
 export function SeloAberturaDePasta({ publicacao }: { publicacao: Pick<PublicacaoResumo, "status" | "pastaCi" | "pendencia"> }) {
@@ -59,95 +63,158 @@ export function SituacaoNaCentral({ publicacao }: { publicacao: Pick<PublicacaoR
 
 function resumoDasTarefas(item: ConferenciaItem): string {
   return item.agendamentos
-    .map((tarefa) => `${ROTULO_ETIQUETA[tarefa.etiqueta]}: ${tarefa.tarefa}${tarefa.etiqueta === "PRAZO" && tarefa.dataFatal ? ` (fatal ${formatarData(tarefa.dataFatal).slice(0, 5)})` : ""}`)
+    .map((tarefa) => `${ROTULO_ETIQUETA[tarefa.etiqueta]}: ${tarefa.tarefa}${tarefa.etiqueta === "PRAZO" && tarefa.dataFatal ? ` (fatal ${formatarData(tarefa.dataFatal)})` : ""}`)
     .join(" · ");
 }
 
-function LinhaAbertura({ item, onAbrir, onTentar, ocupado }: { item: ConferenciaItem; onAbrir: () => void; onTentar: () => void; ocupado: boolean }) {
-  const { publicacao } = item;
-  const processo = publicacao.numeroProcesso ?? publicacao.numeroProcessoOriginal;
-  const grupo = publicacao.grupoCliente ?? publicacao.cliente;
-  const naoChegou = !publicacao.centralItemId;
-  const idProcesso = `abertura-${publicacao.id}-processo`;
+const COLUNAS = "lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1fr)]";
+
+/** Onde a publicação está agora. O pedido antigo está na Central do SharePoint; o de 01/12/2026 em diante, em Pastas. */
+function situacaoAgora({ item, pasta }: AberturaUnida): { texto: string; tom: "sucesso" | "marca" } | null {
+  const status = item?.publicacao.status ?? pasta?.publicacao?.status;
+  if (!status) return null;
+  const noSharePoint = status === "abertura_pasta" && item?.publicacao.centralItemId && !ehPedidoDePasta(item.publicacao.centralItemId);
+  return { texto: noSharePoint ? "Na Central do SharePoint" : (SITUACAO_DA_PUBLICACAO[status] ?? status), tom: status === "checado" ? "sucesso" : "marca" };
+}
+
+function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaUnida; onAbrir: (id: string) => void; onTentar: (id: string) => void; ocupado: boolean }) {
+  const { item, pasta } = linha;
+  const publicacao = item?.publicacao ?? null;
+  const daPasta = pasta?.publicacao ?? null;
+  const processo = publicacao?.numeroProcesso ?? publicacao?.numeroProcessoOriginal ?? pasta?.processo ?? "";
+  const cliente = publicacao?.grupoCliente ?? publicacao?.cliente ?? pasta?.cliente ?? null;
+  const tribunal = publicacao?.tribunal ?? daPasta?.tribunal ?? null;
+  const area = publicacao?.escritorioResponsavel ?? daPasta?.escritorio ?? null;
+  const dataPublicacao = publicacao?.dataPublicacao ?? daPasta?.dataPublicacao ?? null;
+  const naoChegou = Boolean(publicacao && !publicacao.centralItemId);
+  const agora = situacaoAgora(linha);
+  const idProcesso = `abertura-${linha.id}-processo`;
   return (
-    // A linha toda abre o detalhe (o botão do número cobre a linha); o link da Central e o "Tentar de novo" ficam por cima.
+    // Com as tarefas da vistagem, a linha toda abre o detalhe (o botão do número cobre a linha); os links ficam por cima.
     <li
       aria-labelledby={idProcesso}
-      className="group relative grid gap-x-6 gap-y-2 px-4 py-3 transition-colors hover:bg-[#f7fbfc] has-[[data-abrir]:focus-visible]:ring-[3px] has-[[data-abrir]:focus-visible]:ring-inset has-[[data-abrir]:focus-visible]:ring-[#47cdd0]/40 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-center"
+      className={cn(
+        "group relative grid gap-x-6 gap-y-3 px-4 py-3 lg:items-start",
+        COLUNAS,
+        item &&
+          "transition-colors hover:bg-[#f7fbfc] has-[[data-abrir]:focus-visible]:ring-[3px] has-[[data-abrir]:focus-visible]:ring-inset has-[[data-abrir]:focus-visible]:ring-[#47cdd0]/40"
+      )}
     >
       <div className="flex min-w-0 items-start gap-3">
-        <LogoGrupo grupo={publicacao.grupoCliente} tamanho="md" className="mt-0.5" />
+        <LogoGrupo grupo={publicacao?.grupoCliente ?? null} tamanho="md" className="mt-0.5" />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <button
-              type="button"
-              data-abrir
-              id={idProcesso}
-              onClick={onAbrir}
-              title="Ver as tarefas, o fluxo, as datas e os responsáveis"
-              className="rounded-sm text-sm font-semibold tabular-nums text-[#10293a] underline-offset-4 outline-none after:absolute after:inset-0 after:content-[''] group-hover:underline"
-            >
-              {processo}
-              <span className="sr-only"> · ver as tarefas agendadas</span>
-            </button>
-            {publicacao.tribunal ? (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground" title={descricaoDoTribunal(publicacao.tribunal) ?? undefined}>
-                <IconeTribunal sigla={publicacao.tribunal} />
-                {publicacao.tribunal}
+            {item ? (
+              <button
+                type="button"
+                data-abrir
+                id={idProcesso}
+                onClick={() => onAbrir(linha.id)}
+                title="Ver as tarefas, o fluxo, as datas e os responsáveis"
+                className="rounded-sm text-sm font-semibold tabular-nums text-[#10293a] underline-offset-4 outline-none after:absolute after:inset-0 after:content-[''] group-hover:underline"
+              >
+                {processo}
+                <span className="sr-only"> · ver as tarefas agendadas</span>
+              </button>
+            ) : (
+              <span id={idProcesso} className="text-sm font-semibold tabular-nums text-[#10293a]">
+                {processo}
+              </span>
+            )}
+            {tribunal ? (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground" title={descricaoDoTribunal(tribunal) ?? undefined}>
+                <IconeTribunal sigla={tribunal} />
+                {tribunal}
               </span>
             ) : null}
-            {publicacao.demandaRisco ? (
+            {publicacao?.demandaRisco ? (
               <Selo tom="perigo" icone={ShieldAlert}>
                 Risco
               </Selo>
             ) : null}
           </p>
-          <p className="truncate text-sm font-medium text-foreground" title={grupo ?? undefined}>
-            {grupo ?? "Sem grupo"}
+          <p className="truncate text-sm font-medium text-foreground" title={cliente ?? undefined}>
+            {cliente ?? "Sem cliente"}
           </p>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-            {publicacao.escritorioResponsavel ? <SeloArea area={publicacao.escritorioResponsavel} /> : <Selo>Sem área</Selo>}
-            <span>
-              Vistada{item.vistadoPor ? (
-                <>
-                  {" "}
-                  por <span className="font-medium text-foreground">{item.vistadoPor}</span>
-                </>
-              ) : null}
-              {publicacao.vistadoEm ? <span className="tabular-nums"> em {formatarDataHora(publicacao.vistadoEm)}</span> : null}
-            </span>
+            {area ? <SeloArea area={area} /> : <Selo>Sem área</Selo>}
+            {dataPublicacao ? <span className="tabular-nums">Publicada em {formatarData(dataPublicacao)}</span> : null}
+            {item?.vistadoPor || publicacao?.vistadoEm ? (
+              <span>
+                Vistada{item?.vistadoPor ? (
+                  <>
+                    {" "}
+                    por <span className="font-medium text-foreground">{item.vistadoPor}</span>
+                  </>
+                ) : null}
+                {publicacao?.vistadoEm ? <span className="tabular-nums"> em {formatarDataHora(publicacao.vistadoEm)}</span> : null}
+              </span>
+            ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">{resumoDasTarefas(item)}</p>
-          {naoChegou && publicacao.centralErro ? <p className="whitespace-pre-wrap break-words text-xs text-red-700">{publicacao.centralErro}</p> : null}
+          {item ? <p className="text-xs text-muted-foreground">{resumoDasTarefas(item)}</p> : null}
         </div>
-        <ChevronRight className="mt-1 size-4 shrink-0 text-[#9fb8c2] transition-colors group-hover:text-[#347796] lg:hidden" aria-hidden />
       </div>
-      <div className="relative z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 lg:justify-end">
-        <SituacaoNaCentral publicacao={publicacao} />
-        {naoChegou ? (
-          <Button type="button" variant="outline" size="sm" onClick={onTentar} disabled={ocupado}>
-            {ocupado ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}
-            Tentar de novo
-          </Button>
+
+      <div className="relative z-10 min-w-0 space-y-2 lg:pointer-events-none lg:[&_[title]]:pointer-events-auto lg:[&_a]:pointer-events-auto">
+        {pasta ? <PastaNoVios pasta={pasta} /> : null}
+        {publicacao ? (
+          <div className="space-y-1">
+            <SituacaoNaCentral publicacao={publicacao} />
+            {naoChegou && publicacao.centralErro ? <p className="whitespace-pre-wrap break-words text-xs text-red-700">{publicacao.centralErro}</p> : null}
+          </div>
         ) : null}
-        <ChevronRight className="hidden size-4 shrink-0 text-[#9fb8c2] transition-colors group-hover:text-[#347796] lg:block" aria-hidden />
+      </div>
+
+      <div className="relative z-10 flex min-w-0 items-start justify-between gap-3 lg:pointer-events-none lg:[&_[title]]:pointer-events-auto lg:[&_button]:pointer-events-auto">
+        <div className="flex min-w-0 flex-col items-start gap-1.5">
+          {agora ? <Selo tom={agora.tom}>{agora.texto}</Selo> : <p className="text-xs text-muted-foreground">Publicação não encontrada</p>}
+          {pasta?.semAPasta ? (
+            <Selo
+              tom="perigo"
+              icone={TriangleAlert}
+              titulo="A publicação foi liberada antes de o robô terminar e seguiu como se não tivesse pasta. Não abra outra: use esta CI."
+            >
+              Seguiu sem esta pasta
+            </Selo>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {publicacao || daPasta ? <BotaoHistorico publicacaoId={linha.id} processo={processo} /> : null}
+            {naoChegou ? (
+              <Button type="button" variant="outline" size="sm" onClick={() => onTentar(linha.id)} disabled={ocupado}>
+                {ocupado ? <LoaderCircle className="animate-spin" /> : <RotateCcw />}
+                Tentar de novo
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {item ? <ChevronRight className="mt-0.5 size-4 shrink-0 text-[#9fb8c2] transition-colors group-hover:text-[#347796]" aria-hidden /> : null}
       </div>
     </li>
   );
 }
 
 /**
- * Publicações sem pasta no VIOS que a controladoria validou na conferência: não vão para o robô, viram pedido de abertura
- * de pasta na Central do SharePoint. Aqui a controladoria vê o que foi, abre cada uma (as tarefas com a árvore do fluxo,
- * datas e responsáveis) e tenta de novo o que não chegou.
+ * Publicações sem pasta no VIOS, numa lista só (pedido de 14/12/2026): as pastas que o robô abriu pela Triagem Manual
+ * (antes, uma aba de lá) e as que a controladoria validou na conferência sem pasta, que viram pedido de abertura na
+ * Central. Nas da conferência, a linha abre as tarefas com a árvore do fluxo, datas e responsáveis; o que não chegou à
+ * Central pode ser tentado de novo.
  */
 export function PainelAberturaDePasta({
-  itens,
+  linhas,
+  filtrando,
+  carregandoPastas,
+  erroPastas,
+  onRecarregarPastas,
   onAbrir,
   onTentado,
   onErro,
 }: {
-  itens: ConferenciaItem[];
+  linhas: AberturaUnida[];
+  /** Há busca ou filtro: a lista vazia diz que nada combina, e não que não há nenhuma. */
+  filtrando: boolean;
+  carregandoPastas: boolean;
+  erroPastas: string;
+  onRecarregarPastas: () => void;
   /** Abre o detalhe da publicação. */
   onAbrir: (id: string) => void;
   /** A Central aceitou: recarrega a lista. */
@@ -155,6 +222,7 @@ export function PainelAberturaDePasta({
   onErro: (texto: string) => void;
 }) {
   const [ocupada, setOcupada] = useState<string | null>(null);
+  const semAPasta = useMemo(() => linhas.flatMap((linha) => (linha.pasta?.semAPasta ? [linha.pasta] : [])), [linhas]);
 
   async function tentar(id: string) {
     setOcupada(id);
@@ -174,32 +242,60 @@ export function PainelAberturaDePasta({
     }
   }
 
-  if (!itens.length) {
-    return (
-      <Painel>
-        <Vazio icone={FolderPlus} titulo="Nenhum pedido de abertura de pasta.">
-          Quando a conferência validar uma publicação sem pasta no VIOS, ela vai para a Central do SharePoint e aparece aqui.
-        </Vazio>
-      </Painel>
-    );
-  }
   return (
-    <Painel>
-      <PainelTopo
-        titulo="Enviadas à Central do SharePoint"
-        descricao="Sem pasta no VIOS: a controladoria agenda pela Central depois de abrir a pasta. Clique numa publicação para ver as tarefas, o fluxo, as datas e os responsáveis."
-      />
-      <ul aria-label="Pedidos de abertura de pasta" className="divide-y divide-[#eef3f5] border-t border-[#e6eef0]">
-        {itens.map((item) => (
-          <LinhaAbertura
-            key={item.publicacao.id}
-            item={item}
-            ocupado={ocupada === item.publicacao.id}
-            onAbrir={() => onAbrir(item.publicacao.id)}
-            onTentar={() => void tentar(item.publicacao.id)}
-          />
-        ))}
-      </ul>
-    </Painel>
+    <div className="space-y-4">
+      {erroPastas ? (
+        <Aviso
+          tom="erro"
+          titulo="Não foi possível carregar as pastas abertas pelo robô"
+          acao={
+            <Button size="sm" variant="outline" className="-my-1 shrink-0" onClick={onRecarregarPastas}>
+              Tentar de novo
+            </Button>
+          }
+        >
+          {erroPastas} Os pedidos que foram à Central estão na lista.
+        </Aviso>
+      ) : null}
+      {semAPasta.length ? (
+        <Aviso tom="alerta" titulo={`${semAPasta.length === 1 ? "1 publicação seguiu" : `${semAPasta.length} publicações seguiram`} sem a pasta que o robô abriu`}>
+          Foram liberadas antes de o robô terminar: {semAPasta.map((pasta) => `${pasta.processo} (CI ${pasta.ci})`).join(", ")}. Não abra outra pasta para elas: use a CI
+          desta lista.
+        </Aviso>
+      ) : null}
+      <Painel>
+        <PainelTopo
+          titulo={`Abertura de pasta${carregandoPastas ? "" : ` (${linhas.length})`}`}
+          descricao={`Publicações sem pasta no VIOS: as pastas que o robô abriu pela Triagem Manual (últimos ${DIAS_PASTAS_ABERTAS} dias) e os pedidos que foram à Central depois da conferência, a mais nova primeiro.`}
+        >
+          {carregandoPastas ? (
+            <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <LoaderCircle className="size-3.5 animate-spin" aria-hidden />
+              Carregando as pastas abertas pelo robô
+            </span>
+          ) : null}
+        </PainelTopo>
+        {!linhas.length ? (
+          carregandoPastas ? null : (
+            <Vazio icone={filtrando ? SearchX : FolderPlus} titulo={filtrando ? "Nenhuma abertura de pasta com esse filtro" : "Nenhuma abertura de pasta"}>
+              {filtrando ? null : "As pastas que o robô abrir pela Triagem Manual e as publicações validadas sem pasta no VIOS aparecem aqui."}
+            </Vazio>
+          )
+        ) : (
+          <>
+            <CabecalhoLista className={cn("hidden gap-x-6 lg:grid", COLUNAS)}>
+              <span>Processo</span>
+              <span>Pasta no VIOS ou pedido</span>
+              <span>Publicação agora</span>
+            </CabecalhoLista>
+            <ul aria-label="Aberturas de pasta" className="divide-y divide-[#eef3f5]">
+              {linhas.map((linha) => (
+                <LinhaAbertura key={linha.id} linha={linha} ocupado={ocupada === linha.id} onAbrir={onAbrir} onTentar={(id) => void tentar(id)} />
+              ))}
+            </ul>
+          </>
+        )}
+      </Painel>
+    </div>
   );
 }

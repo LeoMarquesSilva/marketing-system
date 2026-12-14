@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft,
   Bot,
   CalendarClock,
   FileSearch,
+  FolderCheck,
+  FolderPlus,
   Hourglass,
   ChevronLeft,
   ChevronRight,
@@ -58,6 +61,7 @@ import { LeitorPublicacao } from "./leitor-publicacao";
 import { IconeArea, IconeTribunal, LogoGrupo } from "./marcas";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import { camposDaConferencia, combinaCampos } from "@/lib/vistagem/busca";
+import { camposDaAbertura, unirAberturas } from "@/lib/vistagem/pastas-abertas";
 import { SITUACOES_NO_ROBO, situacaoNoRobo, type SituacaoNoRobo } from "@/lib/vistagem/situacao-robo";
 import { ReguaDatas } from "./regua-datas";
 import { SeloResultadoIa, SugestaoNaConferencia } from "./sugestao-ia-ui";
@@ -67,6 +71,7 @@ import { TIPOS_DE_AGENDAMENTO, tiposDoItem, type TipoDeAgendamento } from "@/lib
 import { AvatarPessoa } from "./combobox-busca";
 import { CartoesTarefas, LinkVios, corDoTextoDoEnvio, envioDaTarefa } from "./tarefas-conferencia";
 import { PainelAberturaDePasta, SeloAberturaDePasta } from "./abertura-pasta";
+import { usePastasAbertas } from "./pastas-abertas";
 import { DetalheAgendada } from "./agendada-detalhe";
 import { SeloEsocial, contarPor, formatarData, formatarDataHora, tribunalDe } from "./publicacao-ui";
 import {
@@ -86,6 +91,9 @@ import {
 } from "./ui";
 
 type Aba = "conferir" | "enviadas" | "aberturas" | "inconsistencias";
+
+/** Aba "Abertura de pasta": tudo, o que o robô já abriu ou só o que foi pedido à Central. */
+type FiltroAbertura = "" | "aberta" | "central";
 
 /** Depois de validar, a fila de "A conferir" só é pedida de novo se a última carga tiver mais que isto. */
 const RECARREGAR_FILA_MS = 5 * 60_000;
@@ -460,7 +468,7 @@ function PublicacaoComoNaVistagem({
   );
 }
 
-/** "04/11, 12:00" → "04/11 às 12:00". */
+/** "04/11/2026, 12:00" → "04/11/2026 às 12:00". */
 const dataEHora = (iso: string | null) => formatarDataHora(iso).replace(", ", " às ");
 
 /**
@@ -1039,7 +1047,9 @@ function LinhaDaFila({ item, comEnvio, aberta, onAbrir }: { item: ConferenciaIte
 }
 
 function Conferencia() {
-  const [aba, setAba] = useState<Aba>("conferir");
+  // O atalho da Triagem Manual abre direto na "Abertura de pasta" (?aba=aberturas).
+  const abrirNasAberturas = useSearchParams().get("aba") === "aberturas";
+  const [aba, setAba] = useState<Aba>(abrirNasAberturas ? "aberturas" : "conferir");
   const [dados, setDados] = useState<ConferenciaResposta | null>(null);
   const [erro, setErro] = useState("");
   const [retorno, setRetorno] = useState<Retorno | null>(null);
@@ -1066,6 +1076,7 @@ function Conferencia() {
   const [listaNoCelular, setListaNoCelular] = useState(false);
   /** Abertura de pasta aberta no detalhe (tarefas, fluxo, datas e responsáveis). */
   const [aberturaAberta, setAberturaAberta] = useState<string | null>(null);
+  const [filtroAbertura, setFiltroAbertura] = useState<FiltroAbertura>("");
 
   /**
    * Validar ou devolver só tira a publicação de "A conferir": a lista inteira (~25 consultas no servidor) não é pedida
@@ -1121,15 +1132,24 @@ function Conferencia() {
   const enviadas = useMemo(() => dados?.enviadas ?? [], [dados]);
   const aberturas = useMemo(() => dados?.aberturas ?? [], [dados]);
   const aberturasSemItem = aberturas.filter((item) => !item.publicacao.centralItemId).length;
-  // Setas do detalhe da abertura: andam na ordem da lista.
-  const indiceAbertura = aberturaAberta ? aberturas.findIndex((item) => item.publicacao.id === aberturaAberta) : -1;
+  // Uma lista só (pedido de 14/12/2026): os pedidos que foram à Central e as pastas que o robô abriu pela Triagem Manual.
+  const { pastas: pastasAbertas, erro: erroPastas, carregar: carregarPastas } = usePastasAbertas(aba === "aberturas");
+  const unidas = useMemo(() => unirAberturas(aberturas, pastasAbertas ?? []), [aberturas, pastasAbertas]);
+  const unidasNaBusca = useMemo(() => unidas.filter((linha) => combinaCampos(camposDaAbertura(linha), busca)), [unidas, busca]);
+  const unidasVisiveis = useMemo(
+    () => unidasNaBusca.filter((linha) => !filtroAbertura || (filtroAbertura === "aberta" ? Boolean(linha.pasta) : !linha.pasta)),
+    [unidasNaBusca, filtroAbertura]
+  );
+  const comDetalhe = useMemo(() => unidasVisiveis.flatMap((linha) => (linha.item ? [linha.item] : [])), [unidasVisiveis]);
+  // Setas do detalhe da abertura: andam na ordem da lista (só as que têm as tarefas da vistagem para mostrar).
+  const indiceAbertura = aberturaAberta ? comDetalhe.findIndex((item) => item.publicacao.id === aberturaAberta) : -1;
   const navegacaoAbertura: NavegacaoNaFila | null =
     indiceAbertura >= 0
       ? {
           posicao: indiceAbertura + 1,
-          total: aberturas.length,
-          anterior: aberturas[indiceAbertura - 1]?.publicacao.id ?? null,
-          proxima: aberturas[indiceAbertura + 1]?.publicacao.id ?? null,
+          total: comDetalhe.length,
+          anterior: comDetalhe[indiceAbertura - 1]?.publicacao.id ?? null,
+          proxima: comDetalhe[indiceAbertura + 1]?.publicacao.id ?? null,
         }
       : null;
   // O que a busca olha em cada publicação (inclui as partes do texto): montado uma vez por carga, não a cada letra.
@@ -1325,7 +1345,8 @@ function Conferencia() {
             options={[
               { value: "conferir", label: dados ? `A conferir ${aConferir.length}` : "A conferir" },
               { value: "enviadas", label: dados ? `Enviadas ao robô ${enviadas.length}` : "Enviadas ao robô" },
-              { value: "aberturas", label: !dados ? "Abertura de pasta" : aberturasSemItem ? `Abertura de pasta ${aberturas.length} (${aberturasSemItem} sem item)` : `Abertura de pasta ${aberturas.length}` },
+              // O total junta as pastas que o robô abriu, que só carregam quando a aba é aberta.
+              { value: "aberturas", label: `Abertura de pasta${dados && pastasAbertas ? ` ${unidas.length}` : ""}${aberturasSemItem ? ` (${aberturasSemItem} sem pedido)` : ""}` },
               { value: "inconsistencias", label: "Inconsistências" },
             ]}
             onChange={trocarAba}
@@ -1388,6 +1409,30 @@ function Conferencia() {
             <FiltroData rotulo="Data da importação" datas={importacoesDaLista} valor={importacaoAtiva} onChange={setDataImportacao} />
           </>
         ) : null}
+        {aba === "aberturas" ? (
+          <>
+            <Busca
+              value={busca}
+              onChange={(evento) => setBusca(evento.target.value)}
+              onKeyDown={(evento) => {
+                if (evento.key === "Escape") setBusca("");
+              }}
+              placeholder="Processo, CI, cliente ou pessoa"
+              aria-label="Buscar abertura de pasta"
+            />
+            <Seletor
+              rotulo="Pasta"
+              className="sm:w-56"
+              valor={filtroAbertura}
+              onChange={(valor) => setFiltroAbertura(valor as FiltroAbertura)}
+              todos={{ rotulo: "Todas", contagem: unidasNaBusca.length, icone: <IconeOpcao icone={Layers} /> }}
+              opcoes={[
+                { valor: "aberta", rotulo: "Aberta pelo robô", contagem: unidasNaBusca.filter((linha) => linha.pasta).length, icone: <IconeOpcao icone={FolderCheck} /> },
+                { valor: "central", rotulo: "Pedida à Central", contagem: unidasNaBusca.filter((linha) => !linha.pasta).length, icone: <IconeOpcao icone={FolderPlus} /> },
+              ]}
+            />
+          </>
+        ) : null}
         {aba === "enviadas" ? (
           <>
             <Seletor
@@ -1447,7 +1492,11 @@ function Conferencia() {
         <PainelInconsistencias />
       ) : aba === "aberturas" && dados ? (
         <PainelAberturaDePasta
-          itens={aberturas}
+          linhas={unidasVisiveis}
+          filtrando={Boolean(busca.trim() || filtroAbertura)}
+          carregandoPastas={!pastasAbertas && !erroPastas}
+          erroPastas={erroPastas}
+          onRecarregarPastas={() => void carregarPastas()}
           onAbrir={setAberturaAberta}
           onTentado={(texto) => {
             setRetorno({ tom: "sucesso", texto });
@@ -1581,7 +1630,7 @@ function Conferencia() {
 
       {/* Abertura de pasta: as tarefas com a árvore do fluxo, datas e responsáveis, como a Central recebeu. Só consulta. */}
       <DetalheAgendada
-        item={aba === "aberturas" && indiceAbertura >= 0 ? aberturas[indiceAbertura] : null}
+        item={aba === "aberturas" && indiceAbertura >= 0 ? comDetalhe[indiceAbertura] : null}
         fotos={dados?.fotos ?? {}}
         hoje={dados?.hoje ?? new Date().toISOString().slice(0, 10)}
         navegacao={navegacaoAbertura}

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ConferenciaClient } from "@/components/operacoes-legais/vistagem/conferencia-client";
 
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function VistagemConferenciaPage() {
-  return <ConferenciaClient />;
+  // A tela lê a aba do endereço (useSearchParams), o que pede o Suspense em volta.
+  return (
+    <Suspense>
+      <ConferenciaClient />
+    </Suspense>
+  );
 }

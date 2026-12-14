@@ -4,7 +4,7 @@ import { listarPastasAbertas } from "@/lib/vistagem/pastas-abertas-server";
 
 export const dynamic = "force-dynamic";
 
-/** Aba "Pastas abertas" da Triagem Manual: as pastas que o robô abriu a partir das publicações sem pasta. */
+/** Conferência › Abertura de pasta: as pastas que o robô abriu a partir das publicações sem pasta. */
 export async function GET() {
   try {
     await exigirAcessoVistagem();

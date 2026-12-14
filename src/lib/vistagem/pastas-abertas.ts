@@ -1,9 +1,11 @@
-import type { PublicacaoStatus } from "./types";
+import { camposDaConferencia } from "./busca";
+import type { ConferenciaItem, PublicacaoStatus } from "./types";
 
 /**
- * Aba "Pastas abertas" da Triagem Manual (pedido de 11/12/2026): as pastas que o robô abriu no VIOS a partir de uma
- * publicação sem pasta. Depois de liberada, a publicação sai da Triagem; esta aba guarda o que foi aberto, com a
- * ATUALIZAÇÃO DE CADASTRO e onde a publicação está agora. Só leitura: vem da fila do SAMA (operacao abrir_pasta).
+ * As pastas que o robô abriu no VIOS a partir de uma publicação sem pasta (pedido de 11/12/2026). Depois de liberada, a
+ * publicação sai da Triagem Manual; aqui fica o que foi aberto, com a ATUALIZAÇÃO DE CADASTRO e onde a publicação está
+ * agora. Só leitura: vem da fila do SAMA (operacao abrir_pasta). Desde 14/12/2026 aparecem na Conferência, aba "Abertura
+ * de pasta", na mesma lista dos pedidos que foram à Central (`unirAberturas`); antes eram uma aba da Triagem Manual.
  */
 
 /** Quantos dias para trás a aba mostra (pelo fim da abertura no robô). */
@@ -120,4 +122,36 @@ export function camposDaPastaAberta(pasta: PastaAberta): string[] {
   return [pasta.processo, pasta.ci, pasta.cliente, pasta.pedidaPor, pasta.cadastro?.ci, pasta.publicacao?.escritorio, pasta.publicacao?.tribunal].filter(
     (campo): campo is string => Boolean(campo)
   );
+}
+
+/** Uma linha da aba "Abertura de pasta": o pedido que foi à Central, a pasta que o robô abriu ou, na mesma publicação, os dois. */
+export interface AberturaUnida {
+  /** Id da publicação; sem ela, o do pedido na fila do robô. */
+  id: string;
+  item: ConferenciaItem | null;
+  pasta: PastaAberta | null;
+  /** Quando a pasta foi aberta ou, sem ela, quando o pedido foi à Central (ou foi vistada). Ordena a lista. */
+  em: string;
+}
+
+/** Os pedidos da Central e as pastas abertas pelo robô numa lista só, uma linha por publicação, a mais nova primeiro. */
+export function unirAberturas(itens: ConferenciaItem[], pastas: PastaAberta[]): AberturaUnida[] {
+  const porPublicacao = new Map<string, AberturaUnida>();
+  for (const item of itens) {
+    const { id, centralEnviadaEm, vistadoEm } = item.publicacao;
+    porPublicacao.set(id, { id, item, pasta: null, em: centralEnviadaEm ?? vistadoEm ?? "" });
+  }
+  // As pastas vêm da mais nova para a mais velha: se a publicação tiver duas, fica a última aberta.
+  for (const pasta of pastas) {
+    const id = pasta.publicacao?.id ?? pasta.id;
+    const linha = porPublicacao.get(id);
+    if (linha?.pasta) continue;
+    porPublicacao.set(id, { id, item: linha?.item ?? null, pasta, em: pasta.abertaEm });
+  }
+  return [...porPublicacao.values()].sort((a, b) => Date.parse(b.em || "1970-01-01") - Date.parse(a.em || "1970-01-01"));
+}
+
+/** Os campos que a busca da lista unida olha. */
+export function camposDaAbertura(linha: AberturaUnida): string[] {
+  return [...(linha.item ? camposDaConferencia(linha.item) : []), ...(linha.pasta ? camposDaPastaAberta(linha.pasta) : [])];
 }

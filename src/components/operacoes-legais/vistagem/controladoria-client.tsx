@@ -62,7 +62,6 @@ import { EditorVistagem } from "./juridico-client";
 import { LeitorPublicacao } from "./leitor-publicacao";
 import { IconeArea, IconeTribunal, LogoGrupo } from "./marcas";
 import { FaixaDoProcesso, SetasDaFila } from "./faixa-processo";
-import { PastasAbertas } from "./pastas-abertas";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import { PENDENCIAS, contarPor, formatarData, formatarDataHora, tribunalDe } from "./publicacao-ui";
 import { ReguaDatas } from "./regua-datas";
@@ -94,12 +93,6 @@ const ABAS: { valor: Aba; rotulo: string; pendencias: Pendencia[] }[] = [
 ];
 
 const ICONE_ABA = { sem_pasta: FolderX, varias_pastas: Folders, dados: ListChecks } as const;
-
-/**
- * Além das pendências, a aba "Pastas abertas" (11/12/2026): as pastas que o robô abriu a partir das publicações sem
- * pasta, que saem da Triagem quando liberadas. Só leitura; carrega quando a aba é aberta.
- */
-type AbaDaTela = Aba | "abertas";
 
 const reais = (valor: number) => valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
@@ -819,7 +812,7 @@ function LinhaFila({ publicacao, aberta, onAbrir }: { publicacao: PublicacaoResu
           </span>
         ) : null}
         <SeloAberturaDePasta publicacao={publicacao} />
-        <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">publ. {formatarData(publicacao.dataPublicacao).slice(0, 5)}</span>
+        <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">publ. {formatarData(publicacao.dataPublicacao)}</span>
       </span>
       <span className="flex min-w-0 items-center gap-1.5 text-sm text-foreground">
         {grupo ? <LogoGrupo grupo={grupo} tamanho="xs" /> : null}
@@ -926,9 +919,7 @@ function Controladoria() {
   const [dataImportacao, setDataImportacao] = useState("");
   /** Tribunal (sigla, como na Vistagem); vazio é "Todos os tribunais". */
   const [tribunal, setTribunal] = useState("");
-  const [aba, setAba] = useState<AbaDaTela | null>(null);
-  /** Quantas pastas a aba "Pastas abertas" trouxe (null até ser aberta). */
-  const [totalAbertas, setTotalAbertas] = useState<number | null>(null);
+  const [aba, setAba] = useState<Aba | null>(null);
   const [selecionada, setSelecionada] = useState<string | null>(null);
   /** A fila abre recolhida, como nas outras abas: a pendência ocupa a largura toda. */
   const [filaRecolhida, setFilaRecolhida] = useState(true);
@@ -1010,8 +1001,7 @@ function Controladoria() {
   }, [pendentesNaData]);
 
   // Sem escolha, abre a primeira aba que tem pendência.
-  const abaAtiva: AbaDaTela = aba ?? ABAS.find((item) => porAba[item.valor] > 0)?.valor ?? "sem_pasta";
-  const nasAbertas = abaAtiva === "abertas";
+  const abaAtiva: Aba = aba ?? ABAS.find((item) => porAba[item.valor] > 0)?.valor ?? "sem_pasta";
 
   // O que a busca olha em cada publicação (inclui as partes do texto): montado uma vez por carga, não a cada letra.
   const camposDeBusca = useMemo(() => new Map((dados?.pendentes ?? []).map((p) => [p.id, camposDaPublicacao(p)])), [dados]);
@@ -1117,17 +1107,14 @@ function Controladoria() {
       <BarraAba
         resumo={
           <div className="w-fit space-y-1" data-tour="tm-tipos-pendencia">
-            <Segmented<AbaDaTela>
+            <Segmented<Aba>
               label="Tipo de pendência"
               value={abaAtiva}
-              options={[
-                ...ABAS.map((item) => ({
-                  value: item.valor,
-                  label: dados ? `${item.rotulo} ${porAba[item.valor]}` : item.rotulo,
-                  icon: ICONE_ABA[item.valor],
-                })),
-                { value: "abertas", label: totalAbertas === null ? "Pastas abertas" : `Pastas abertas ${totalAbertas}`, icon: FolderCheck },
-              ]}
+              options={ABAS.map((item) => ({
+                value: item.valor,
+                label: dados ? `${item.rotulo} ${porAba[item.valor]}` : item.rotulo,
+                icon: ICONE_ABA[item.valor],
+              }))}
               onChange={(valor) => {
                 setAba(valor);
                 setSelecionada(null);
@@ -1141,7 +1128,7 @@ function Controladoria() {
           </div>
         }
       >
-        {!filaAberta && !nasAbertas ? (
+        {!filaAberta ? (
           <Button type="button" variant="outline" className="hidden lg:inline-flex" onClick={() => setFilaRecolhida(false)} data-tour="tm-fila">
             <PanelLeftOpen />
             Mostrar fila
@@ -1154,40 +1141,42 @@ function Controladoria() {
             if (evento.key === "Enter" && ordem[0]) abrir(ordem[0]);
             if (evento.key === "Escape") mudarBusca("");
           }}
-          placeholder={nasAbertas ? "Processo, CI, cliente ou quem pediu" : "Processo, CI, grupo, parte ou intimado"}
-          aria-label={nasAbertas ? "Buscar pasta aberta" : "Buscar publicação"}
+          placeholder="Processo, CI, grupo, parte ou intimado"
+          aria-label="Buscar publicação"
           data-tour="tm-busca"
         />
-        {/* As datas e o tribunal filtram as pendências; a aba de pastas abertas só usa a busca. */}
-        {nasAbertas ? null : (
-          <>
-          <FiltroData rotulo="Data Publicação" datas={datasDasPendencias} valor={dataAtiva} onChange={setDataPublicacao} />
-          <FiltroData rotulo="Data da importação" datas={importacoesDasPendencias} valor={importacaoAtiva} onChange={setDataImportacao} />
-          <Seletor
-            rotulo="Tribunal"
-            className="sm:w-auto sm:max-w-56"
-            valor={tribunalAtivo}
-            onChange={(valor) => {
-              setTribunal(valor);
-              setSelecionada(null);
-            }}
-            todos={{ rotulo: "Todos os tribunais", contagem: pendentesNasDatas.length, icone: <IconeOpcao icone={Landmark} /> }}
-            rotuloVazio={
-              <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
-                <IconeOpcao icone={Landmark} />
-                <span className="truncate">Tribunal</span>
-              </span>
-            }
-            opcoes={tribunaisDasPendencias.map(([nome, quantidade]) => ({
-              valor: nome,
-              rotulo: nome,
-              descricao: descricaoDoTribunal(nome),
-              contagem: quantidade,
-              icone: <IconeTribunal sigla={nome} />,
-            }))}
-          />
-          </>
-        )}
+        <FiltroData rotulo="Data Publicação" datas={datasDasPendencias} valor={dataAtiva} onChange={setDataPublicacao} />
+        <FiltroData rotulo="Data da importação" datas={importacoesDasPendencias} valor={importacaoAtiva} onChange={setDataImportacao} />
+        <Seletor
+          rotulo="Tribunal"
+          className="sm:w-auto sm:max-w-56"
+          valor={tribunalAtivo}
+          onChange={(valor) => {
+            setTribunal(valor);
+            setSelecionada(null);
+          }}
+          todos={{ rotulo: "Todos os tribunais", contagem: pendentesNasDatas.length, icone: <IconeOpcao icone={Landmark} /> }}
+          rotuloVazio={
+            <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+              <IconeOpcao icone={Landmark} />
+              <span className="truncate">Tribunal</span>
+            </span>
+          }
+          opcoes={tribunaisDasPendencias.map(([nome, quantidade]) => ({
+            valor: nome,
+            rotulo: nome,
+            descricao: descricaoDoTribunal(nome),
+            contagem: quantidade,
+            icone: <IconeTribunal sigla={nome} />,
+          }))}
+        />
+        {/* As pastas que o robô abriu saíram daqui em 14/12/2026: estão com os pedidos da Conferência, numa lista só. */}
+        <Button asChild variant="outline" title="As pastas que o robô abriu ficam na Conferência, em Abertura de pasta">
+          <Link href="/operacoes-legais/vistagem/conferencia?aba=aberturas">
+            <FolderCheck />
+            Abertura de pasta
+          </Link>
+        </Button>
         <Button variant="outline" onClick={rodarTriagem} disabled={triando} data-tour="tm-rodar-triagem" title="Tria de novo o que ainda está pendente, com o SIOE">
           {triando ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
           Rodar triagem agora
@@ -1207,9 +1196,7 @@ function Controladoria() {
         </Aviso>
       ) : null}
 
-      {nasAbertas ? (
-        <PastasAbertas busca={busca} onTotal={setTotalAbertas} />
-      ) : dados === null ? (
+      {dados === null ? (
         <Painel>
           <Carregando rotulo="Carregando pendências" />
         </Painel>
