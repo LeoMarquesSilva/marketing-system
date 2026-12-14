@@ -20,11 +20,11 @@ import {
   type PrazoDoDia,
 } from "./tipos";
 
-const COLUNAS_VIOS = "ci, ci_do_processo, data_para_conclusao, nro_cnj, area_do_processo, tarefa, tarefa_pai, grupo_cliente, responsaveis, vios_status, data_conclusao, sincronizado_em";
+export const COLUNAS_VIOS = "ci, ci_do_processo, data_para_conclusao, nro_cnj, area_do_processo, tarefa, tarefa_pai, grupo_cliente, responsaveis, vios_status, data_conclusao, sincronizado_em";
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Um `in (...)` muito longo estoura o endereço da consulta: vai em partes. */
-async function tarefasPorCi(cis: string[]): Promise<TarefaVios[]> {
+export async function tarefasPorCi(cis: string[]): Promise<TarefaVios[]> {
   const unicas = [...new Set(cis)];
   const partes: string[][] = [];
   for (let i = 0; i < unicas.length; i += 200) partes.push(unicas.slice(i, i + 200));
@@ -117,17 +117,16 @@ async function diasComLista(): Promise<LinhaDoDia[]> {
 }
 
 /** A Insolvência, para "Responsável pela Revisão". */
-async function pessoasDaInsolvencia(): Promise<string[]> {
+export async function pessoasDaInsolvencia(): Promise<string[]> {
   const { data, error } = await db().from("users").select("name").eq("department", "Insolvência").neq("is_active", false).order("name");
   if (error) falhou("ler a equipe", error);
   return (data ?? []).map((u) => String(u.name ?? "").trim()).filter(Boolean);
 }
 
 /** As fotos do RH e dos usuários, pelo nome. Se a leitura falhar, a tela mostra as iniciais. */
-async function fotosDe(prazos: PrazoDoDia[], equipe: string[]): Promise<Record<string, string>> {
-  const nomes = prazos.flatMap((p) => [...p.responsaveisProtocolo, p.revisorVios, p.responsavelRevisao, p.atualizadoPor]);
+export async function fotosDe(nomes: (string | null)[]): Promise<Record<string, string>> {
   try {
-    return (await pessoasPorNome([...nomes, ...equipe])).fotos;
+    return (await pessoasPorNome(nomes)).fotos;
   } catch (e) {
     console.error("[gestao-prazos] fotos", e);
     return {};
@@ -148,7 +147,7 @@ export async function lerDia(pedido: string | null, ator: Ator): Promise<ListaDo
   }
   const dia = pedido ?? (dias.some((d) => d.dia === hoje) ? hoje : (dias[0]?.dia ?? hoje));
   const [prazos, pessoas] = await Promise.all([prazosEntre(dia, dia), pessoasDaInsolvencia()]);
-  const fotos = await fotosDe(prazos, [...pessoas, ator.nome]);
+  const fotos = await fotosDe([...prazos.flatMap((p) => [...p.responsaveisProtocolo, p.revisorVios, p.responsavelRevisao, p.atualizadoPor]), ...pessoas, ator.nome]);
   const registro = dias.find((d) => d.dia === dia);
   return {
     dia,

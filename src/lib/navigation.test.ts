@@ -136,6 +136,7 @@ describe("visibilidade por perfil", () => {
     const tela = "/operacoes-legais/gestao-prazos";
     expect(visibleHrefs({ role: null, permissions: null, department: "Insolvência" })).toContain(tela);
     expect(visibleHrefs({ role: null, permissions: ["/eventos"], department: "Insolvência" })).toContain(tela);
+    expect(visibleHrefs({ role: null, permissions: null, department: "Insolvência" })).toContain(`${tela}/redistribuicoes`);
     expect(visibleHrefs({ role: null, permissions: null, department: "Trabalhista" })).not.toContain(tela);
     expect(visibleHrefs({ role: null, permissions: ["/operacoes-legais/vistagem"], department: "Trabalhista" })).not.toContain(tela);
   });

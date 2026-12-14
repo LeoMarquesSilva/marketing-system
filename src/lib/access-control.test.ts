@@ -493,6 +493,8 @@ describe("tela inicial e dashboard de marketing", () => {
     expect(canAccessPath({ role: "admin" }, tela)).toBe(true);
     expect(canAccessPath({ role: null, permissions: ["/operacoes-legais/vistagem"], department: "Trabalhista" }, tela)).toBe(false);
     expect(isManualOnlyKey(tela)).toBe(true);
+    expect(canAccessPath(insolvencia, `${tela}/redistribuicoes`)).toBe(true);
+    expect(canAccessPath({ role: null, permissions: null, department: "Trabalhista" }, `${tela}/redistribuicoes`)).toBe(false);
   });
 
   it("todo mundo entra pela tela inicial; o perfil só-PE27, pelo módulo", () => {

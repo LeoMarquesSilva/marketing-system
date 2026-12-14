@@ -15,12 +15,20 @@ async function ler<T>(resposta: Response): Promise<T> {
   return corpo as T;
 }
 
+const comCorpo = (method: string, corpo: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+
 export const prazosApi = {
   get: async <T,>(caminho = "") => ler<T>(await authFetch(`${BASE}${caminho}`)),
-  post: async <T,>(caminho: string) => ler<T>(await authFetch(`${BASE}${caminho}`, { method: "POST" })),
-  patch: async <T,>(caminho: string, corpo: unknown) =>
-    ler<T>(await authFetch(`${BASE}${caminho}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })),
+  post: async <T,>(caminho: string, corpo?: unknown) => ler<T>(await authFetch(`${BASE}${caminho}`, corpo === undefined ? { method: "POST" } : comCorpo("POST", corpo))),
+  patch: async <T,>(caminho: string, corpo: unknown) => ler<T>(await authFetch(`${BASE}${caminho}`, comCorpo("PATCH", corpo))),
 };
+
+/** Para a busca: sem acento e em minúsculas. */
+export const semAcento = (texto: string) =>
+  texto
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 
 export function mensagemDeErro(erro: unknown): string {
   return erro instanceof Error ? erro.message : "Não foi possível concluir a operação.";

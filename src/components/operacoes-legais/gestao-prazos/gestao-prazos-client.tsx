@@ -2,20 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { CalendarCheck, ChevronLeft, ChevronRight, CircleCheck, CircleDashed, Download, LoaderCircle, RefreshCw, Send, TimerOff } from "lucide-react";
+import { CalendarCheck, CircleCheck, CircleDashed, Download, LoaderCircle, RefreshCw, Send, TimerOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { hojeEmBrasilia } from "@/lib/audiencias/agenda";
-import { pendente, semPreenchimento, type CampoEditavel, type ListaDoDia, type PrazoDoDia, type Quadro } from "@/lib/gestao-prazos/tipos";
+import { paraPrazo, pendente, semPreenchimento, type CampoEditavel, type ListaDoDia, type PrazoDoDia, type Quadro } from "@/lib/gestao-prazos/tipos";
 import { cn } from "@/lib/utils";
 import { chaveNome } from "@/lib/vistagem/agendamento";
 import { CiDoVios } from "../pauta/comum";
 import { AvatarPessoa } from "../vistagem/combobox-busca";
-import { Seletor, SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
+import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, BarraAba, Busca, Carregando, Indicador, Indicadores, Painel, PainelTopo, Selo, Vazio } from "../vistagem/ui";
-import { AcessoGestaoPrazos, diaMes, diaPorExtenso, mensagemDeErro, prazosApi, quando } from "./comum";
+import { AcessoGestaoPrazos, diaMes, mensagemDeErro, prazosApi, semAcento } from "./comum";
 import { HistoricoDialog } from "./historico-dialog";
 import { LinhaPrazo, TabelaDePrazos, type Preencher } from "./linha-prazo";
-import { usePrazosAoVivo, type EstadoAoVivo } from "./use-prazos-ao-vivo";
+import { NavegacaoDeDias } from "./navegacao-de-dias";
+import { useAoVivo } from "./use-ao-vivo";
 
 interface Cartao {
   id: "emBranco" | "aRevisar" | "aProtocolar" | "protocolados";
@@ -33,11 +34,7 @@ const CARTOES: Cartao[] = [
   { id: "protocolados", rotulo: "Protocolados", icone: CircleCheck, dica: "Protocolado Sim", tom: "sucesso", passa: (p) => p.protocolado === true },
 ];
 
-const semAcento = (texto: string) =>
-  texto
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
+const TABELAS = ["gestao_prazos"];
 
 /**
  * Gestão de Prazos: a planilha "FATAIS e D-1" da Insolvência. Os prazos vêm do VIOS; o jurídico preenche Enviado, Revisado,
@@ -110,9 +107,11 @@ function Gestao() {
   }, []);
 
   const eu = dados?.eu ?? null;
-  const aoVivo = usePrazosAoVivo({
+  const aoVivo = useAoVivo({
+    tabelas: TABELAS,
     dia: diaNaTela,
-    aoMudar: (prazo) => {
+    aoMudar: (_, linha) => {
+      const prazo = paraPrazo(linha);
       const anterior = dados?.prazos.find((p) => p.id === prazo.id);
       porNaTela(prazo);
       if (prazo.atualizadoPor === eu || anterior?.atualizadoEm === prazo.atualizadoEm) return;
@@ -229,31 +228,11 @@ function Gestao() {
     );
   }
 
-  // `dias` vem do mais novo para o mais antigo.
-  const posicao = dados.dias.indexOf(dados.dia);
-  const anterior = posicao >= 0 ? dados.dias[posicao + 1] : undefined;
-  const seguinte = posicao > 0 ? dados.dias[posicao - 1] : undefined;
-  const opcoesDeDia = (posicao >= 0 ? dados.dias : [dados.dia, ...dados.dias]).map((dia) => ({
-    valor: dia,
-    rotulo: diaPorExtenso(dia),
-    descricao: dia === dados.hoje ? "Hoje" : null,
-  }));
-
   return (
     <div className="space-y-4">
       <BarraAba
         resumo={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="icon" aria-label="Dia anterior" disabled={!anterior || carregando} onClick={() => void carregar(anterior ?? null)}>
-              <ChevronLeft className="size-4" aria-hidden />
-            </Button>
-            <Seletor rotulo="Dia" valor={dados.dia} onChange={(dia) => void carregar(dia)} opcoes={opcoesDeDia} className="w-60" />
-            <Button variant="outline" size="icon" aria-label="Dia seguinte" disabled={!seguinte || carregando} onClick={() => void carregar(seguinte ?? null)}>
-              <ChevronRight className="size-4" aria-hidden />
-            </Button>
-            <SeloAoVivo estado={aoVivo} />
-            {dados.viosLidoEm ? <span className="text-xs text-muted-foreground">VIOS lido em {quando(dados.viosLidoEm)}</span> : null}
-          </div>
+          <NavegacaoDeDias dia={dados.dia} hoje={dados.hoje} dias={dados.dias} viosLidoEm={dados.viosLidoEm} aoVivo={aoVivo} carregando={carregando} abrir={(dia) => void carregar(dia)} />
         }
       >
         {dados.acompanha && dados.dia === dados.hoje ? (
@@ -362,22 +341,6 @@ function Gestao() {
 
       {historico ? <HistoricoDialog prazo={historico} fotos={dados.fotos} aoFechar={() => setHistorico(null)} /> : null}
     </div>
-  );
-}
-
-function SeloAoVivo({ estado }: { estado: EstadoAoVivo }) {
-  if (estado === "ao-vivo")
-    return (
-      <Selo tom="sucesso" titulo="As mudanças de todos aparecem aqui na hora">
-        <span className="mr-1.5 inline-block size-1.5 rounded-full bg-emerald-500 align-middle" aria-hidden />
-        Ao vivo
-      </Selo>
-    );
-  if (estado === "conectando") return <Selo>Conectando…</Selo>;
-  return (
-    <Selo tom="alerta" titulo="O que você preenche é salvo, mas as mudanças dos outros só aparecem quando a conexão voltar ou ao recarregar a página.">
-      Sem tempo real
-    </Selo>
   );
 }
 

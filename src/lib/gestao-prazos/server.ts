@@ -29,8 +29,8 @@ export function db(): SupabaseClient {
 
 export function falhou(contexto: string, erro: { message: string; code?: string } | null): never {
   console.error(`[gestao-prazos] ${contexto}:`, erro?.message);
-  if (erro?.code === "42P01" || erro?.code === "PGRST205" || /gestao_prazos\w*.*(does not exist|schema cache)/i.test(erro?.message ?? "")) {
-    throw new GestaoPrazosError("As tabelas da Gestão de Prazos ainda não existem neste banco (migração 20261214160000).", 503);
+  if (erro?.code === "42P01" || erro?.code === "PGRST205" || /gestao_\w+.*(does not exist|schema cache)/i.test(erro?.message ?? "")) {
+    throw new GestaoPrazosError("As tabelas da Gestão de Prazos ainda não existem neste banco (migrações 20261214160000 e 20261214210000).", 503);
   }
   throw new GestaoPrazosError(`Não foi possível ${contexto}.`, 500);
 }
@@ -52,6 +52,20 @@ export async function exigirAtor(): Promise<Ator> {
 
 export function exigirQueAcompanha(ator: Ator): void {
   if (!ator.acompanha) throw new GestaoPrazosError("Só quem acompanha a Gestão de Prazos (chave em Usuários) faz isso.", 403);
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function idDaRota(params: Promise<{ id: string }>): Promise<string> {
+  const { id } = await params;
+  if (!UUID.test(id)) throw new GestaoPrazosError("Endereço inválido.");
+  return id;
+}
+
+export async function corpoDe(request: Request): Promise<Record<string, unknown>> {
+  const corpo = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!corpo || typeof corpo !== "object") throw new GestaoPrazosError("Corpo da requisição inválido.");
+  return corpo;
 }
 
 export async function comAtor<T>(acao: (ator: Ator) => Promise<T>): Promise<NextResponse> {

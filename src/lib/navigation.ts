@@ -721,13 +721,16 @@ export const NAV_FRONTS: NavFront[] = [
         configuracoes: { href: MALA_DIRETA_MODELOS_PATH, label: "Modelos" },
       },
       {
-        // Gestão de Prazos: a planilha "FATAIS e D-1" da Insolvência. Os prazos vêm do VIOS, o jurídico preenche o andamento e
-        // quem acompanha vê cada mudança na hora.
+        // Gestão de Prazos: as planilhas "FATAIS e D-1" e "REDISTRIBUIÇÕES E ORIENTAÇÕES" da Insolvência. Os prazos vêm do
+        // VIOS, o jurídico preenche o andamento e quem acompanha vê cada mudança na hora.
         id: "gestao-prazos",
         label: "Gestão de Prazos",
         shortLabel: "Prazos",
         icon: AlarmClock,
-        pages: [{ href: GESTAO_PRAZOS_KEY, label: "Fatais e D-1" }],
+        pages: [
+          { href: GESTAO_PRAZOS_KEY, label: "Fatais e D-1" },
+          { href: `${GESTAO_PRAZOS_KEY}/redistribuicoes`, label: "Redistribuições" },
+        ],
       },
       {
         // Cadastro único de pessoas (clientes, partes, sócios, fiadores, advogados), usado por Processos.

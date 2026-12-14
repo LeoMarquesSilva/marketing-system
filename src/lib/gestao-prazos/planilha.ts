@@ -7,7 +7,7 @@ import { rotuloReagendado, type PrazoDoDia, type Quadro } from "./tipos";
  * roxa do D-1, as colunas do jurídico em verde, as do VIOS em azul e a linha verde-clara quando o prazo foi protocolado.
  */
 
-const FONT = "Calibri";
+export const FONT = "Calibri";
 const VERMELHO = "FF0000";
 const ROXO = "782170";
 const VERDE = "4EA72E";
@@ -43,15 +43,15 @@ const COLUNAS: Coluna[] = [
 ];
 
 /** Dia do Excel (1 = 01/01/1900), sem fuso. */
-function serial(iso: string): number {
+export function serial(iso: string): number {
   return Math.round(Date.parse(`${iso}T00:00:00Z`) / 86_400_000) + 25_569;
 }
 
 const fina = { style: "thin" as const, color: { rgb: BORDA } };
-const borda: CellStyle["border"] = { top: fina, bottom: fina, left: fina, right: fina };
-const fundo = (rgb: string): CellStyle["fill"] => ({ patternType: "solid", fgColor: { rgb } });
+export const borda: CellStyle["border"] = { top: fina, bottom: fina, left: fina, right: fina };
+export const fundo = (rgb: string): CellStyle["fill"] => ({ patternType: "solid", fgColor: { rgb } });
 
-const faixa = (rgb: string): CellStyle => ({ font: { name: FONT, sz: 14, bold: true, color: { rgb: "FFFFFF" } }, fill: fundo(rgb), alignment: { horizontal: "center", vertical: "center" } });
+export const faixa = (rgb: string): CellStyle => ({ font: { name: FONT, sz: 14, bold: true, color: { rgb: "FFFFFF" } }, fill: fundo(rgb), alignment: { horizontal: "center", vertical: "center" } });
 const cabecalho = (c: Coluna): CellStyle => ({
   font: { name: FONT, sz: 11, bold: true, color: { rgb: "FFFFFF" } },
   fill: fundo(c.juridico ? VERDE : AZUL),
@@ -109,7 +109,7 @@ export function planilhaDoMes(prazos: PrazoDoDia[]): WorkBook {
   return livro;
 }
 
-const MESES = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
+export const MESES = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
 
 /** "FATAIS e D-1 - DEZEMBRO 2026.xlsx", como o arquivo que a equipe criava todo mês. */
 export function nomeDoArquivo(mes: string): string {
