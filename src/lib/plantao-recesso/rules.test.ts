@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DUTY_TEAMS, canEditTeam, rangeLabel, shiftsProblem, teamLeaders, uncoveredRanges, type DutyOrgRow } from "./rules";
 
 const START = "2026-12-18";
-const END = "2027-01-06";
+const END = "2027-01-04";
 
 const row = (employeeId: string, role: string, teamKey: string | null, tier = 0, extra: Partial<DutyOrgRow> = {}): DutyOrgRow => ({
   employeeId,
@@ -70,8 +70,8 @@ describe("shiftsProblem", () => {
     expect(shiftsProblem([shift(START, END, "")], START, END)).toMatch(/Escolha a pessoa/);
     expect(shiftsProblem([shift("2026-12-28", "2026-12-20")], START, END)).toMatch(/antes da inicial/);
     expect(shiftsProblem([shift("2026-12-32", END)], START, END)).toMatch(/Preencha as duas datas/);
-    expect(shiftsProblem([shift("2026-12-17", END)], START, END)).toMatch(/entre 18\/12 e 06\/01/);
-    expect(shiftsProblem([shift(START, "2027-01-07")], START, END)).toMatch(/entre 18\/12 e 06\/01/);
+    expect(shiftsProblem([shift("2026-12-17", END)], START, END)).toMatch(/entre 18\/12 e 04\/01/);
+    expect(shiftsProblem([shift(START, "2027-01-05")], START, END)).toMatch(/entre 18\/12 e 04\/01/);
   });
 
   it("diz qual linha está errada quando há mais de uma", () => {
@@ -85,10 +85,10 @@ describe("uncoveredRanges", () => {
   });
 
   it("mostra os dias sem ninguém no começo, no meio (na virada do ano) e no fim", () => {
-    expect(uncoveredRanges([shift("2026-12-20", "2026-12-31"), shift("2027-01-03", "2027-01-04")], START, END)).toEqual([
+    expect(uncoveredRanges([shift("2026-12-20", "2026-12-31"), shift("2027-01-02", "2027-01-03")], START, END)).toEqual([
       { start: START, end: "2026-12-19" },
-      { start: "2027-01-01", end: "2027-01-02" },
-      { start: "2027-01-05", end: END },
+      { start: "2027-01-01", end: "2027-01-01" },
+      { start: END, end: END },
     ]);
   });
 
@@ -99,5 +99,5 @@ describe("uncoveredRanges", () => {
 
 it("rangeLabel resume um dia só", () => {
   expect(rangeLabel("2026-12-24", "2026-12-24")).toBe("24/12");
-  expect(rangeLabel(START, END)).toBe("18/12 a 06/01");
+  expect(rangeLabel(START, END)).toBe("18/12 a 04/01");
 });

@@ -33,7 +33,7 @@ grant select, insert, update, delete on public.recess_duty_periods to service_ro
 grant select, insert, update, delete on public.recess_duty_answers to service_role;
 
 insert into public.recess_duty_periods (start_date, end_date, answer_until)
-select '2026-12-18', '2027-01-06', '2026-12-16'
+select '2026-12-18', '2027-01-04', '2026-12-16'
 where not exists (select 1 from public.recess_duty_periods where start_date = '2026-12-18');
 
 comment on table public.recess_duty_periods is 'Períodos de recesso em que as equipes informam o plantão.';
