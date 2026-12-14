@@ -34,7 +34,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { EventoDoHistorico } from "@/lib/mala-direta/lotes-server";
-import { avisoDaReferencia, dataCompleta, mesmaSaida, textoDaReferencia } from "@/lib/mala-direta/referencia";
+import { avisoDaReferencia, dataCompleta, faltaOId, mesmaSaida, textoDaReferencia } from "@/lib/mala-direta/referencia";
 import { alertasDoItem, chaveDeNome, cnjsRepetidos, ehDoResponsavel, itemParaORobo, motivoDeNaoIrAoRobo, progressoPorResponsavel, separarNomes } from "@/lib/mala-direta/regras";
 import {
   MOTIVOS_NAO_RECEBE,
@@ -655,7 +655,7 @@ function ReferenciaDaPeca({
       ) : null}
       {escolhida ? (
         <p className="text-xs text-muted-foreground" title={escolhida.documento}>
-          {escolhida.id ? `${ROTULO_SAIDA[escolhida.tipo]} de ${dataCompleta(escolhida.data)}` : "Este tribunal não tem número para citar"}
+          {escolhida.id || faltaOId(item) ? `${ROTULO_SAIDA[escolhida.tipo]} de ${dataCompleta(escolhida.data)}` : "Este tribunal não tem número para citar"}
           {escolhida.assinante ? ` · ${escolhida.assinante}` : ""}
           {r?.escolhidaPor ? ` · escolhida por ${r.escolhidaPor}` : ""}
         </p>
@@ -672,7 +672,7 @@ function ReferenciaDaPeca({
           {aviso}
         </p>
       ) : null}
-      {podeMudar && r && !escolhida ? (
+      {podeMudar && r && (!escolhida || faltaOId(item)) ? (
         <Button variant="ghost" size="xs" onClick={onBuscar} disabled={salvando}>
           <RotateCcw />
           Buscar de novo

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avisoDaReferencia, lerReferencia, lerSaidaDoProcesso, mesmaSaida, modeloUsaReferencia, textoDaReferencia } from "./referencia";
+import { avisoDaReferencia, faltaOId, lerReferencia, lerSaidaDoProcesso, mesmaSaida, modeloUsaReferencia, textoDaReferencia } from "./referencia";
 import { avisosDoModelo, valoresDoItem } from "./regras";
 import type { Item, ReferenciaDoItem, SaidaDoProcesso } from "./tipos";
 
@@ -71,6 +71,15 @@ describe("o que a controladoria precisa conferir", () => {
     const nova = saida({ id: "2222222", data: "2025-05-05", confirmada: false, motivo: "A peça está escaneada." });
     expect(avisoDaReferencia(item(referencia({ saidas: [nova, saida()] })))).toMatch(/de 05\/05\/2025, que o robô não confirmou/);
     expect(avisoDaReferencia(item(referencia({ saidas: [nova, saida()], escolhidaPor: "Fulana" })))).toBeNull();
+  });
+  it("Justiça do Trabalho sem o Id: avisa, mesmo escolhida à mão; nos outros tribunais a data é o normal", () => {
+    const semId = referencia({ escolhida: saida({ id: null }), saidas: [saida({ id: null })] });
+    const doTrabalho = { cnj: "0011879-12.2017.5.15.0116", referencia: semId };
+    expect(faltaOId(doTrabalho)).toBe(true);
+    expect(avisoDaReferencia(doTrabalho)).toMatch(/sem o Id desta peça/);
+    expect(avisoDaReferencia({ ...doTrabalho, referencia: { ...semId, escolhidaPor: "Fulana" } })).toMatch(/sem o Id desta peça/);
+    expect(faltaOId({ ...doTrabalho, referencia: referencia() })).toBe(false);
+    expect(avisoDaReferencia({ cnj: "1008167-98.2024.8.26.0405", referencia: semId })).toBeNull();
   });
   it("sem referência: diz por que a peça não sai", () => {
     expect(avisoDaReferencia(item(null))).toBeNull();

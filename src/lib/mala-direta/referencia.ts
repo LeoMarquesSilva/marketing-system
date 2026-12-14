@@ -72,11 +72,18 @@ export function lerReferencia(bruto: unknown, buscadaEm: string | null | undefin
   };
 }
 
+/** Na Justiça do Trabalho toda peça tem Id: sem ele, é o PDF do Jus.br que veio sem o rodapé. */
+export function faltaOId(item: Pick<Item, "cnj" | "referencia">): boolean {
+  const escolhida = item.referencia?.escolhida;
+  return Boolean(escolhida && !escolhida.id && (item.cnj ?? "").replace(/\D/g, "")[13] === "5");
+}
+
 /** O que falta, ou o que conferir, na referência de um processo (null: nada). */
 export function avisoDaReferencia(item: Pick<Item, "cnj" | "referencia">): string | null {
   const r = item.referencia;
   if (!r) return item.cnj ? null : "Sem CNJ, o robô não procura a última renúncia: a peça não sai.";
   if (r.escolhida) {
+    if (faltaOId(item)) return "O PDF do Jus.br veio sem o Id desta peça: a petição cita a data. Confira nos autos antes de gerar a peça.";
     if (r.escolhidaPor) return null;
     const maisNova = r.saidas.find((s) => !s.confirmada && s.data >= r.escolhida!.data && !mesmaSaida(s, r.escolhida));
     return maisNova ? `Há outra juntada, de ${dataCompleta(maisNova.data)}, que o robô não confirmou. Confira antes de gerar a peça.` : null;
