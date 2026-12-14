@@ -473,6 +473,12 @@ export function departamentoDaArea(area: string | null | undefined): string | nu
   return area === ESCRITORIO_CIVEL_INSOLVENCIA ? ESCRITORIO_INSOLVENCIA : area;
 }
 
+/**
+ * Departamentos que, no VIOS, têm uma área só, de mesmo nome (pedido de 14/12/2026; nas pastas do VIOS, 6 exceções em
+ * 25 mil). Insolvência fica de fora: a área pode ser Insolvência ou Cível | Insolvência, e segue manual.
+ */
+export const DEPARTAMENTOS_COM_A_MESMA_AREA: readonly string[] = ["Cível", "Recuperação de Crédito", "Contratos", "Tributário", "Trabalhista"];
+
 const PALAVRAS_GENERICAS = new Set(["LTDA", "SA", "S", "A", "ME", "EPP", "EIRELI", "DE", "DA", "DO", "DAS", "DOS", "E", "EM", "COMERCIO", "INDUSTRIA", "SERVICOS", "PARTICIPACOES", "RECUPERACAO", "JUDICIAL"]);
 const palavras = (nome: string) => sem(nome).split(" ").filter((palavra) => palavra.length > 1 && !PALAVRAS_GENERICAS.has(palavra));
 
@@ -727,6 +733,12 @@ const lista = (nomes: string[]) => (nomes.length ? nomes.join("; ") : null);
 const reais = (valor: number) => valor.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const naLista = (valor: string, opcoes: readonly string[]) => opcoes.find((opcao) => sem(opcao) === sem(valor)) ?? valor;
 
+/** A área que acompanha o Departamento escolhido no lápis; null quando ela é preenchida à mão. */
+function areaPeloDepartamento(ajustes: AjustesDaCapa | undefined): string | null {
+  const escolhido = ajustes?.departamento?.valor;
+  return escolhido && DEPARTAMENTOS_COM_A_MESMA_AREA.includes(escolhido) ? escolhido : null;
+}
+
 type Preenchimento = { valor: string | null | undefined; fonte: FonteDaCapa; conferir?: boolean; nota?: string };
 
 /**
@@ -806,7 +818,14 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
 
   por("escritorio", ESCRITORIO_ATUAL, "regra");
   por("departamento", departamentoDaArea(dados.area), "triagem");
-  por("area", dados.area, "triagem");
+  // Escolher o Departamento preenche a Área (14/12/2026). A Área editada depois dele, à mão, vale; a editada antes, não.
+  const areaSeguida = areaPeloDepartamento(extras.ajustes);
+  if (areaSeguida && areaSeguida !== dados.area) por("area", areaSeguida, "regra", false, "igual ao Departamento escolhido");
+  else por("area", dados.area, "triagem");
+  const areaAntesDoDepartamento =
+    Boolean(areaSeguida) &&
+    extras.ajustes?.area?.valor !== areaSeguida &&
+    Date.parse(extras.ajustes?.area?.em ?? "") <= Date.parse(extras.ajustes?.departamento?.em ?? "");
   por("responsavel", dados.par?.responsavel, "pastas", true, dados.par ? `par de ${dados.par.pastas} pasta(s) viva(s) do grupo na área` : "sem pasta viva do grupo na área");
   por("auxiliar", dados.par?.auxiliar, "pastas", true);
   const etiquetas = [dados.grupo ? `Carteira ${dados.grupo.replace(/^grupo\s+/i, "")}` : null, dados.demandaRisco ? "Demanda de risco" : null].filter(Boolean) as string[];
@@ -837,7 +856,7 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
       ...(fonte.nota ? { nota: fonte.nota } : {}),
       ...(dasFontes.fora.length ? { foraDaLista: dasFontes.fora } : {}),
     };
-    const ajuste = extras.ajustes?.[chave];
+    const ajuste = chave === "area" && areaAntesDoDepartamento ? undefined : extras.ajustes?.[chave];
     if (!ajuste) return base;
     const editado = conferirNaLista(definicao, ajuste.valor?.trim() ? ajuste.valor.trim() : null, listas);
     // A marca de fora da lista é do valor editado, não do que as fontes tinham.

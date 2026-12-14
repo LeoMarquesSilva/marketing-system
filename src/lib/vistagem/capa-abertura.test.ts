@@ -20,6 +20,7 @@ import {
   sistemaDoTribunal,
   urlDoEsaj,
   valorEmReais,
+  type AjustesDaCapa,
   type CampoDaCapa,
   type ChaveDaCapa,
   type ComunicacaoDjen,
@@ -314,6 +315,48 @@ describe("montarCapa", () => {
     expect(valorDe(campos, "dataAcao")).toMatchObject({ valor: "20/10/2026", fonte: "datajud" });
     expect(valorDe(campos, "sistema")).toMatchObject({ valor: "E-PROC", fonte: "datajud", conferir: false });
     expect(valorDe(campos, "jurisdicao")?.valor).toBe("PRIMEIRO GRAU");
+  });
+});
+
+describe("a Área acompanha o Departamento escolhido (pedido de 14/12/2026)", () => {
+  const dados = {
+    numero: "4048327-46.2026.8.26.0114",
+    djen: null,
+    esaj: null,
+    datajud: null,
+    area: "Cível | Insolvência" as string | null,
+    grupo: null,
+    cliente: null,
+    par: null,
+  };
+  const edicao = (valor: string | null, em = "2026-12-14T12:00:00.000Z") => ({ valor, por: "u1", porNome: "Giovanna", em });
+  const area = (ajustes: AjustesDaCapa, daTriagem: string | null = dados.area) => valorDe(montarCapa({ ...dados, area: daTriagem }, { ajustes }), "area");
+
+  it.each(["Cível", "Recuperação de Crédito", "Contratos", "Tributário", "Trabalhista"])("%s preenche a mesma área", (departamento) => {
+    expect(area({ departamento: edicao(departamento) })).toMatchObject({ valor: departamento, fonte: "regra", conferir: false, nota: "igual ao Departamento escolhido" });
+    expect(area({ departamento: edicao(departamento) }, null)?.valor).toBe(departamento);
+  });
+
+  it("Insolvência e os outros departamentos não mexem na área", () => {
+    expect(area({ departamento: edicao("Insolvência") })).toMatchObject({ valor: "Cível | Insolvência", fonte: "triagem" });
+    expect(area({ departamento: edicao("Insolvência") }, null)).toMatchObject({ valor: null, conferir: true });
+    expect(area({ departamento: edicao("Insolvência"), area: edicao("Insolvência", "2026-12-14T11:00:00.000Z") })?.valor).toBe("Insolvência");
+    expect(area({ departamento: edicao("Operações Legais") })?.valor).toBe("Cível | Insolvência");
+  });
+
+  it("a área trocada à mão depois do departamento vale; a de antes dá lugar à do departamento", () => {
+    const depois = area({ departamento: edicao("Cível"), area: edicao("Trabalhista", "2026-12-14T12:05:00.000Z") });
+    expect(depois).toMatchObject({ valor: "Trabalhista", fonte: "editado", original: { valor: "Cível", fonte: "regra" } });
+    expect(area({ departamento: edicao("Cível"), area: edicao("Recuperação de Crédito", "2026-12-14T11:55:00.000Z") })).toMatchObject({ valor: "Cível", fonte: "regra" });
+  });
+
+  it("desfazer o departamento devolve a área de antes; sem edição, nada muda", () => {
+    expect(area({ area: edicao("Contratos") })).toMatchObject({ valor: "Contratos", fonte: "editado" });
+    expect(area({})).toMatchObject({ valor: "Cível | Insolvência", fonte: "triagem" });
+  });
+
+  it("o robô recebe a área do departamento", () => {
+    expect(capaParaOVios(montarCapa(dados, { ajustes: { departamento: edicao("Cível") } }))).toMatchObject({ departamento: "Cível", area: "Cível" });
   });
 });
 
