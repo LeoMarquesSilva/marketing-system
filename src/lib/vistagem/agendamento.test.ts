@@ -10,7 +10,10 @@ import {
   observacaoDaRepeticao,
   INFORMAR_DA_PARCELA,
   chaveDoCaminho,
+  limiteRetroativo,
+  problemaDataRetroativa,
   problemaNaRecorrencia,
+  problemasDasDatasDoFluxo,
   repeteTodoMes,
   responsavelFixoDaArea,
   contagemPadraoDaArea,
@@ -1175,5 +1178,61 @@ describe("responsável fixo da área: Manoela na INSERIR PAUTA da Trabalhista (p
       comResponsavelFixoDaArea("Trabalhista", [{ id: "1", nome: "INSERIR PAUTA (tipo 1)", nomeVios: "INSERIR PAUTA", responsaveis: ["Outra Pessoa"] }])[0].responsaveis
     ).toEqual(["Outra Pessoa"]);
     expect(responsavelFixoDaArea("Trabalhista", "VERIFICAR AUDIÊNCIA - ALTERAR PAUTA")).toBeNull();
+  });
+});
+
+describe("data de antes da publicação não agenda (pedido de 14/12/2026)", () => {
+  // 0018917-20.2026.5.15.0000: publicada em 11/12/2026, vistada com a fatal em 03/02/2026 no lugar de 03/02/2027.
+  const PUBLICACAO = "2026-12-11";
+  const HOJE = "2026-12-14";
+  const contexto = (hoje = HOJE, publicacao = PUBLICACAO) => ({
+    tarefas: {
+      PRAZO: tarefasPermitidas(ETAPAS, "PRAZO"),
+      PROVIDENCIA: tarefasPermitidas(ETAPAS, "PROVIDENCIA"),
+      COMPROMISSO: tarefasPermitidas(ETAPAS, "COMPROMISSO"),
+    },
+    usuarios: USUARIOS,
+    hoje,
+    ehDiaUtil: criarCalendario([]),
+    cadeiaDaTarefa: () => CADEIA_PADRAO,
+    retroativa: (data: string) => problemaDataRetroativa(data, publicacao, hoje),
+  });
+  const prazo = (dataFatal: string) => ({ etiqueta: "PRAZO" as const, tarefa: "CONTESTAÇÃO", tarefaId: "900", data: "", dataFatal, responsavel: "Advogada Exemplo", revisor: "Revisor Exemplo" });
+  const providencia = (data: string) => ({ etiqueta: "PROVIDENCIA" as const, tarefa: "1. CIÊNCIA DOS AGENDAMENTOS", tarefaId: "321", data, responsavel: "Advogada Exemplo" });
+
+  it("barra a fatal no ano errado e aceita a certa", () => {
+    const errada = validarAgendamentos([prazo("2026-02-03")], contexto());
+    expect(errada.ok).toBe(false);
+    if (!errada.ok) expect(errada.erros).toContain("Tarefa 1: a data fatal 03/02/2026 é antes da publicação (11/12/2026). Confira o dia, o mês e o ano.");
+    expect(validarAgendamentos([prazo("2027-02-03")], contexto()).ok).toBe(true);
+  });
+
+  it("vale para a data da Providência e para as datas do fluxo", () => {
+    const tarefa = validarAgendamentos([providencia("2026-12-10")], contexto());
+    expect(tarefa.ok).toBe(false);
+    if (!tarefa.ok) expect(tarefa.erros.join(" ")).toContain("a data 10/12/2026 é antes da publicação (11/12/2026)");
+    const doFluxo = problemasDasDatasDoFluxo([{ caminho: ["2. REVISAR"], data: "2026-02-02" }], {
+      ehDiaUtil: criarCalendario([]),
+      dataFatal: "2027-02-03",
+      retroativa: (data) => problemaDataRetroativa(data, PUBLICACAO, HOJE),
+    });
+    expect(doFluxo.map((problema) => problema.texto)).toEqual(["2. REVISAR em 02/02/2026: 02/02/2026 é antes da publicação (11/12/2026). Confira o dia, o mês e o ano."]);
+  });
+
+  it("o próprio dia da publicação e o passado depois dela continuam só com o aviso", () => {
+    expect(validarAgendamentos([providencia("2026-12-11")], contexto()).ok).toBe(true);
+    expect(avisosDaData("2026-12-11", HOJE)).toContain("Data no passado.");
+  });
+
+  it("vistada na véspera da data da publicação, a tarefa para o próprio dia passa", () => {
+    expect(limiteRetroativo("2026-12-15", HOJE)).toBe(HOJE);
+    expect(validarAgendamentos([providencia(HOJE)], contexto(HOJE, "2026-12-15")).ok).toBe(true);
+    expect(validarAgendamentos([providencia("2026-12-11")], contexto(HOJE, "2026-12-15")).ok).toBe(false);
+  });
+
+  it("sem a data da publicação não há o que comparar", () => {
+    expect(limiteRetroativo(null, HOJE)).toBeNull();
+    expect(problemaDataRetroativa("2026-02-03", null, HOJE)).toBeNull();
+    expect(problemaDataRetroativa("", PUBLICACAO, HOJE)).toBeNull();
   });
 });

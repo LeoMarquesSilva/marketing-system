@@ -66,6 +66,8 @@ import {
   pedeDataLimite,
   primeiroDiaDaTarefa,
   problemaNaRecorrencia,
+  limiteRetroativo,
+  problemaDataRetroativa,
   problemasDasDatasDoFluxo,
   renunciaComDataFixa,
   repeteTodoMes,
@@ -297,11 +299,22 @@ function horaFinalValida(linha: Pick<Linha, "hora" | "horaFim">): boolean {
   return !linha.horaFim || (horaValida(linha.horaFim) && linha.horaFim > linha.hora);
 }
 
+/** A data é de antes da publicação: em vermelho, porque não deixa enviar (pedido de 14/12/2026). */
+export function DataRetroativa({ children }: { children: string }) {
+  return (
+    <p role="alert" className="flex items-center gap-1.5 text-xs font-medium text-red-700">
+      <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+      {children}
+    </p>
+  );
+}
+
 /** Pergunta data e horário ao escolher um Compromisso (audiência, perícia, sessão…). Montar com key da linha. */
 function ModalHorario({
   linha,
   hoje,
   primeiroDia,
+  dataPublicacao,
   ehDiaUtil,
   nomeDoDia,
   onConfirmar,
@@ -309,6 +322,8 @@ function ModalHorario({
 }: {
   linha: Linha | null;
   hoje: string;
+  /** Nada fica para antes da publicação (pedido de 14/12/2026). */
+  dataPublicacao: string | null;
   /** Primeira data que se pode escolher: hoje; depois das 18h, o dia útil seguinte. */
   primeiroDia: string;
   ehDiaUtil: (iso: string) => boolean;
@@ -320,8 +335,9 @@ function ModalHorario({
   const [hora, setHora] = useState(linha?.hora ?? "");
   const depoisDoHorario = primeiroDia > hoje;
   const antesDoPermitido = Boolean(depoisDoHorario && data && data < primeiroDia);
-  const avisos = antesDoPermitido ? [avisoDepoisDoHorario(primeiroDia)] : data ? avisosDaData(data, hoje, ehDiaUtil) : [];
-  const pronto = Boolean(data) && horaValida(hora) && !antesDoPermitido;
+  const retroativa = problemaDataRetroativa(data, dataPublicacao, hoje);
+  const avisos = antesDoPermitido ? [avisoDepoisDoHorario(primeiroDia)] : data && !retroativa ? avisosDaData(data, hoje, ehDiaUtil) : [];
+  const pronto = Boolean(data) && horaValida(hora) && !antesDoPermitido && !retroativa;
 
   return (
     <Dialog open={Boolean(linha)} onOpenChange={(aberto) => !aberto && onFechar()}>
@@ -346,8 +362,8 @@ function ModalHorario({
                 onChange={setData}
                 ehDiaUtil={ehDiaUtil}
                 nomeDoDia={nomeDoDia}
-                min={depoisDoHorario ? primeiroDia : undefined}
-                invalido={!data || antesDoPermitido}
+                min={depoisDoHorario ? primeiroDia : limiteRetroativo(dataPublicacao, hoje) ?? undefined}
+                invalido={!data || antesDoPermitido || Boolean(retroativa)}
               />
             </div>
             <div className="space-y-1.5">
@@ -355,6 +371,7 @@ function ModalHorario({
               <CampoHora rotulo="Horário do compromisso" valor={hora} onChange={setHora} invalido={Boolean(hora) && !horaValida(hora)} autoFocus />
             </div>
           </div>
+          {retroativa ? <DataRetroativa>{retroativa}</DataRetroativa> : null}
           {avisos.length ? (
             <p className="flex items-center gap-1 text-xs text-amber-800">
               <TriangleAlert className="size-3.5" />
@@ -507,10 +524,10 @@ function ResponsaveisDoFluxo({
   );
 }
 
-/** Data curta da agenda: "qua, 12/11". */
+/** Data da agenda: "qua, 12/11/2026". */
 function diaDaAgenda(iso: string): string {
   const partes = partesDaData(iso);
-  return `${partes.semana}, ${partes.dia}/${iso.slice(5, 7)}`;
+  return `${partes.semana}, ${formatarData(iso)}`;
 }
 
 export function FluxoNoVios({
@@ -518,6 +535,7 @@ export function FluxoNoVios({
   principal,
   fatais,
   dataFatal = null,
+  retroativa,
   hoje,
   primeiroDia,
   ehDiaUtil,
@@ -531,6 +549,8 @@ export function FluxoNoVios({
   previstas: TarefaPrevista[];
   /** Fatal do Prazo: 2. REVISAR e 3. PROTOCOLAR escolhidos depois dela ficam marcados (e o envio, travado). */
   dataFatal?: string | null;
+  /** Data de antes da publicação: o texto do erro (marca o campo e trava o envio). */
+  retroativa?: (data: string) => string | null;
   /** Classe da tarefa do fluxo na lista do VIOS da área (Prazo, Providência…), pelo nome; null quando não está lá. */
   classeDe: (nome: string) => Etiqueta | null;
   /** A tarefa pedida, com a data que vai para o VIOS (no Prazo, o Enviar), a classe e quem fica. */
@@ -610,7 +630,7 @@ export function FluxoNoVios({
 
   // Data escolhida que o VIOS não guardaria assim (dia não útil) ou 2. REVISAR / 3. PROTOCOLAR depois da fatal.
   const problemasDe = (tarefa: TarefaPrevista) =>
-    tarefa.editada && tarefa.data && !tarefa.repetida ? problemasDasDatasDoFluxo([{ caminho: tarefa.caminho, data: tarefa.data }], { ehDiaUtil: ehDiaDoVios, dataFatal }) : [];
+    tarefa.editada && tarefa.data && !tarefa.repetida ? problemasDasDatasDoFluxo([{ caminho: tarefa.caminho, data: tarefa.data }], { ehDiaUtil: ehDiaDoVios, dataFatal, retroativa }) : [];
   const campoDoFluxo = (tarefa: TarefaPrevista) => (
     <CampoData
       compacto
@@ -1614,15 +1634,21 @@ export function EditorVistagem({
   // As repetições mensais do COMPROVAR PAGAMENTO contam no limite de tarefas da publicação.
   const tarefasNoVios = totalDeTarefas(linhas);
   const passaDoLimite = tarefasNoVios > MAX_AGENDAMENTOS;
+  // Nenhuma data fica para antes da publicação (pedido de 14/12/2026): a fatal ou, sem fatal, a data da tarefa.
+  const retroativa = (data: string | null | undefined) => problemaDataRetroativa(data, publicacao.dataPublicacao, detalhe.hoje);
+  const dataRetroativa = linhas.some((linha) => Boolean(retroativa(linha.etiqueta === "PRAZO" && !semFatal(linha) ? linha.dataFatal : linha.data)));
   // Data do fluxo em dia não útil (o VIOS passaria para o dia útil seguinte) ou Revisar/Protocolar depois da fatal.
   const dataDoFluxoErrada = linhas.some(
     (linha) =>
-      problemasDasDatasDoFluxo(Object.values(linha.fluxoDatas), { ehDiaUtil: ehDiaDoVios, dataFatal: linha.etiqueta === "PRAZO" ? linha.dataFatal || null : null })
-        .length > 0
+      problemasDasDatasDoFluxo(Object.values(linha.fluxoDatas), {
+        ehDiaUtil: ehDiaDoVios,
+        dataFatal: linha.etiqueta === "PRAZO" ? linha.dataFatal || null : null,
+        retroativa,
+      }).length > 0
   );
   // Fatal num dia sem expediente do tribunal (vistagem gravada antes da regra de 27/11/2026): só grava com a data certa.
   const fatalSemExpediente = linhas.some((linha) => linha.etiqueta === "PRAZO" && Boolean(linha.dataFatal && semExpediente[linha.dataFatal]));
-  const completo = linhas.every(linhaPronta) && !faltaTarefaEsocial && !passaDoLimite && !dataDoFluxoErrada && !fatalSemExpediente;
+  const completo = linhas.every(linhaPronta) && !faltaTarefaEsocial && !passaDoLimite && !dataDoFluxoErrada && !fatalSemExpediente && !dataRetroativa;
   const incompletas = linhas.filter((linha) => !linhaPronta(linha)).length;
   const faltaObservacao = linhas.some((linha) => pedeObservacao(linha) && !linha.observacao.trim());
   const devolucoes = detalhe.inconsistencias.filter((item) => item.origem === "juridico");
@@ -1951,7 +1977,10 @@ export function EditorVistagem({
                     const cienciaPedidaRepetida = repetidaEm(linha.chave, null);
                     const criadaPor = criadaPorOutra(linha.chave);
                     const avisoDoExpediente = comFatal ? avisoDaFatal(linha.dataFatal, semExpediente, contaPrazo) : null;
-                    const avisos = comFatal
+                    const problemaRetroativo = retroativa(comFatal ? linha.dataFatal : linha.data);
+                    const avisos = problemaRetroativo
+                      ? []
+                      : comFatal
                       ? linha.dataFatal
                         ? avisosDaData(linha.dataFatal, detalhe.hoje)
                             .concat(
@@ -1969,7 +1998,7 @@ export function EditorVistagem({
                         : [];
                     const dataAntesDoPermitido = Boolean(!comFatal && depoisDoHorario && linha.data && linha.data < primeiroDia);
                     const IconeClasse = ICONE_CLASSE[linha.etiqueta];
-                    const pronta = linhaPronta(linha);
+                    const pronta = linhaPronta(linha) && !problemaRetroativo;
                     const observacaoPedida = pedeObservacao(linha);
                     const limitePedido = pedeLimite(linha);
                     return (
@@ -2156,6 +2185,9 @@ export function EditorVistagem({
                                         valor={linha.dataFatal}
                                         ehDiaUtil={contaPrazo}
                                         nomeDoDia={nomeDoDiaDaFatal}
+                                        // Antes da publicação fica bloqueado no calendário e, digitado, em vermelho.
+                                        min={limiteRetroativo(publicacao.dataPublicacao, detalhe.hoje) ?? undefined}
+                                        invalido={Boolean(problemaRetroativo)}
                                         onChange={(data) =>
                                           alterar(linha.chave, { dataFatal: fatalNoExpediente(data), diasPrazo: null, origemPrazo: data ? "calendario" : null })
                                         }
@@ -2231,8 +2263,8 @@ export function EditorVistagem({
                                       bloquearNaoUtil={linha.etiqueta !== "COMPROMISSO"}
                                       nomeDoDia={nomeDoDiaDaTarefa}
                                       // Depois das 18h, hoje (e antes) fica bloqueado no calendário.
-                                      min={depoisDoHorario ? primeiroDia : undefined}
-                                      invalido={dataAntesDoPermitido}
+                                      min={depoisDoHorario ? primeiroDia : limiteRetroativo(publicacao.dataPublicacao, detalhe.hoje) ?? undefined}
+                                      invalido={dataAntesDoPermitido || Boolean(problemaRetroativo)}
                                       onChange={(data) => alterar(linha.chave, { data })}
                                     />
                                   )}
@@ -2289,6 +2321,7 @@ export function EditorVistagem({
                                 ) : null}
                               </div>
                             )}
+                            {problemaRetroativo ? <DataRetroativa>{problemaRetroativo}</DataRetroativa> : null}
                             {avisos.length ? (
                               <p className="flex items-center gap-1.5 text-xs text-amber-800">
                                 <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
@@ -2407,6 +2440,7 @@ export function EditorVistagem({
                                     : []
                               }
                               dataFatal={comFatal ? linha.dataFatal || null : null}
+                              retroativa={retroativa}
                               pessoas={pessoasDoCampo}
                               hoje={detalhe.hoje}
                               primeiroDia={primeiroDia}
@@ -2461,6 +2495,8 @@ export function EditorVistagem({
                         ? `Falta o tipo ${TAREFA_ESOCIAL} no VIOS.`
                         : passaDoLimite
                           ? `São ${tarefasNoVios} tarefas no VIOS, contando as repetições mensais: o máximo é ${MAX_AGENDAMENTOS} por publicação.`
+                          : dataRetroativa
+                            ? "Há data de antes da publicação: corrija a marcada em vermelho."
                           : dataDoFluxoErrada && linhas.every(linhaPronta)
                             ? "Há data no Fluxo das tarefas em dia que não é útil ou depois da data fatal: veja a marcada em vermelho."
                             : `Complete ${incompletas === 1 ? "a tarefa marcada" : `as ${incompletas} tarefas marcadas`}: tarefa, data${linhas.some((linha) => linha.etiqueta === "PRAZO") ? ", revisor" : ""}${faltaObservacao ? ", observação" : ""} e responsável.`}
@@ -2481,6 +2517,7 @@ export function EditorVistagem({
         linha={linhas.find((linha) => linha.chave === horarioDe) ?? null}
         hoje={detalhe.hoje}
         primeiroDia={primeiroDia}
+        dataPublicacao={publicacao.dataPublicacao}
         ehDiaUtil={ehDiaUtil}
         nomeDoDia={nomeDoDiaDaTarefa}
         onConfirmar={(data, hora) => {
@@ -2720,10 +2757,10 @@ function agruparFila(publicacoes: PublicacaoResumo[]): GrupoFila[] {
 /** Chave do dia na fila (para recolher), com as publicações sem data juntas. */
 const chaveDoDia = (dia: string | null) => dia ?? "sem-data";
 
-/** "Recebidas hoje · qui, 06/11", "Recebidas ontem · qua, 05/11", "Recebidas qui, 30/10". */
+/** "Recebidas hoje · qui, 06/11/2026", "Recebidas ontem · qua, 05/11/2026", "Recebidas qui, 30/10/2026". */
 function rotuloDoDia(dia: string | null, hoje: string): string {
   if (!dia) return "Sem data de recebimento";
-  const data = `${diaDaSemana(dia)}, ${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
+  const data = `${diaDaSemana(dia)}, ${formatarData(dia)}`;
   const relativo = relativoAHoje(dia, hoje);
   return relativo === "hoje" || relativo === "ontem" ? `Recebidas ${relativo} · ${data}` : `Recebidas ${data} · ${relativo}`;
 }

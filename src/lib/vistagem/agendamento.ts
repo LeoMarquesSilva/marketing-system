@@ -474,16 +474,41 @@ export function avisosDaData(iso: string, hoje: string, ehDiaUtil?: (iso: string
 }
 
 /**
+ * Primeiro dia que uma data da vistagem pode ter (pedido de 14/12/2026): a data da publicação. A publicação vistada na
+ * véspera (o diário sai num dia e ela conta no seguinte) pode ter tarefa para o próprio dia da vistagem: vale o menor
+ * dos dois. Sem a data da publicação, null (sem trava).
+ */
+export function limiteRetroativo(dataPublicacao: string | null | undefined, diaDaVistagem: string | null | undefined): string | null {
+  if (!dataPublicacao || !dataValida(dataPublicacao)) return null;
+  return diaDaVistagem && dataValida(diaDaVistagem) && diaDaVistagem < dataPublicacao ? diaDaVistagem : dataPublicacao;
+}
+
+/**
+ * Trava da data retroativa (pedido de 14/12/2026): o texto do erro quando a data é de antes da publicação, ou null. Antes
+ * só havia o aviso "Data no passado.", e a 0018917-20.2026.5.15.0000 foi vistada com a fatal em 03/02/2026 no lugar de 2027.
+ */
+export function problemaDataRetroativa(
+  data: string | null | undefined,
+  dataPublicacao: string | null | undefined,
+  diaDaVistagem: string | null | undefined
+): string | null {
+  const limite = limiteRetroativo(dataPublicacao, diaDaVistagem);
+  if (!limite || !data || !dataValida(data) || data >= limite) return null;
+  return `${paraDataVios(data)} é antes da publicação (${paraDataVios(dataPublicacao as string)}). Confira o dia, o mês e o ano.`;
+}
+
+/**
  * Datas do fluxo que não podem ir ao VIOS como estão (bloqueiam a vistagem e a Conferência):
  * - um dia que não é útil (fim de semana ou feriado). O VIOS não guarda tarefa nesse dia e passa para o dia útil
  *   seguinte;
- * - 2. REVISAR ou 3. PROTOCOLAR depois da data fatal.
+ * - 2. REVISAR ou 3. PROTOCOLAR depois da data fatal;
+ * - data de antes da publicação (`retroativa`, `problemaDataRetroativa`).
  * Exemplo: 0056354-65, 25/11/2026, o 3. PROTOCOLAR pedido para 08/02/2027 (segunda de Carnaval) ficou em 10/02 no VIOS,
  * depois da fatal de 09/02. `curto` vai ao lado do campo; `texto`, com o caminho da tarefa, nas mensagens de erro.
  */
 export function problemasDasDatasDoFluxo(
   fluxoDatas: readonly { caminho: readonly string[]; data?: string | null }[],
-  contexto: { ehDiaUtil: (iso: string) => boolean; dataFatal?: string | null }
+  contexto: { ehDiaUtil: (iso: string) => boolean; dataFatal?: string | null; retroativa?: (iso: string) => string | null }
 ): { caminho: readonly string[]; curto: string; texto: string }[] {
   const fatal = contexto.dataFatal && dataValida(contexto.dataFatal) ? contexto.dataFatal : null;
   return fluxoDatas.flatMap((item) => {
@@ -493,6 +518,8 @@ export function problemasDasDatasDoFluxo(
     if (!contexto.ehDiaUtil(data)) {
       curtos.push(`não é dia útil (fim de semana ou feriado), e o VIOS passaria para ${paraDataVios(somarDiasUteis(data, 1, contexto.ehDiaUtil))}. Escolha um dia útil.`);
     }
+    const retroativa = contexto.retroativa?.(data);
+    if (retroativa) curtos.push(retroativa);
     const papel = papelNoFluxo(item.caminho[item.caminho.length - 1] ?? "");
     if (fatal && data > fatal && papel !== "responsavel") curtos.push(`fica depois da data fatal (${paraDataVios(fatal)}).`);
     return curtos.map((curto) => ({ caminho: item.caminho, curto, texto: `${item.caminho.join(" › ")} em ${paraDataVios(data)}: ${curto}` }));
@@ -589,6 +616,8 @@ export function validarAgendamentos(
      * grava e o texto diz a data que vale (`avisoDaFatal`, regra de 27/11/2026). Null: a fatal pode ficar.
      */
     problemaDaFatal?: (fatal: string) => string | null;
+    /** Data de antes da publicação: o texto do erro (`problemaDataRetroativa`, pedido de 14/12/2026). Null: pode ficar. */
+    retroativa?: (data: string) => string | null;
     /**
      * Cadeia do fluxo do VIOS para o tipo de tarefa (null: o VIOS não cria Protocolar). Recebe o prazo marcado: a regra
      * da insolvência antecipa o Enviar com 10 dias ou mais e o adia no prazo curto, com menos de 10 (`fluxoDoPrazo`).
@@ -657,6 +686,9 @@ export function validarAgendamentos(
     if (prazo && !semFatal && !fatal) erros.push(`${n}: escolha a data fatal do prazo.`);
     const problemaDaFatal = fatal ? contexto.problemaDaFatal?.(fatal) ?? null : null;
     if (problemaDaFatal) erros.push(`${n}: ${problemaDaFatal}`);
+    // Nada fica para antes da publicação: a fatal (o Enviar sai dela) ou, sem fatal, a data escolhida.
+    const retroativa = contexto.retroativa?.(fatal ?? data) ?? null;
+    if (retroativa) erros.push(`${n}: a ${fatal ? "data fatal" : "data"} ${retroativa}`);
     if ((!prazo || semFatal) && !dataValida(data)) erros.push(`${n}: escolha a data no calendário.`);
     // Depois das 18h, a data escolhida não fica para hoje (o Enviar do Prazo já vem do `hoje`, que é o dia seguinte).
     const depois = contexto.depoisDoHorario;
@@ -734,7 +766,11 @@ export function validarAgendamentos(
         ];
       });
     if (pessoaForaDoVios) erros.push(`${n}: escolha os responsáveis das tarefas do fluxo na lista de usuários do VIOS.`);
-    for (const problema of problemasDasDatasDoFluxo(fluxoDatas, { ehDiaUtil: contexto.ehDiaDoVios ?? contexto.ehDiaUtil, dataFatal: fatal })) {
+    for (const problema of problemasDasDatasDoFluxo(fluxoDatas, {
+      ehDiaUtil: contexto.ehDiaDoVios ?? contexto.ehDiaUtil,
+      dataFatal: fatal,
+      retroativa: contexto.retroativa,
+    })) {
       erros.push(`${n}: ${problema.texto}`);
     }
     if (depois && fluxoDatas.some((item) => item.data && item.data < depois)) {

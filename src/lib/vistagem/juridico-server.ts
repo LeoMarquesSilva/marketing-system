@@ -7,6 +7,7 @@ import {
   nomesDasPessoas,
   pessoasDaArea,
   primeiroDiaDaTarefa,
+  problemaDataRetroativa,
   problemasDasDatasDoFluxo,
   dataPadraoDaTarefa,
   renunciaComDataFixa,
@@ -28,6 +29,7 @@ import { enviarDoPrazo, mudancaDosDias, mudancasNaTarefa, podeEditarNaConferenci
 import { MINIMO_BUSCA_NO_BANCO, camposDoCheck, combinaCampos, digitosDoTermo, normalizarBusca, padraoDoTermo, termosDaBusca } from "./busca";
 import { CHECK_AUTOMATICO, CONFERENCIA_AUTOMATICA, foiCheckAutomatico, foiConferenciaAutomatica, notaDoCheckAutomatico } from "./check";
 import { registrarNoBkpSemFalhar } from "./bkp-sioe-server";
+import { diaEmSaoPaulo } from "./resumo-sla";
 import { vaiParaCentral } from "./central";
 import { enviarParaCentral } from "./central-server";
 import {
@@ -251,6 +253,19 @@ async function problemaDaFatalNoTribunal(publicacao: OndeEAPublicacao, feriados:
     const aviso = avisoDaFatal(fatal, semExpediente, ehDiaDePrazo);
     return aviso?.bloqueia ? aviso.texto : null;
   };
+}
+
+/** Dia (São Paulo) em que a publicação foi vistada; ainda sem vistagem, hoje. */
+function diaDaVistagem(publicacao: Pick<PublicacaoComArea, "vistado_em">): string {
+  return publicacao.vistado_em ? diaEmSaoPaulo(new Date(publicacao.vistado_em)) : hojeEmSaoPaulo();
+}
+
+/**
+ * A trava da data retroativa no servidor (pedido de 14/12/2026): nenhuma data fica para antes da publicação. No que já
+ * está vistado conta o dia da vistagem: a tarefa do próprio dia, com a publicação datada do dia seguinte, continua valendo.
+ */
+function retroativaNaPublicacao(publicacao: Pick<PublicacaoComArea, "data_publicacao">, dia: string): (data: string) => string | null {
+  return (data) => problemaDataRetroativa(data, publicacao.data_publicacao, dia);
 }
 
 export async function carregarPublicacao(id: string): Promise<PublicacaoComArea> {
@@ -935,6 +950,7 @@ export async function validarTarefasDaPublicacao(
     ehDiaUtil: criarCalendario(feriados),
     ehDiaDoVios: criarCalendario([...feriados, ...diasVios]),
     problemaDaFatal: await problemaDaFatalNoTribunal(publicacao, feriados),
+    retroativa: retroativaNaPublicacao(publicacao, hoje),
     cadeiaDaTarefa: (tarefaId, prazo) => cadeiaDoFluxo(fluxoDoPrazo(montarFluxo(tarefaId, arvore), prazo, daPublicacao)),
     caminhosDaTarefa: (tarefaId) => caminhosDoFluxo(montarFluxo(tarefaId, arvore)),
     semPrazoProprio: (tarefaId) => semPrazoProprio(montarFluxo(tarefaId, arvore)),
@@ -1541,7 +1557,8 @@ async function fotosDosItens(itens: ConferenciaItem[], tela: string): Promise<Re
  */
 /**
  * Trava do Validar e do Rodar novamente: data do fluxo que o VIOS não guardaria assim (dia não útil), 2. REVISAR /
- * 3. PROTOCOLAR depois da fatal, ou data fatal num dia sem expediente do tribunal (regra de 27/11/2026). A tela já barra
+ * 3. PROTOCOLAR depois da fatal, data fatal num dia sem expediente do tribunal (regra de 27/11/2026) ou qualquer data de
+ * antes da publicação (14/12/2026). A tela já barra
  * ao gravar; esta pega as vistagens gravadas antes das travas, que se ajustam no lápis. Sem os feriados do SIOE,
  * confere ao menos o fim de semana.
  */
@@ -1549,17 +1566,23 @@ async function conferirDatasDoFluxo(publicacao: PublicacaoComArea, agendamentos:
   const comFatal = agendamentos.filter((item) => item.etiqueta === "PRAZO" && item.data_fatal);
   const semExpediente = await diasSemExpedienteDaPublicacao(publicacao);
   const fatalSemExpediente = comFatal.some((item) => semExpediente[String(item.data_fatal)]);
-  if (!fatalSemExpediente && !agendamentos.some((item) => item.fluxo_datas?.length)) return;
+  const retroativa = retroativaNaPublicacao(publicacao, diaDaVistagem(publicacao));
+  const retroativas = agendamentos.flatMap((item) => {
+    const problema = retroativa(item.data_fatal ?? item.data);
+    return problema ? [`${item.tarefa}: a ${item.data_fatal ? "data fatal" : "data"} ${problema}`] : [];
+  });
+  if (!fatalSemExpediente && !retroativas.length && !agendamentos.some((item) => item.fluxo_datas?.length)) return;
   const [feriados, diasVios] = await Promise.all([carregarFeriados().catch(() => [] as string[]), diasSemTarefaDaPublicacao(publicacao)]);
   const ehDiaUtil = criarCalendario([...feriados, ...diasVios]);
   const problemaDaFatal = await problemaDaFatalNoTribunal(publicacao, feriados);
   const problemas = [
+    ...retroativas,
     ...comFatal.flatMap((item) => {
       const problema = problemaDaFatal(String(item.data_fatal));
       return problema ? [`${item.tarefa}: ${problema}`] : [];
     }),
     ...agendamentos.flatMap((item) =>
-      problemasDasDatasDoFluxo(item.fluxo_datas ?? [], { ehDiaUtil, dataFatal: item.data_fatal }).map((problema) => `${item.tarefa}, ${problema.texto}`)
+      problemasDasDatasDoFluxo(item.fluxo_datas ?? [], { ehDiaUtil, dataFatal: item.data_fatal, retroativa }).map((problema) => `${item.tarefa}, ${problema.texto}`)
     ),
   ];
   if (problemas.length) throw new VistagemError(`Ajuste no lápis antes de mandar ao robô. ${problemas.join(" ")}`, 422);
@@ -1769,6 +1792,7 @@ export async function editarTarefaNaConferencia(id: string, edicao: EdicaoNaConf
       ehDiaUtil: criarCalendario(feriados),
       ehDiaDoVios,
       problemaDaFatal: await problemaDaFatalNoTribunal(publicacao, feriados),
+      retroativa: retroativaNaPublicacao(publicacao, diaDaVistagem(publicacao)),
       // A Conferência não manda os dias do prazo: valem os da vistagem enquanto a fatal for a mesma (como ao gravar).
       cadeiaDaTarefa: (tarefaId, prazo) =>
         cadeiaDoFluxo(

@@ -10,7 +10,9 @@ import {
   contagemPadraoDaPublicacao,
   horaFinalPadrao,
   horaValida,
+  limiteRetroativo,
   pedeDataLimite,
+  problemaDataRetroativa,
   problemasDasDatasDoFluxo,
   revisorFicaNaTarefa,
   revisorObrigatorio,
@@ -23,11 +25,12 @@ import { ROTULO_CONTAGEM, criarCalendario, criarNomeDoDia, datasDoPrazo, noReces
 import { caminhosDoFluxo, fluxoDoPrazo, fluxoPrevisto, prazoApertado, prazoDosEmbargos } from "@/lib/vistagem/fluxo-previsto";
 import { CADEIA_PADRAO, cadeiaDoFluxo, semPrazoProprio } from "@/lib/vistagem/fluxo-vios";
 import { fataisDoFluxo } from "@/lib/vistagem/prazo-legal";
+import { diaEmSaoPaulo } from "@/lib/vistagem/resumo-sla";
 import type { AgendamentoResumo, DataDoFluxo, VistagemDetalhe } from "@/lib/vistagem/types";
 import { CampoData, CampoHora } from "./campo-data";
 import { ComboboxBusca } from "./combobox-busca";
 import { DialogoAcao } from "./dialogo-acao";
-import { BlocoTarefa, CampoResponsaveis, FluxoNoVios, classeNoCatalogo, comMudancaNoFluxo, pessoasDoDetalhe } from "./juridico-client";
+import { BlocoTarefa, CampoResponsaveis, DataRetroativa, FluxoNoVios, classeNoCatalogo, comMudancaNoFluxo, pessoasDoDetalhe } from "./juridico-client";
 import { formatarData } from "./publicacao-ui";
 import { ListaDeMudancas } from "./tarefas-conferencia";
 import { Aviso, Carregando } from "./ui";
@@ -259,11 +262,22 @@ function FormularioDaTarefa({
   const limiteOk = !comLimite || !form.dataLimite || !form.data || form.dataLimite >= form.data;
   // O que o servidor recusa (o VIOS passaria a data para o dia útil seguinte): data do fluxo em dia não útil,
   // Revisar/Protocolar depois da fatal e Enviar em dia não útil.
-  const problemasDoFluxo = problemasDasDatasDoFluxo(campos(form).fluxoDatas, { ehDiaUtil: ehDiaDoVios, dataFatal: comFatal ? form.dataFatal || null : null });
+  // Nenhuma data fica para antes da publicação (pedido de 14/12/2026); conta o dia em que foi vistada, como no servidor.
+  const { dataPublicacao, vistadoEm } = dados.publicacao;
+  const diaDaVistagem = vistadoEm ? diaEmSaoPaulo(new Date(vistadoEm)) : hoje;
+  const retroativa = (data: string) => problemaDataRetroativa(data, dataPublicacao, diaDaVistagem);
+  const primeiraData = limiteRetroativo(dataPublicacao, diaDaVistagem) ?? undefined;
+  const problemaRetroativo = retroativa(comFatal ? form.dataFatal : form.data);
+  const problemasDoFluxo = problemasDasDatasDoFluxo(campos(form).fluxoDatas, {
+    ehDiaUtil: ehDiaDoVios,
+    dataFatal: comFatal ? form.dataFatal || null : null,
+    retroativa,
+  });
   const enviarNaoUtil = enviarAMao && Boolean(form.data) && !ehDiaDoVios(form.data);
   const avisoDoExpediente = comFatal ? avisoDaFatal(form.dataFatal, semExpediente, contaPrazo) : null;
   const completo =
     !avisoDoExpediente?.bloqueia &&
+    !problemaRetroativo &&
     limiteOk &&
     Boolean(form.responsavel.trim()) &&
     (comFatal ? Boolean(form.dataFatal && form.data) : Boolean(form.data)) &&
@@ -278,7 +292,7 @@ function FormularioDaTarefa({
     ...(enviarVistadoPassou && form.data === dataInicial
       ? [`O Enviar vistado (${formatarData(tarefa.data)}) já passou: vai hoje (${formatarData(dataInicial)}), com o Revisar e o Protocolar antes da fatal.`]
       : []),
-    ...(comFatal && form.dataFatal
+    ...(comFatal && form.dataFatal && !problemaRetroativo
       ? [
           ...avisosDaData(form.dataFatal, hoje).map((texto) => `Data fatal: ${texto.toLowerCase()}`),
           // O dia sem expediente do tribunal tem o aviso dele, com a data certa.
@@ -288,7 +302,7 @@ function FormularioDaTarefa({
           ...(avisoDoExpediente ? [avisoDoExpediente.texto] : []),
         ]
       : []),
-    ...(form.data ? avisosDaData(form.data, hoje, ehDiaDoVios).map((texto) => `${comFatal ? "Enviar" : "Data"}: ${texto.toLowerCase()}`) : []),
+    ...(form.data && !problemaRetroativo ? avisosDaData(form.data, hoje, ehDiaDoVios).map((texto) => `${comFatal ? "Enviar" : "Data"}: ${texto.toLowerCase()}`) : []),
     ...(comFatal && form.dataFatal && form.data > form.dataFatal ? ["O Enviar não pode ficar depois da data fatal."] : []),
     ...(comFatal && form.dataFatal && previstas.some((item) => item.quando === "criacao" && !item.repetida && item.data && item.data > form.dataFatal)
       ? ["Há tarefa do fluxo depois da data fatal: confira as datas abaixo."]
@@ -371,7 +385,8 @@ function FormularioDaTarefa({
                 valor={form.dataFatal}
                 ehDiaUtil={contaPrazo}
                 nomeDoDia={nomeDoDiaDoPrazo}
-                invalido={!form.dataFatal || Boolean(avisoDoExpediente?.bloqueia)}
+                min={primeiraData}
+                invalido={!form.dataFatal || Boolean(avisoDoExpediente?.bloqueia) || Boolean(problemaRetroativo)}
                 // O Enviar segue a conta do fluxo da tarefa, como na vistagem. Num dia sem expediente do tribunal, a
                 // fatal vai para o próximo dia com expediente.
                 onChange={(escolhida) => {
@@ -390,7 +405,8 @@ function FormularioDaTarefa({
               // A audiência é na data do tribunal: o feriado só aparece, não se barra.
               bloquearNaoUtil={!compromisso}
               nomeDoDia={nomeDoDia}
-              invalido={!form.data || enviarNaoUtil}
+              min={primeiraData}
+              invalido={!form.data || enviarNaoUtil || Boolean(!comFatal && problemaRetroativo)}
               destacado={enviarAMao}
               // A data limite igual à data acompanha a data; a escolhida fica.
               onChange={(data) => alterar({ data, ...(form.dataLimite && form.dataLimite === form.data ? { dataLimite: "" } : {}) })}
@@ -438,6 +454,7 @@ function FormularioDaTarefa({
             </div>
           ) : null}
         </div>
+        {problemaRetroativo ? <DataRetroativa>{problemaRetroativo}</DataRetroativa> : null}
         {avisos.length ? (
           <ul className="space-y-0.5 text-xs text-amber-800">
             {avisos.map((aviso) => (
@@ -498,6 +515,7 @@ function FormularioDaTarefa({
                 : []
           }
           dataFatal={comFatal ? form.dataFatal || null : null}
+          retroativa={retroativa}
           pessoas={pessoas}
           hoje={hoje}
           ehDiaUtil={ehDiaUtil}
