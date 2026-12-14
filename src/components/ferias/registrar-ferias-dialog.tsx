@@ -25,6 +25,7 @@ import {
 import { inclusiveDayCount, LEAVE_KIND_LABEL, todayISO } from "@/lib/ferias/balance";
 import { debitExceedsAvailableBalance } from "@/lib/ferias/schedule-balance";
 import {
+  chargedDays,
   isVacationCreditKind,
   type VacationLeave,
   type VacationLeaveKind,
@@ -163,6 +164,8 @@ function LeaveForm({
     startDate && endDate && endDate >= startDate ? inclusiveDayCount(startDate, endDate) : null;
   const days = daysOverride ?? (suggestedDays === null ? "" : String(suggestedDays));
   const parsedDays = Number(days);
+  // Os dias de plantão do lançamento em edição não saem do saldo.
+  const dutyDays = leave?.duty_dates?.length ?? 0;
   const liveShortage =
     !isCredit &&
     admissionDate &&
@@ -170,7 +173,7 @@ function LeaveForm({
     Number.isInteger(parsedDays) &&
     parsedDays >= 1
       ? debitExceedsAvailableBalance({
-          days: parsedDays,
+          days: parsedDays - dutyDays,
           startDate,
           pendingDays,
           admissionDate,
@@ -179,7 +182,7 @@ function LeaveForm({
             .map((item) => ({ start_date: item.start_date, days: item.days })),
           editingConsumedDays:
             leave && !isVacationCreditKind(leave.kind) && leave.start_date <= todayISO()
-              ? leave.days
+              ? chargedDays(leave)
               : 0,
         })
       : null;

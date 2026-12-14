@@ -15,7 +15,7 @@ import type {
   VacationPeriod,
   VacationPeriodStatus,
 } from "@/lib/ferias/types";
-import { isVacationCreditKind } from "@/lib/ferias/types";
+import { chargedDays, isVacationCreditKind } from "@/lib/ferias/types";
 
 export const DEFAULT_ENTITLED_DAYS = 30;
 /** Janela de alerta antes do fim do período concessivo. */
@@ -160,7 +160,11 @@ export function computeEmployeeBalance({
   referenceDate = todayISO(),
 }: ComputeBalanceInput): EmployeeBalance {
   const sortedPeriods = [...periods].sort((a, b) => a.period_start.localeCompare(b.period_start));
-  const allDebitLeaves = [...leaves].filter((leave) => !isVacationCreditKind(leave.kind));
+  // Dia de plantão no recesso é dia trabalhado: sai da conta. Quem fica o recesso todo não tem o que descontar.
+  const allDebitLeaves = leaves
+    .filter((leave) => !isVacationCreditKind(leave.kind))
+    .map((leave) => (leave.duty_dates ? { ...leave, days: chargedDays(leave) } : leave))
+    .filter((leave) => leave.days > 0);
   // Só o que já começou consome o saldo. Uma férias "a programar" (início no
   // futuro) não pode descontar dias de quem ainda não chegou lá — o dia ainda
   // não chegou, então o direito continua inteiro até a data de início.
@@ -265,7 +269,10 @@ export function computeEmployeeBalance({
 
   const onLeaveNow =
     debitLeaves.find(
-      (leave) => leave.start_date <= referenceDate && leave.end_date >= referenceDate
+      (leave) =>
+        leave.start_date <= referenceDate &&
+        leave.end_date >= referenceDate &&
+        !leave.duty_dates?.includes(referenceDate)
     ) ?? null;
 
   return {

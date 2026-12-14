@@ -3,6 +3,7 @@ import "server-only";
 import { createClient as createSupabaseClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createClient as createSsrClient } from "@/utils/supabase/server";
 import { computeEmployeeBalance, generateAccrualPeriods, todayISO } from "@/lib/ferias/balance";
+import { markDutyDates, type DutyRange } from "@/lib/ferias/duty-days";
 import { FeriasHttpError } from "@/lib/ferias/errors";
 import {
   employeeEligibleForRecess,
@@ -215,6 +216,13 @@ async function attachAvatars(
   }));
 }
 
+/** Quem está no plantão do recesso, e em quais dias, de todas as equipes e de todos os anos. */
+async function loadDutyRanges(admin: SupabaseClient): Promise<DutyRange[]> {
+  const { data, error } = await admin.from("recess_duty_answers").select("shifts").eq("no_duty", false);
+  if (error) failed("Não foi possível carregar o plantão do recesso.");
+  return (data ?? []).flatMap((row) => row.shifts as DutyRange[]);
+}
+
 async function loadDataset(
   admin: SupabaseClient,
   access: FeriasAccess,
@@ -262,7 +270,7 @@ async function loadDataset(
     .in("employee_id", employeeIds)
     .order("start_date");
 
-  const [periods, leaves] = await Promise.all([periodQuery, leaveQuery]);
+  const [periods, leaves, duty] = await Promise.all([periodQuery, leaveQuery, loadDutyRanges(admin)]);
   if (periods.error || leaves.error) {
     failed("Não foi possível carregar os dados de férias.");
   }
@@ -275,7 +283,7 @@ async function loadDataset(
   return {
     employees,
     periods: (periods.data ?? []) as VacationPeriod[],
-    leaves: (leaves.data ?? []) as VacationLeave[],
+    leaves: markDutyDates((leaves.data ?? []) as VacationLeave[], duty),
   };
 }
 

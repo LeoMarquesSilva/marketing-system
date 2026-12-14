@@ -121,6 +121,13 @@ export interface VacationLeave {
   days: number;
   kind: VacationLeaveKind;
   notes: string | null;
+  /** Dias deste lançamento em que a pessoa está no plantão do recesso: não contam como férias. */
+  duty_dates?: string[];
+}
+
+/** Dias que o lançamento desconta do saldo, já sem os de plantão. */
+export function chargedDays(leave: VacationLeave): number {
+  return Math.max(0, leave.days - (leave.duty_dates?.length ?? 0));
 }
 
 export interface CompanyRecess {

@@ -7,8 +7,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LEAVE_KIND_LABEL, formatISODateBR, todayISO } from "@/lib/ferias/balance";
+import { dutyDatesLabel } from "@/lib/ferias/duty-days";
 import type { VacationLeave } from "@/lib/ferias/types";
-import { isVacationCreditKind } from "@/lib/ferias/types";
+import { chargedDays, isVacationCreditKind } from "@/lib/ferias/types";
 import { cn } from "@/lib/utils";
 
 export interface VacationLaunchGroup {
@@ -184,6 +185,7 @@ export function LeaveLaunchesSection({
               leave.notes?.trim().toLocaleLowerCase("pt-BR") ===
               kindLabel.toLocaleLowerCase("pt-BR");
             const isScheduled = leave.start_date > today;
+            const charged = chargedDays(leave);
 
             return (
               <article
@@ -219,13 +221,27 @@ export function LeaveLaunchesSection({
                         {leave.notes}
                       </p>
                     )}
+                    {leave.duty_dates && (
+                      <p className="mt-1.5 text-xs font-medium text-emerald-700">
+                        Plantão do recesso ({dutyDatesLabel(leave.duty_dates)}):{" "}
+                        {leave.duty_dates.length === 1
+                          ? "1 dia não conta"
+                          : `${leave.duty_dates.length} dias não contam`}{" "}
+                        como férias
+                      </p>
+                    )}
                   </div>
                   <div className="shrink-0 sm:text-right">
                     <p className="font-mono text-base font-semibold tabular-nums text-foreground">
-                      −{leave.days} {leave.days === 1 ? "dia" : "dias"}
+                      {charged > 0 ? "−" : ""}
+                      {charged} {charged === 1 ? "dia" : "dias"}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {isScheduled ? "ainda não descontados do saldo" : "descontados do saldo"}
+                      {charged === 0
+                        ? "nada a descontar do saldo"
+                        : isScheduled
+                          ? "ainda não descontados do saldo"
+                          : "descontados do saldo"}
                     </p>
                   </div>
                 </div>

@@ -87,6 +87,7 @@ export function DutyDialog({
           <DialogTitle>Plantão do recesso: {team.label}</DialogTitle>
           <DialogDescription>
             Quem responde pela equipe de {rangeLabel(duty.start, duty.end)}. Se for dividido, inclua uma linha por pessoa.
+            Os dias de plantão não são descontados das férias.
           </DialogDescription>
         </DialogHeader>
 

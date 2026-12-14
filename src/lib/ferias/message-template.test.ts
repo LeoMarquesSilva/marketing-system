@@ -161,4 +161,23 @@ describe("buildVacationBalanceMessage", () => {
       2026, 2025, 2024, 2023,
     ]);
   });
+
+  it("explica os dias de plantão e não os soma nas férias", () => {
+    const detail = sampleDetail();
+    detail.leaves = [
+      {
+        id: "recesso",
+        employee_id: "e1",
+        start_date: "2026-12-21",
+        end_date: "2027-01-04",
+        days: 15,
+        kind: "recesso",
+        notes: null,
+        duty_dates: ["2026-12-28", "2026-12-29"],
+      },
+    ];
+    const { body } = buildVacationBalanceMessage(detail, "whatsapp");
+    expect(body).toContain("• Recesso: 13 dias");
+    expect(body).toContain("• Recesso: 21/12/2026 a 04/01/2027 (13 dias; plantão de 28/12 a 29/12 não conta como férias)");
+  });
 });

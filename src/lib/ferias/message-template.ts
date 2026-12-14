@@ -1,5 +1,7 @@
 import { formatISODateBR, LEAVE_KIND_LABEL } from "@/lib/ferias/balance";
+import { dutyDatesLabel } from "@/lib/ferias/duty-days";
 import {
+  chargedDays,
   isVacationCreditKind,
   type EmployeeDetail,
   type PeriodBalance,
@@ -94,11 +96,12 @@ function sumLeaveDays(leaves: VacationLeave[]): {
   let credit = 0;
 
   for (const leave of leaves) {
-    byKindMap.set(leave.kind, (byKindMap.get(leave.kind) ?? 0) + leave.days);
+    const days = chargedDays(leave);
+    byKindMap.set(leave.kind, (byKindMap.get(leave.kind) ?? 0) + days);
     if (isVacationCreditKind(leave.kind)) {
-      credit += leave.days;
+      credit += days;
     } else {
-      debit += leave.days;
+      debit += days;
     }
   }
 
@@ -138,10 +141,11 @@ function formatLeavesBlock(
     const kind = LEAVE_KIND_LABEL[leave.kind];
     const dates = leaveDateLabel(leave);
     const sign = isVacationCreditKind(leave.kind) ? "+" : "";
-    if (style === "whatsapp") {
-      return `• ${kind}: ${dates} (${sign}${daysLabel(leave.days)})`;
-    }
-    return `- ${kind}: ${dates} (${sign}${daysLabel(leave.days)})`;
+    const duty = leave.duty_dates
+      ? `; plantão de ${dutyDatesLabel(leave.duty_dates)} não conta como férias`
+      : "";
+    const bullet = style === "whatsapp" ? "•" : "-";
+    return `${bullet} ${kind}: ${dates} (${sign}${daysLabel(chargedDays(leave))}${duty})`;
   });
 
   return ["Lançamentos", ...lines].join("\n");
