@@ -32,6 +32,8 @@ const TEAMS_ON_DUTY = new Set([
   "financeiro",
 ]);
 const LEADER_LEVELS = new Set(["lideranca", "coordenacao", "supervisao"]);
+/** Coordenação comercial dentro de uma área jurídica não responde pelo plantão dela (decisão de 14/12/2026). */
+const COMMERCIAL_ROLE = /comercial/i;
 
 export const MAX_SHIFTS = 30;
 export const MAX_NOTE = 140;
@@ -54,6 +56,7 @@ export function teamLeaders(teamKey: string, rows: DutyOrgRow[]): Set<string> {
   return new Set(
     rows
       .filter((row) => row.placement === "team" && row.teamKey === teamKey)
+      .filter((row) => !COMMERCIAL_ROLE.test(row.role))
       .filter((row) => row.tier === 0 || LEADER_LEVELS.has(roleLevel(row.role)))
       .map((row) => row.employeeId)
   );

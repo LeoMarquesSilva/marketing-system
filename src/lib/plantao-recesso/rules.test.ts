@@ -17,6 +17,7 @@ const row = (employeeId: string, role: string, teamKey: string | null, tier = 0,
 const ORG: DutyOrgRow[] = [
   row("socio", "Sócio de Área", "civel"),
   row("coordenadora", "Advogada Sênior Coordenadora I", "civel", 1),
+  row("comercial", "Coordenadora Comercial", "civel", 1),
   row("pleno", "Advogada Pleno", "civel", 2),
   row("analista", "Analista Júnior", "financeiro", 0, { divisionKey: "operacoes-legais" }),
   row("gerente", "Gerente", null, 0, { placement: "division_leader", divisionKey: "operacoes-legais" }),
@@ -29,6 +30,11 @@ describe("quem informa o plantão", () => {
   it("é quem tem cargo de gestão na equipe ou está no topo dela", () => {
     expect([...teamLeaders("civel", ORG)]).toEqual(["socio", "coordenadora"]);
     expect([...teamLeaders("financeiro", ORG)]).toEqual(["analista"]);
+  });
+
+  it("a coordenação comercial da área não é chamada nem informa", () => {
+    expect(teamLeaders("civel", ORG).has("comercial")).toBe(false);
+    expect(canEditTeam(team("civel"), "comercial", ORG)).toBe(false);
   });
 
   it("a liderança da divisão corrige as equipes dela, e só elas", () => {
