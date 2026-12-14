@@ -12,6 +12,7 @@ import type { PublicacaoResumo } from "@/lib/vistagem/types";
 import { linkPastaVios } from "@/lib/vistagem/vios-links";
 import { SeloAberturaDePasta } from "./abertura-pasta";
 import { LogoGrupo, SeloArea } from "./marcas";
+import { SeloNoProcesso } from "./publicacao-ui";
 import { Selo, SelosDeEtiqueta } from "./ui";
 
 /** "Vanessa Lanza Sellani" → "Vanessa Lanza": cabe na ficha; o nome inteiro fica no title. */
@@ -138,35 +139,41 @@ export function FichaPasta({
                 Demanda de risco
               </Selo>
             ) : null}
+            <SeloNoProcesso publicacao={publicacao} />
             <SelosDeEtiqueta etiquetas={publicacao.etiquetas} />
             <SeloAberturaDePasta publicacao={publicacao} />
           </p>
-          <p className="truncate text-base font-semibold text-foreground" title={publicacao.grupoCliente ?? undefined}>
-            {publicacao.grupoCliente ?? "Sem grupo"}
-          </p>
-          {publicacao.cliente && publicacao.cliente !== publicacao.grupoCliente ? (
-            <p className="truncate text-xs text-muted-foreground" title={publicacao.cliente}>
-              {publicacao.cliente}
-            </p>
-          ) : null}
+          {/* Os botões ficam na linha do nome: as etiquetas usam a largura toda e cabem lado a lado. */}
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-base font-semibold text-foreground" title={publicacao.grupoCliente ?? undefined}>
+                {publicacao.grupoCliente ?? "Sem grupo"}
+              </p>
+              {publicacao.cliente && publicacao.cliente !== publicacao.grupoCliente ? (
+                <p className="truncate text-xs text-muted-foreground" title={publicacao.cliente}>
+                  {publicacao.cliente}
+                </p>
+              ) : null}
+            </div>
+            {acao}
+            {resumo ? (
+              // Contornado como os outros botões da tela (Transferir área, Devolver), com o ícone na cor da marca.
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-expanded={!recolhida}
+                aria-controls={id}
+                onClick={alternar}
+                title={recolhida ? "Mostrar pasta, processo, partes e advogados" : "Deixar só o resumo e dar mais espaço para a publicação"}
+                className="border-[#b9d3dd] bg-white font-semibold text-[#285f7a] shadow-xs hover:border-[#47cdd0] hover:bg-[#e8f8f8] hover:text-[#183f50] [&_svg]:text-[#347796]"
+              >
+                {recolhida ? <UnfoldVertical /> : <FoldVertical />}
+                {recolhida ? "Expandir ficha" : "Recolher ficha"}
+              </Button>
+            ) : null}
+          </div>
         </div>
-        {acao}
-        {resumo ? (
-          // Contornado como os outros botões da tela (Transferir área, Devolver), com o ícone na cor da marca.
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-expanded={!recolhida}
-            aria-controls={id}
-            onClick={alternar}
-            title={recolhida ? "Mostrar pasta, processo, partes e advogados" : "Deixar só o resumo e dar mais espaço para a publicação"}
-            className="border-[#b9d3dd] bg-white font-semibold text-[#285f7a] shadow-xs hover:border-[#47cdd0] hover:bg-[#e8f8f8] hover:text-[#183f50] [&_svg]:text-[#347796]"
-          >
-            {recolhida ? <UnfoldVertical /> : <FoldVertical />}
-            {recolhida ? "Expandir ficha" : "Recolher ficha"}
-          </Button>
-        ) : null}
       </div>
       {recolhida ? (
         <div id={id}>{resumo}</div>

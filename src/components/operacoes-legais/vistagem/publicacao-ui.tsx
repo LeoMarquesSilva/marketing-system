@@ -104,17 +104,6 @@ export function SeloNoProcesso({ publicacao }: { publicacao: PublicacaoResumo })
   );
 }
 
-/** Na publicação aberta: o selo acima com a explicação por escrito ao lado. */
-export function AvisoNoProcesso({ publicacao }: { publicacao: PublicacaoResumo }) {
-  if (!publicacao.noProcesso) return null;
-  return (
-    <div className="space-y-1.5 rounded-md border border-[#47cdd0]/60 bg-[#e8f8f8] px-3 py-2">
-      <SeloNoProcesso publicacao={publicacao} />
-      <p className="text-xs leading-relaxed text-[#183f50]">{explicacaoNoProcesso(publicacao.noProcesso, formatarData(publicacao.dataPublicacao))}</p>
-    </div>
-  );
-}
-
 /** Classificação eSocial dada pelo jurídico (Trabalhista); não vai para o VIOS. */
 export function SeloEsocial({ publicacao }: { publicacao: PublicacaoResumo }) {
   if (!publicacao.publicacaoEsocial) return null;

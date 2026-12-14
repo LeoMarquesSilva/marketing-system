@@ -143,7 +143,7 @@ import { LeitorPublicacao } from "./leitor-publicacao";
 import { IconeArea, IconeTribunal, LogoGrupo } from "./marcas";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import { camposDaPublicacao, combinaCampos } from "@/lib/vistagem/busca";
-import { AvisoNoProcesso, SeloNoProcesso, contarPor, formatarData, formatarDataHora, tribunalDe } from "./publicacao-ui";
+import { SeloNoProcesso, contarPor, formatarData, formatarDataHora, tribunalDe } from "./publicacao-ui";
 import { ReguaDatas, diaDaSemana, relativoAHoje } from "./regua-datas";
 import { RecorrenciaMensal } from "./repeticao-mensal";
 import { IconeOpcao, Seletor, SeletorBusca } from "./seletor";
@@ -1790,7 +1790,6 @@ export function EditorVistagem({
                 desktop (tela menor ou zoom do navegador), param em 75% da tela, como na conferência. */}
             <div className="min-h-0 flex-1 overflow-y-auto max-lg:max-h-[75dvh]">
               <div className="space-y-4 px-4 py-3">
-                <AvisoNoProcesso publicacao={publicacao} />
                 <FichaPasta
                   publicacao={publicacao}
                   auxiliar={detalhe.revisorSugerido}
