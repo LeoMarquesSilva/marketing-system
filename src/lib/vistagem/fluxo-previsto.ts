@@ -424,8 +424,10 @@ export interface DatasFixasDoFluxo {
  * Prazo curto a partir de hoje (`datasDoPrazo` com `ajustada`): o Enviar que vai para o VIOS (hoje) e as datas
  * apertadas do Revisar e do Protocolar, até 1 dia útil antes da fatal. Null quando a cadeia do fluxo cabe.
  *
- * Com `data` depois de hoje, não aperta: pela conta da fatal, um Enviar futuro nunca precisa apertar, então só
- * chega aqui o escolhido à mão na Conferência, que vale como está (senão o robô receberia o de hoje no lugar dele).
+ * Com `data` depois de hoje, o Enviar é o da tarefa (não o de hoje), e o Revisar e o Protocolar apertam a partir dele.
+ * É a vistada às 18h ou depois, que vai para o dia útil seguinte (`primeiroDiaDaTarefa`), conferida antes desse dia; e
+ * o Enviar escolhido à mão na Conferência. Sem isso, os dois voltavam para a conta do VIOS e passavam da fatal
+ * (1000256-57, vistada na sexta às 22h e conferida no domingo: fatal 15/12 com o Protocolar em 16/12; 14/12/2026).
  *
  * Regra da insolvência (`cadeia.antecipada`), quando não aperta: o Enviar é o da tarefa e o VIOS cria o Revisar 1 dia
  * útil depois dele, como deve; o Protocolar ele criaria 2 dias depois, então vai 1 dia útil antes da fatal
@@ -443,7 +445,8 @@ export function prazoApertado(
   const cadeia = cadeiaDoFluxo(fluxo);
   const datas = datasDoPrazo(agendamento.dataFatal, ehDiaUtil, cadeia, hoje);
   const futuro = Boolean(agendamento.data && agendamento.data > hoje);
-  if (datas.ajustada && !futuro) return { enviar: datas.enviar, revisar: datas.revisar, protocolar: datas.protocolar };
+  const doEnviar = datas.ajustada && futuro ? datasDoPrazo(agendamento.dataFatal, ehDiaUtil, cadeia, agendamento.data) : datas;
+  if (doEnviar.ajustada) return { enviar: doEnviar.enviar, revisar: doEnviar.revisar, protocolar: doEnviar.protocolar };
   const motivo = cadeia?.antecipada ? "antecipada" : cadeia?.adiada ? "adiada" : null;
   if (!motivo) return null;
   const enviar = agendamento.data || datas.enviar;

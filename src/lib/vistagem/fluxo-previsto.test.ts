@@ -311,8 +311,36 @@ describe("prazoApertado", () => {
     expect(prazoApertado({ ...prazo, data: "2026-11-05" }, embargos, ehDiaUtil, "2026-11-06")?.enviar).toBe("2026-11-06");
   });
 
-  it("o Enviar escolhido à mão na Conferência, depois de hoje, vale como está", () => {
-    expect(prazoApertado({ ...prazo, data: "2026-11-09" }, embargos, ehDiaUtil, "2026-11-06")).toBeNull();
+  it("o Enviar depois de hoje vale como está, e o Revisar e o Protocolar não passam de 1 dia útil antes da fatal", () => {
+    expect(prazoApertado({ ...prazo, data: "2026-11-09" }, embargos, ehDiaUtil, "2026-11-06")).toEqual({
+      enviar: "2026-11-09",
+      revisar: "2026-11-09",
+      protocolar: "2026-11-09",
+    });
+  });
+
+  it("1000256-57: vistada na sexta às 22h (Enviar na segunda), continua apertada na Conferência do fim de semana", () => {
+    // COMPROVAR PAGAMENTO, 2 dias corridos: publicada em 11/12, fatal na terça 15/12. O VIOS daria Revisar 15 e Protocolar 16.
+    const arvore = new Map(ARVORE).set(452, tipo("COMPROVAR PAGAMENTO", uteis(2), [[314, "pai"], [313, "pai"]]));
+    const fluxo = montarFluxo("452", arvore);
+    const vistada = { etiqueta: "PRAZO", dataFatal: "2026-12-15", data: "2026-12-14" };
+    for (const hoje of ["2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14"]) {
+      const apertada = prazoApertado(vistada, fluxo, ehDiaUtil, hoje);
+      expect(apertada).toEqual({ enviar: "2026-12-14", revisar: "2026-12-14", protocolar: "2026-12-14" });
+      const previstas = fluxoPrevisto({ ...pessoas, data: vistada.data }, fluxo, ehDiaUtil, { hoje, apertada });
+      expect(previstas.map((tarefa) => [tarefa.nome, tarefa.data, tarefa.dataVios, tarefa.ajustada])).toEqual([
+        ["2. REVISAR", "2026-12-14", "2026-12-15", "fatal"],
+        ["3. PROTOCOLAR", "2026-12-14", "2026-12-16", "fatal"],
+      ]);
+      expect(fluxoParaOVios(previstas)).toEqual([
+        { caminho: ["2. REVISAR"], data: "2026-12-14" },
+        { caminho: ["3. PROTOCOLAR"], data: "2026-12-14" },
+      ]);
+    }
+  });
+
+  it("o Enviar depois da fatal não aperta (a tela avisa)", () => {
+    expect(prazoApertado({ ...prazo, data: "2026-11-11" }, embargos, ehDiaUtil, "2026-11-06")).toBeNull();
   });
 
   it("o prazo que cabe não aperta, nem outra classe de tarefa", () => {
