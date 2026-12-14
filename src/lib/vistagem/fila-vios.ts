@@ -64,6 +64,12 @@ export interface TarefaDoLancamento {
    * caminho de tipos a partir desta.
    */
   fluxo_datas: { caminho: string[]; data?: string; responsaveis?: string[] }[];
+  /**
+   * Trava da fatal (só no Prazo, DD/MM/AAAA): o 2. REVISAR ou o 3. PROTOCOLAR que o VIOS criar depois de
+   * `data_fatal` o robô passa para `data_se_passar` (`dataSePassarDaFatal`).
+   */
+  data_fatal?: string;
+  data_se_passar?: string;
 }
 
 export interface LancamentoFila {
@@ -146,6 +152,10 @@ export interface AgendamentoParaFila {
   responsavel: string;
   revisor: string | null;
   observacao: string | null;
+  /** AAAA-MM-DD; só no Prazo. */
+  data_fatal?: string | null;
+  /** AAAA-MM-DD: para onde o robô passa o Revisar e o Protocolar que ficarem depois da fatal (`dataSePassarDaFatal`). */
+  dataSePassar?: string | null;
   /** Datas do fluxo diferentes das do VIOS (AAAA-MM-DD) e responsáveis escolhidos, que o robô grava depois de lançar. */
   fluxoDatas?: DataDoFluxo[];
 }
@@ -259,6 +269,9 @@ export function linhasParaFila(
                 ...(datada.data ? { data: paraDataVios(datada.data) } : {}),
                 ...(datada.responsaveis?.length ? { responsaveis: datada.responsaveis } : {}),
               })),
+              ...(item.etiqueta === "PRAZO" && item.data_fatal && item.dataSePassar
+                ? { data_fatal: paraDataVios(item.data_fatal), data_se_passar: paraDataVios(item.dataSePassar) }
+                : {}),
             };
           }),
         },

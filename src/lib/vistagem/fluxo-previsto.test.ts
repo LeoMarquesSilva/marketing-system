@@ -7,6 +7,7 @@ import {
   arvoreComResponsavelDaArea,
   caminhosDoFluxo,
   comResponsaveisFixosNoFluxo,
+  dataSePassarDaFatal,
   emOrdemDeArvore,
   fluxoDoPrazo,
   fluxoParaOVios,
@@ -346,6 +347,24 @@ describe("prazoApertado", () => {
   it("o prazo que cabe não aperta, nem outra classe de tarefa", () => {
     expect(prazoApertado({ etiqueta: "PRAZO", dataFatal: "2026-12-10" }, embargos, ehDiaUtil, "2026-11-06")).toBeNull();
     expect(prazoApertado({ etiqueta: "PROVIDENCIA", dataFatal: null }, embargos, ehDiaUtil, "2026-11-06")).toBeNull();
+  });
+});
+
+describe("dataSePassarDaFatal (trava da fatal no robô, 14/12/2026)", () => {
+  const diaUtil = criarCalendario(["2027-01-25"]);
+
+  it("2166876-03: fatal 21/01/2027, vai para a véspera, 20/01", () => {
+    expect(dataSePassarDaFatal("2027-01-21", "2027-01-18", diaUtil)).toBe("2027-01-20");
+  });
+
+  it("fatal na segunda ou depois de um feriado: o dia útil antes dela", () => {
+    expect(dataSePassarDaFatal("2027-01-18", "2027-01-11", diaUtil)).toBe("2027-01-15");
+    expect(dataSePassarDaFatal("2027-01-26", "2027-01-18", diaUtil)).toBe("2027-01-22");
+  });
+
+  it("com o Enviar na própria fatal, fica a fatal; sem fatal, nada", () => {
+    expect(dataSePassarDaFatal("2027-01-21", "2027-01-21", diaUtil)).toBe("2027-01-21");
+    expect(dataSePassarDaFatal(null, "2027-01-21", diaUtil)).toBeNull();
   });
 });
 

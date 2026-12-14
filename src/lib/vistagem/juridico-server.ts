@@ -67,6 +67,7 @@ import {
   fluxoParaOVios,
   fluxoPrevisto,
   mudadaPelaRegraDoOrquestra,
+  dataSePassarDaFatal,
   prazoApertado,
   prazoDosEmbargos,
   responsaveisFixosDoFluxo,
@@ -90,6 +91,7 @@ import { ehCienciaNf, linhasParaFila, modoDaPublicacao, podeTerGravadoNoVios, re
 import { avisarErrosDoRobo } from "./aviso-erro-robo-server";
 import { LIMITE_TRECHO_SINTESE, materiasDaLista, precisaDeMateria, precisaDeSistema, sistemaDaLista } from "./dados-processo";
 import { mascararCnj } from "./processo";
+import { ajusteDoTipo, tipoAtualNoVios } from "./tipo-atual";
 import { FORA_DA_CONTAGEM, digitosDoProcesso, publicacoesNoProcesso, type LinhaDoProcesso, type PublicacoesNoProcesso } from "./mesmo-processo";
 import { buscarPastaPorCi, cadastroDaPasta, semMateria, semSistema, sinteseECadastroDaPasta, type CadastroDaPasta } from "./sioe";
 import { ESCRITORIOS, ehPastaDeAtendimento, tipoDaPastaDaPublicacao, type PastaSioe, type Pendencia } from "./triagem";
@@ -1629,6 +1631,31 @@ async function conferirDatasDoFluxo(publicacao: PublicacaoComArea, agendamentos:
   if (problemas.length) throw new VistagemError(`Ajuste no lápis antes de mandar ao robô. ${problemas.join(" ")}`, 422);
 }
 
+/**
+ * As tarefas com o número atual do VIOS, quando o da vistagem saiu da lista da área da pasta (`tipoAtualNoVios`): as
+ * datas do fluxo que vão ao robô saem do número que ele vai lançar. `trocadas` traz o que gravar em cada tarefa junto
+ * com o envio. Se a lista não carregar, seguem como estão.
+ */
+async function comTiposAtuais(
+  publicacao: PublicacaoComArea,
+  agendamentos: AgendamentoRow[]
+): Promise<{ agendamentos: AgendamentoRow[]; trocadas: Map<string, Pick<AgendamentoRow, "tarefa_id" | "ajustes">> }> {
+  const trocadas = new Map<string, Pick<AgendamentoRow, "tarefa_id" | "ajustes">>();
+  try {
+    const etapas = catalogoDaPublicacao(await catalogosDaPasta(publicacao), publicacao)?.etapas ?? [];
+    const em = new Date().toISOString();
+    for (const item of agendamentos) {
+      const atual = tipoAtualNoVios({ tarefa: item.tarefa, tarefaId: item.tarefa_id }, etapas);
+      if (!atual || !item.tarefa_id) continue;
+      trocadas.set(item.id, { tarefa_id: atual, ajustes: [...(item.ajustes ?? []), ajusteDoTipo(item.tarefa_id, atual, em)] });
+      console.info("[vistagem] número da tarefa trocado pelo atual do VIOS:", publicacao.id, item.tarefa, item.tarefa_id, "→", atual);
+    }
+  } catch (erro) {
+    console.error("[vistagem] número atual das tarefas no VIOS", erro instanceof Error ? erro.message : erro);
+  }
+  return { agendamentos: agendamentos.map((item) => ({ ...item, ...trocadas.get(item.id) })), trocadas };
+}
+
 export async function validarVistagem(id: string, authUserId: string | null): Promise<{ enviadas: number; simulado: boolean; central?: ResultadoCentral }> {
   const publicacao = await carregarPublicacao(id);
   if (publicacao.status !== "controladoria_vistar") throw new VistagemError("Esta publicação não está aguardando conferência.", 409);
@@ -1642,10 +1669,10 @@ export async function validarVistagem(id: string, authUserId: string | null): Pr
     .eq("envio_status", "nao_enviado")
     .order("ordem", { ascending: true });
   if (error) falhou("carregar as tarefas para envio", error);
-  const gravadas = (data ?? []) as AgendamentoRow[];
-  if (!gravadas.length) throw new VistagemError("Nenhuma tarefa para enviar.", 422);
+  if (!data?.length) throw new VistagemError("Nenhuma tarefa para enviar.", 422);
   // A área da pasta mudou desde a vistagem: o fluxo no VIOS segue a atual, e a Ciência que ela não cria vai junto.
   const publicacaoAtual = await comAreaAtualDaPasta(publicacao);
+  const { agendamentos: gravadas, trocadas } = await comTiposAtuais(publicacaoAtual, data as AgendamentoRow[]);
   const agendamentos =
     publicacaoAtual.area_processo !== publicacao.area_processo ? await comCienciaDaAreaAtual(publicacaoAtual, gravadas) : gravadas;
   Object.assign(publicacao, publicacaoAtual);
@@ -1688,6 +1715,7 @@ export async function validarVistagem(id: string, authUserId: string | null): Pr
           .from("vistagem_agendamentos")
           .update({
             ...dataQueFoiAoVios(item, hoje, ehDiaUtil),
+            ...trocadas.get(item.id),
             envio_status: "pendente",
             envio_simulado: simular,
             sama_agendamento_id: filaPorAgendamento.get(item.id),
@@ -1792,7 +1820,8 @@ export async function editarTarefaNaConferencia(id: string, edicao: EdicaoNaConf
     .maybeSingle();
   if (error) falhou("carregar a tarefa", error);
   if (!data) throw new VistagemError("Tarefa não encontrada nesta publicação.", 404);
-  const row = data as AgendamentoRow;
+  // Com o número que saiu da lista do VIOS, as contas (e o que se grava) são do atual.
+  const row = (await comTiposAtuais(publicacao, [data as AgendamentoRow])).agendamentos[0];
   if (!podeEditarNaConferencia(publicacao.status, row.envio_status)) {
     throw new VistagemError("Esta tarefa não está mais na conferência: a alteração não chegaria ao VIOS. Recarregue a página.", 409);
   }
@@ -1898,6 +1927,7 @@ export async function editarTarefaNaConferencia(id: string, edicao: EdicaoNaConf
   const { data: atualizada, error: erroGravar } = await db
     .from("vistagem_agendamentos")
     .update({
+      tarefa_id: row.tarefa_id,
       data: enviar.data,
       data_fatal: item.dataFatal,
       dias_prazo: mesmaFatal ? row.dias_prazo : null,
@@ -2028,6 +2058,12 @@ async function nomeDeQuemVistou(publicacao: Pick<PublicacaoComArea, "vistado_por
   }
 }
 
+/** `ehDiaUtil` sem os dias em que o VIOS não guarda tarefa (feriados dele para o tribunal da publicação). */
+async function calendarioDoVios(publicacao: OndeEAPublicacao, ehDiaUtil: (iso: string) => boolean): Promise<(iso: string) => boolean> {
+  const dias = new Set(await diasSemTarefaDaPublicacao(publicacao).catch(() => [] as string[]));
+  return (iso) => ehDiaUtil(iso) && !dias.has(iso);
+}
+
 /** Põe as tarefas da publicação na fila do robô; devolve o id da linha da fila de cada agendamento. */
 async function enfileirarPublicacao(
   publicacao: PublicacaoComArea,
@@ -2040,22 +2076,27 @@ async function enfileirarPublicacao(
   // direto na pasta (sem marcar a publicação como colada).
   const tipoPasta = tipoDaPastaDaPublicacao(publicacao);
   const modo = modoDaPublicacao(publicacao.arquivo, modoAgendamento());
-  const [equivalentes, datasDoFluxo, vistadaPor] = await Promise.all([
+  const [equivalentes, datasDoFluxo, vistadaPor, ehDiaDoVios] = await Promise.all([
     modo === "intimacao" && !ehPastaDeAtendimento(tipoPasta) ? comunicacoesEquivalentes(publicacao) : Promise.resolve([] as string[]),
     datasDoFluxoParaOVios(publicacao, itens),
     itens.some((item) => ehCienciaNf(item.tarefa)) ? nomeDeQuemVistou(publicacao) : Promise.resolve(null),
+    calendarioDoVios(publicacao, ehDiaUtil),
   ]);
   const grupos = linhasParaFila(
     { ...publicacao, comunicacoes_equivalentes: equivalentes, vistada_por: vistadaPor },
-    itens.map((item) => ({
-      ...item,
+    itens.map((item) => {
       // A Ciência dos Agendamentos é para o dia do lançamento: validada noutro dia, não vai com data passada.
       // Prazo curto (ou validado noutro dia): o Enviar vai hoje, nunca no passado.
-      data: ehCienciaDosAgendamentos(item.tarefa)
+      const data = ehCienciaDosAgendamentos(item.tarefa)
         ? dataDaCienciaNoEnvio(item.tarefa, item.data, hoje, ehDiaUtil)
-        : (datasDoFluxo.get(item.id)?.enviar ?? item.data),
-      fluxoDatas: datasDoFluxo.get(item.id)?.datas ?? [],
-    })),
+        : (datasDoFluxo.get(item.id)?.enviar ?? item.data);
+      return {
+        ...item,
+        data,
+        fluxoDatas: datasDoFluxo.get(item.id)?.datas ?? [],
+        dataSePassar: dataSePassarDaFatal(item.data_fatal, data, ehDiaDoVios),
+      };
+    }),
     { simular, modo, tipoPasta }
   );
   const ids = await enfileirarNoSama(grupos.map((grupo) => grupo.linha));
@@ -2079,8 +2120,8 @@ export async function reenviarGravando(id: string): Promise<{ enviadas: number }
     .in("envio_status", ["concluido", "erro"])
     .order("ordem", { ascending: true });
   if (error) falhou("carregar as tarefas simuladas", error);
-  const simuladas = (data ?? []) as AgendamentoRow[];
-  if (!simuladas.length) throw new VistagemError("Não há tarefas simuladas para reenviar.", 422);
+  if (!data?.length) throw new VistagemError("Não há tarefas simuladas para reenviar.", 422);
+  const { agendamentos: simuladas, trocadas } = await comTiposAtuais(publicacao, data as AgendamentoRow[]);
 
   const hoje = hojeEmSaoPaulo();
   const ehDiaUtil = criarCalendario(await carregarFeriados().catch(() => [] as string[]));
@@ -2092,6 +2133,7 @@ export async function reenviarGravando(id: string): Promise<{ enviadas: number }
         .from("vistagem_agendamentos")
         .update({
           ...dataQueFoiAoVios(item, hoje, ehDiaUtil),
+          ...trocadas.get(item.id),
           envio_status: "pendente",
           envio_simulado: false,
           sama_agendamento_id: filaPorAgendamento.get(item.id),
@@ -2125,8 +2167,8 @@ export async function rodarNovamente(
     .eq("envio_status", "erro")
     .order("ordem", { ascending: true });
   if (error) falhou("carregar as tarefas com erro", error);
-  const comErro = (data ?? []) as AgendamentoRow[];
-  if (!comErro.length) throw new VistagemError("Não há tarefas com erro para rodar de novo.", 422);
+  if (!data?.length) throw new VistagemError("Não há tarefas com erro para rodar de novo.", 422);
+  const { agendamentos: comErro, trocadas } = await comTiposAtuais(publicacao, data as AgendamentoRow[]);
   await conferirDatasDoFluxo(publicacao, comErro);
   if (!forcar && comErro.some((item) => podeTerGravadoNoVios(item.envio_erro))) {
     return {
@@ -2146,6 +2188,7 @@ export async function rodarNovamente(
         .from("vistagem_agendamentos")
         .update({
           ...dataQueFoiAoVios(item, hoje, ehDiaUtil),
+          ...trocadas.get(item.id),
           envio_status: "pendente",
           envio_simulado: simular,
           sama_agendamento_id: filaPorAgendamento.get(item.id),

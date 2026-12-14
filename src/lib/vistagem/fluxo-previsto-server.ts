@@ -10,6 +10,7 @@ import { arvoreComResponsavelDaArea, fluxoDoPrazo, fluxoPrevisto, prazoApertado,
 import { arvoreDaArea, montarFluxo, prazoSoComATarefa, type TipoNaArvore } from "./fluxo-vios";
 import { carregarArvoreVios, carregarCatalogoProcessos, catalogoDaArea, type CatalogoArea } from "./sama";
 import { admin } from "./server";
+import { tipoAtualNoVios } from "./tipo-atual";
 import type { AgendamentoResumo, TarefaPrevista } from "./types";
 
 /**
@@ -195,7 +196,7 @@ type TarefaParaPrever = Pick<AgendamentoResumo, "id" | "ordem" | "tarefa" | "tar
  * cria conta da publicação (`prazoDosEmbargos`).
  */
 export function comFluxoPrevisto<T extends TarefaParaPrever>(
-  agendamentos: T[],
+  daVistagem: T[],
   publicacao: AreaDaPublicacao,
   base: BaseDoFluxo,
   hoje: string,
@@ -204,6 +205,13 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
   const arvore = arvoreDaPublicacao(base.arvore, base.catalogos, publicacao);
   const daPublicacao = prazoDaPublicacao(publicacao, base.catalogos, base.feriados, base.diasDosTribunais);
   const catalogo = catalogoDaPublicacao(base.catalogos, publicacao);
+  // Número que saiu da lista do VIOS: o fluxo mostrado é o do atual, que vai ao robô (`tipoAtualNoVios`).
+  const agendamentos = daVistagem.map((agendamento) => {
+    const aEnviar = ["nao_enviado", "erro"].includes(agendamento.envioStatus ?? "nao_enviado");
+    const atual = aEnviar ? tipoAtualNoVios(agendamento, catalogo?.etapas ?? []) : null;
+    return atual ? { ...agendamento, tarefaId: atual } : agendamento;
+  });
+  const numeroDaVistagem = new Map(daVistagem.map((agendamento) => [agendamento.id, agendamento.tarefaId]));
   const embargos = prazoDosEmbargos(daPublicacao, catalogo?.area);
   const ordenados = [...agendamentos].sort((a, b) => a.ordem - b.ordem);
   const cienciaPara = pessoaDaCienciaDoFluxo(
@@ -231,6 +239,7 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
     const cienciaVai = (agendamento.envioStatus ?? "nao_enviado") === "nao_enviado" ? dataDaCienciaNoEnvio(agendamento.tarefa, agendamento.data, hoje, ehDiaUtil) : agendamento.data;
     return {
       ...agendamento,
+      tarefaId: numeroDaVistagem.get(agendamento.id) ?? null,
       enviarHoje: apertada && apertada.enviar !== agendamento.data ? apertada.enviar : cienciaVai !== agendamento.data ? cienciaVai : null,
       fluxoPrevisto: fluxoPrevisto(apertada ? { ...agendamento, data: apertada.enviar } : agendamento, fluxoDaTarefa, ehDiaUtil, {
         hoje,

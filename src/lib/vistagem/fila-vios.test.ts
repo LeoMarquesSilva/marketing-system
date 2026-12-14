@@ -96,6 +96,17 @@ describe("fila do robô", () => {
     ]);
   });
 
+  it("trava da fatal: o Prazo leva a data fatal e a data do Revisar e do Protocolar que passarem dela", () => {
+    const prazo: AgendamentoParaFila = { ...ITENS[0], id: "ag-p", etiqueta: "PRAZO", data: "2027-01-18", data_fatal: "2027-01-21", dataSePassar: "2027-01-20" };
+    const tarefas = linhasParaFila(PUBLICACAO, [prazo, { ...prazo, id: "ag-v", etiqueta: "PROVIDENCIA" }, { ...prazo, id: "ag-x", data_fatal: null }], {
+      simular: false,
+      modo: "intimacao",
+    })[0].linha.lancamento?.tarefas;
+    expect(tarefas?.[0]).toMatchObject({ data: "18/01/2027", data_fatal: "21/01/2027", data_se_passar: "20/01/2027" });
+    expect(tarefas?.[1]).not.toHaveProperty("data_fatal");
+    expect(tarefas?.[2]).not.toHaveProperty("data_se_passar");
+  });
+
   it("na intimação: uma linha com todas as tarefas, ligada pelo ID de comunicação", () => {
     const [grupo, ...resto] = linhasParaFila(PUBLICACAO, ITENS, { simular: true, modo: "intimacao" });
     expect(resto).toHaveLength(0);

@@ -455,6 +455,16 @@ export function prazoApertado(
 }
 
 /**
+ * Trava da fatal no robô: para onde vão o 2. REVISAR e o 3. PROTOCOLAR que o VIOS criar depois da data fatal, seja
+ * qual for o motivo (2166876-03, 14/12/2026). É o dia útil antes da fatal; com o Enviar depois dele, a própria fatal.
+ */
+export function dataSePassarDaFatal(dataFatal: string | null, enviar: string, ehDiaUtil: (iso: string) => boolean): string | null {
+  if (!dataFatal) return null;
+  const vespera = somarDiasUteis(dataFatal, -1, ehDiaUtil);
+  return vespera >= enviar ? vespera : dataFatal;
+}
+
+/**
  * O que o robô grava nas tarefas do fluxo depois de lançar: as datas que ficaram diferentes da que o VIOS dá e os
  * responsáveis escolhidos pelo jurídico ou postos pela regra do Orquestra (a Ciência com uma pessoa só); a Ciência e o
  * Embargos repetidos o robô cancela: não vão.
