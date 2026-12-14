@@ -7,9 +7,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LEAVE_KIND_LABEL, formatISODateBR, todayISO } from "@/lib/ferias/balance";
-import { dutyDatesLabel } from "@/lib/ferias/duty-days";
 import type { VacationLeave } from "@/lib/ferias/types";
 import { chargedDays, isVacationCreditKind } from "@/lib/ferias/types";
+import { datesLabel } from "@/lib/plantao-recesso/rules";
 import { cn } from "@/lib/utils";
 
 export interface VacationLaunchGroup {
@@ -223,7 +223,7 @@ export function LeaveLaunchesSection({
                     )}
                     {leave.duty_dates && (
                       <p className="mt-1.5 text-xs font-medium text-emerald-700">
-                        Plantão do recesso ({dutyDatesLabel(leave.duty_dates)}):{" "}
+                        Plantão do recesso ({datesLabel(leave.duty_dates)}):{" "}
                         {leave.duty_dates.length === 1
                           ? "1 dia não conta"
                           : `${leave.duty_dates.length} dias não contam`}{" "}

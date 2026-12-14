@@ -7,7 +7,7 @@ import { DatePickerField } from "@/components/ui/date-picker-field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { MAX_NOTE, MAX_SHIFTS, rangeLabel, shiftsProblem, uncoveredRanges } from "@/lib/plantao-recesso/rules";
+import { MAX_NOTE, MAX_SHIFTS, datesLabel, rangeLabel, shiftsProblem, uncoveredRanges } from "@/lib/plantao-recesso/rules";
 import type { DutyShiftInput, DutyTeam, RecessDuty } from "@/lib/plantao-recesso/types";
 
 type Line = DutyShiftInput & { key: number };
@@ -37,7 +37,10 @@ export function DutyDialog({
 
   const fromTeam = duty.candidates.filter((person) => person.teams.includes(team.key));
   const others = duty.candidates.filter((person) => !person.teams.includes(team.key));
-  const gaps = uncoveredRanges(lines, duty.start, duty.end);
+  const gaps = uncoveredRanges(lines, duty.start, duty.end, duty.offDates);
+  // A linha nova vai do primeiro dia sem ninguém até o próximo plantão, passando direto pelos dias sem plantão.
+  const nextStart = gaps[0]?.start ?? duty.start;
+  const nextEnd = uncoveredRanges(lines, duty.start, duty.end).find((gap) => gap.start <= nextStart && nextStart <= gap.end)?.end ?? duty.end;
 
   const change = (key: number, patch: Partial<DutyShiftInput>) => {
     setError(null);
@@ -49,16 +52,15 @@ export function DutyDialog({
       {
         key: Math.max(-1, ...current.map((line) => line.key)) + 1,
         employeeId: "",
-        // Começa pelo primeiro trecho que ainda está sem ninguém.
-        start: gaps[0]?.start ?? duty.start,
-        end: gaps[0]?.end ?? duty.end,
+        start: nextStart,
+        end: nextEnd,
         note: null,
       },
     ]);
 
   const save = async () => {
     const shifts = noDuty ? [] : lines.map(({ employeeId, start, end, note }) => ({ employeeId, start, end, note }));
-    const problem = noDuty ? null : shiftsProblem(shifts, duty.start, duty.end);
+    const problem = noDuty ? null : shiftsProblem(shifts, duty.start, duty.end, duty.offDates);
     if (problem) {
       setError(problem);
       return;
@@ -87,7 +89,8 @@ export function DutyDialog({
           <DialogTitle>Plantão do recesso: {team.label}</DialogTitle>
           <DialogDescription>
             Quem responde pela equipe de {rangeLabel(duty.start, duty.end)}. Se for dividido, inclua uma linha por pessoa.
-            Os dias de plantão não são descontados das férias.
+            {duty.offDates.length > 0 && ` Em ${datesLabel(duty.offDates)} ninguém trabalha.`} Os dias de plantão não são descontados das
+            férias.
           </DialogDescription>
         </DialogHeader>
 

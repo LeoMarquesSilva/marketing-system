@@ -70,7 +70,7 @@ import type {
   HomePendingKind,
 } from "@/lib/inicio/types";
 import { buildNav, type VisibleNavFeature, type VisibleNavFront } from "@/lib/navigation";
-import { rangeLabel } from "@/lib/plantao-recesso/rules";
+import { datesLabel, rangeLabel } from "@/lib/plantao-recesso/rules";
 import { awardPhotoUrl } from "@/lib/rh/bp-awards/format";
 import { cn } from "@/lib/utils";
 
@@ -1051,7 +1051,9 @@ export function InicioClient() {
       id={DUTY_ANCHOR}
       icon={Palmtree}
       title="Plantão do recesso"
-      hint={`Quem responde por cada equipe de ${rangeLabel(duty.start, duty.end)}`}
+      hint={`Quem responde por cada equipe de ${rangeLabel(duty.start, duty.end)}${
+        duty.offDates.length > 0 ? `, menos ${datesLabel(duty.offDates)}` : ""
+      }`}
     >
       {/* Recarrega a tela inteira depois de salvar: a pendência do gestor também muda. */}
       <DutyBoard

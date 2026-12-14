@@ -1,5 +1,4 @@
 import { formatISODateBR, LEAVE_KIND_LABEL } from "@/lib/ferias/balance";
-import { dutyDatesLabel } from "@/lib/ferias/duty-days";
 import {
   chargedDays,
   isVacationCreditKind,
@@ -7,6 +6,7 @@ import {
   type PeriodBalance,
   type VacationLeave,
 } from "@/lib/ferias/types";
+import { datesLabel } from "@/lib/plantao-recesso/rules";
 
 export type VacationMessageChannel = "whatsapp" | "email";
 
@@ -142,7 +142,7 @@ function formatLeavesBlock(
     const dates = leaveDateLabel(leave);
     const sign = isVacationCreditKind(leave.kind) ? "+" : "";
     const duty = leave.duty_dates
-      ? `; plantão de ${dutyDatesLabel(leave.duty_dates)} não conta como férias`
+      ? `; plantão de ${datesLabel(leave.duty_dates)} não conta como férias`
       : "";
     const bullet = style === "whatsapp" ? "•" : "-";
     return `${bullet} ${kind}: ${dates} (${sign}${daysLabel(chargedDays(leave))}${duty})`;

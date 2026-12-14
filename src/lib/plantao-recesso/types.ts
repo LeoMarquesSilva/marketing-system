@@ -38,6 +38,8 @@ export interface RecessDuty {
   start: string;
   end: string;
   answerUntil: string;
+  /** Dias do período em que ninguém trabalha, nem quem está no plantão (Natal e Ano-Novo). */
+  offDates: string[];
   teams: DutyTeam[];
   /** Só vem para quem pode informar alguma equipe. */
   candidates: DutyCandidate[];

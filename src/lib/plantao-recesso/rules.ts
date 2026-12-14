@@ -83,8 +83,15 @@ function isRealDay(value: string): boolean {
   return ISO_DAY.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00Z`)) && addDays(value, 0) === value;
 }
 
+/** Todos os dias do intervalo, inclusive as pontas. */
+export function eachDay(start: string, end: string): string[] {
+  const days: string[] = [];
+  for (let day = start; day <= end; day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
 /** Primeiro problema do plantão informado, em texto para a pessoa; null quando está certo. */
-export function shiftsProblem(shifts: DutyShiftInput[], start: string, end: string): string | null {
+export function shiftsProblem(shifts: DutyShiftInput[], start: string, end: string, offDates: string[] = []): string | null {
   if (shifts.length === 0) return "Inclua quem fica no plantão ou marque que a equipe não terá plantão.";
   if (shifts.length > MAX_SHIFTS) return `O limite é de ${MAX_SHIFTS} linhas por equipe.`;
   for (const [index, shift] of shifts.entries()) {
@@ -93,18 +100,21 @@ export function shiftsProblem(shifts: DutyShiftInput[], start: string, end: stri
     if (!isRealDay(shift.start) || !isRealDay(shift.end)) return `${line}Preencha as duas datas.`;
     if (shift.end < shift.start) return `${line}A data final é antes da inicial.`;
     if (shift.start < start || shift.end > end) return `${line}As datas precisam estar entre ${rangeLabel(start, end).replace(" a ", " e ")}.`;
+    // Passar por um dia sem plantão no meio do intervalo não é erro: ele só não conta.
+    if (eachDay(shift.start, shift.end).every((day) => offDates.includes(day))) return `${line}Não há plantão em ${rangeLabel(shift.start, shift.end)}.`;
   }
   return null;
 }
 
-/** Intervalos do período em que ninguém foi informado. */
+/** Intervalos do período em que ninguém foi informado, fora os dias sem plantão. */
 export function uncoveredRanges(
   shifts: Array<{ start: string; end: string }>,
   start: string,
-  end: string
+  end: string,
+  offDates: string[] = []
 ): Array<{ start: string; end: string }> {
   const gaps: Array<{ start: string; end: string }> = [];
-  const sorted = shifts
+  const sorted = [...shifts, ...offDates.map((day) => ({ start: day, end: day }))]
     .filter((shift) => isRealDay(shift.start) && isRealDay(shift.end) && shift.end >= shift.start)
     .sort((a, b) => a.start.localeCompare(b.start));
   let next = start;
@@ -120,4 +130,16 @@ export function uncoveredRanges(
 export function rangeLabel(start: string, end: string): string {
   const day = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
   return start === end ? day(start) : `${day(start)} a ${day(end)}`;
+}
+
+/** Dias em ordem, agrupados: "25/12 e 01/01", "21/12 a 23/12 e 02/01". */
+export function datesLabel(dates: string[]): string {
+  const ranges: Array<{ start: string; end: string }> = [];
+  for (const day of dates) {
+    const last = ranges.at(-1);
+    if (last && addDays(last.end, 1) === day) last.end = day;
+    else ranges.push({ start: day, end: day });
+  }
+  const labels = ranges.map((range) => rangeLabel(range.start, range.end));
+  return labels.length > 1 ? `${labels.slice(0, -1).join(", ")} e ${labels.at(-1)}` : (labels[0] ?? "");
 }

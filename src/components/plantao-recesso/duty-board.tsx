@@ -11,8 +11,8 @@ import { cn } from "@/lib/utils";
 /** Id do bloco na tela inicial: a pendência e o link enviado aos gestores apontam para cá. */
 export const DUTY_ANCHOR = "plantao";
 
-function ShiftLine({ shift, today }: { shift: DutyShift; today: string }) {
-  const onDuty = shift.start <= today && today <= shift.end;
+function ShiftLine({ shift, today, offDates }: { shift: DutyShift; today: string; offDates: string[] }) {
+  const onDuty = shift.start <= today && today <= shift.end && !offDates.includes(today);
   const over = shift.end < today;
   return (
     <li className={cn("flex items-start gap-2.5", over && "opacity-60")}>
@@ -27,7 +27,7 @@ function ShiftLine({ shift, today }: { shift: DutyShift; today: string }) {
   );
 }
 
-function TeamRow({ team, today, onEdit }: { team: DutyTeam; today: string; onEdit: () => void }) {
+function TeamRow({ team, today, offDates, onEdit }: { team: DutyTeam; today: string; offDates: string[]; onEdit: () => void }) {
   const pending = team.status === "pendente";
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 py-3 sm:grid-cols-[11rem_minmax(0,1fr)_auto]">
@@ -35,7 +35,7 @@ function TeamRow({ team, today, onEdit }: { team: DutyTeam; today: string; onEdi
       {team.status === "informado" ? (
         <ul className="order-3 col-span-2 sm:order-2 sm:col-span-1">
           {team.shifts.map((shift) => (
-            <ShiftLine key={`${shift.person.id}-${shift.start}-${shift.end}`} shift={shift} today={today} />
+            <ShiftLine key={`${shift.person.id}-${shift.start}-${shift.end}`} shift={shift} today={today} offDates={offDates} />
           ))}
         </ul>
       ) : (
@@ -78,7 +78,7 @@ export function DutyBoard({ duty, today, onSaved }: { duty: RecessDuty; today: s
               {duty.teams
                 .filter((item) => item.division === division)
                 .map((item) => (
-                  <TeamRow key={item.key} team={item} today={today} onEdit={() => setEditing(item.key)} />
+                  <TeamRow key={item.key} team={item} today={today} offDates={duty.offDates} onEdit={() => setEditing(item.key)} />
                 ))}
             </ul>
           </div>
@@ -86,7 +86,7 @@ export function DutyBoard({ duty, today, onSaved }: { duty: RecessDuty; today: s
       </div>
       {duty.candidates.length > 0 && answered < duty.teams.length && (
         <p className="border-t border-[#e6eff1] px-5 py-3 text-xs text-[#5a717b]">
-          {answered} de {duty.teams.length} equipes informaram. Prazo para os gestores: {rangeLabel(duty.answerUntil, duty.answerUntil)}.
+          {answered} de {duty.teams.length} equipes {answered === 1 ? "informou" : "informaram"}. Prazo para os gestores: {rangeLabel(duty.answerUntil, duty.answerUntil)}.
         </p>
       )}
       {team && (

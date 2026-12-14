@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { DUTY_TEAMS, canEditTeam, rangeLabel, shiftsProblem, teamLeaders, uncoveredRanges, type DutyOrgRow } from "./rules";
+import { DUTY_TEAMS, canEditTeam, datesLabel, rangeLabel, shiftsProblem, teamLeaders, uncoveredRanges, type DutyOrgRow } from "./rules";
 
 const START = "2026-12-18";
 const END = "2027-01-04";
+const OFF = ["2026-12-25", "2027-01-01"];
 
 const row = (employeeId: string, role: string, teamKey: string | null, tier = 0, extra: Partial<DutyOrgRow> = {}): DutyOrgRow => ({
   employeeId,
@@ -74,6 +75,12 @@ describe("shiftsProblem", () => {
     expect(shiftsProblem([shift(START, "2027-01-05")], START, END)).toMatch(/entre 18\/12 e 04\/01/);
   });
 
+  it("o plantão pode passar por 25/12 e 01/01, mas não ser só nesses dias", () => {
+    expect(shiftsProblem([shift(START, END)], START, END, OFF)).toBeNull();
+    expect(shiftsProblem([shift("2026-12-25", "2026-12-25")], START, END, OFF)).toBe("Não há plantão em 25/12.");
+    expect(shiftsProblem([shift("2026-12-24", "2026-12-25")], START, END, OFF)).toBeNull();
+  });
+
   it("diz qual linha está errada quando há mais de uma", () => {
     expect(shiftsProblem([shift(START, END), shift(START, "")], START, END)).toMatch(/^Linha 2: /);
   });
@@ -92,6 +99,15 @@ describe("uncoveredRanges", () => {
     ]);
   });
 
+  it("não cobra ninguém em 25/12 e 01/01", () => {
+    expect(uncoveredRanges([shift(START, "2026-12-24"), shift("2026-12-26", "2026-12-31"), shift("2027-01-02", END)], START, END, OFF)).toEqual([]);
+    expect(uncoveredRanges([shift(START, "2026-12-23")], START, END, OFF)).toEqual([
+      { start: "2026-12-24", end: "2026-12-24" },
+      { start: "2026-12-26", end: "2026-12-31" },
+      { start: "2027-01-02", end: END },
+    ]);
+  });
+
   it("um plantão contido em outro não reabre dias já cobertos", () => {
     expect(uncoveredRanges([shift(START, END), shift("2026-12-20", "2026-12-21")], START, END)).toEqual([]);
   });
@@ -100,4 +116,10 @@ describe("uncoveredRanges", () => {
 it("rangeLabel resume um dia só", () => {
   expect(rangeLabel("2026-12-24", "2026-12-24")).toBe("24/12");
   expect(rangeLabel(START, END)).toBe("18/12 a 04/01");
+});
+
+it("datesLabel agrupa os dias seguidos", () => {
+  expect(datesLabel(OFF)).toBe("25/12 e 01/01");
+  expect(datesLabel(["2026-12-21", "2026-12-22", "2026-12-31", "2027-01-01", "2027-01-04"])).toBe("21/12 a 22/12, 31/12 a 01/01 e 04/01");
+  expect(datesLabel([])).toBe("");
 });

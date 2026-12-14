@@ -7,6 +7,7 @@ create table if not exists public.recess_duty_periods (
   start_date date not null,
   end_date date not null,
   answer_until date not null,             -- até quando os gestores devem informar (só aviso: dá para corrigir depois)
+  off_dates date[] not null default '{}', -- dias do período em que ninguém trabalha, nem o plantão (Natal e Ano-Novo)
   created_at timestamptz not null default now(),
   check (end_date >= start_date)
 );
@@ -32,8 +33,8 @@ revoke all on public.recess_duty_answers from anon, authenticated;
 grant select, insert, update, delete on public.recess_duty_periods to service_role;
 grant select, insert, update, delete on public.recess_duty_answers to service_role;
 
-insert into public.recess_duty_periods (start_date, end_date, answer_until)
-select '2026-12-18', '2027-01-04', '2026-12-16'
+insert into public.recess_duty_periods (start_date, end_date, answer_until, off_dates)
+select '2026-12-18', '2027-01-04', '2026-12-16', '{2026-12-25,2027-01-01}'
 where not exists (select 1 from public.recess_duty_periods where start_date = '2026-12-18');
 
 comment on table public.recess_duty_periods is 'Períodos de recesso em que as equipes informam o plantão.';

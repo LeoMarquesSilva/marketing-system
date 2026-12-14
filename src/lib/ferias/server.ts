@@ -218,9 +218,13 @@ async function attachAvatars(
 
 /** Quem está no plantão do recesso, e em quais dias, de todas as equipes e de todos os anos. */
 async function loadDutyRanges(admin: SupabaseClient): Promise<DutyRange[]> {
-  const { data, error } = await admin.from("recess_duty_answers").select("shifts").eq("no_duty", false);
+  const { data, error } = await admin
+    .from("recess_duty_answers")
+    .select("shifts, period:recess_duty_periods!inner(off_dates)")
+    .eq("no_duty", false);
   if (error) failed("Não foi possível carregar o plantão do recesso.");
-  return (data ?? []).flatMap((row) => row.shifts as DutyRange[]);
+  const rows = (data ?? []) as unknown as Array<{ shifts: Omit<DutyRange, "offDates">[]; period: { off_dates: string[] } }>;
+  return rows.flatMap((row) => row.shifts.map((shift) => ({ ...shift, offDates: row.period.off_dates })));
 }
 
 async function loadDataset(

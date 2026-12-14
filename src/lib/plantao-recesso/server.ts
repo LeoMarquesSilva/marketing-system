@@ -20,6 +20,7 @@ interface PeriodRow {
   start_date: string;
   end_date: string;
   answer_until: string;
+  off_dates: string[];
 }
 
 interface AnswerRow {
@@ -38,7 +39,7 @@ export interface DutyViewer {
 async function currentPeriod(db: SupabaseClient, today: string): Promise<PeriodRow | null> {
   const { data, error } = await db
     .from("recess_duty_periods")
-    .select("id, start_date, end_date, answer_until")
+    .select("id, start_date, end_date, answer_until, off_dates")
     .gte("end_date", today)
     .order("start_date")
     .limit(1)
@@ -117,6 +118,7 @@ export async function getRecessDuty(db: SupabaseClient, viewer: DutyViewer, toda
     start: period.start_date,
     end: period.end_date,
     answerUntil: period.answer_until,
+    offDates: period.off_dates,
     teams,
     candidates,
   };
@@ -188,7 +190,7 @@ export async function saveTeamDuty(input: unknown): Promise<RecessDuty> {
   }
 
   if (!noDuty) {
-    const problem = shiftsProblem(shifts, period.start_date, period.end_date);
+    const problem = shiftsProblem(shifts, period.start_date, period.end_date, period.off_dates);
     if (problem) throw new RhHttpError(problem, 400, "INVALID_INPUT");
     if (shifts.some((shift) => !activeIds.has(shift.employeeId))) {
       throw new RhHttpError("Uma das pessoas escolhidas não está mais ativa no cadastro.", 400, "INVALID_INPUT");
