@@ -49,6 +49,7 @@ import { EmployeeAvatar } from "@/components/ferias/employee-avatar";
 import { BirthdayArtsDialog } from "@/components/inicio/birthday-arts-dialog";
 import { ComunicadosMural } from "@/components/comunicados/comunicados-mural";
 import { canSeeCelebrations, canSeeComms, canSeeTeamPanel } from "@/lib/access-control";
+import { DUTY_ANCHOR, DutyBoard } from "@/components/plantao-recesso/duty-board";
 import { TeamSummaryCard } from "@/components/inicio/team-summary-card";
 import { MyCelebrationNotice, TeamCelebrations, keyOf as celebrationKeyOf } from "@/components/inicio/team-celebrations";
 import { NavBadgePill, sumBadges, useNavBadges, useNavExtras } from "@/components/layout/nav-badges";
@@ -69,6 +70,7 @@ import type {
   HomePendingKind,
 } from "@/lib/inicio/types";
 import { buildNav, type VisibleNavFeature, type VisibleNavFront } from "@/lib/navigation";
+import { rangeLabel } from "@/lib/plantao-recesso/rules";
 import { awardPhotoUrl } from "@/lib/rh/bp-awards/format";
 import { cn } from "@/lib/utils";
 
@@ -80,6 +82,7 @@ const PENDING_ICON: Record<HomePendingKind, LucideIcon> = {
   ficha: IdCard,
   reels: Clapperboard,
   vistagem: CalendarClock,
+  plantao: Palmtree,
 };
 
 /** Ícone e tom de cada frente (os tons derivam do ciano, azul e índigo da marca). */
@@ -1042,6 +1045,27 @@ export function InicioClient() {
   const publications = data?.pending.find((item) => item.kind === "vistagem") ?? null;
   const agendaCount = data ? [data.nextLeave, data.party, data.nextRecess].filter(Boolean).length : null;
   const hasParty = Boolean(data?.party);
+  const duty = data?.duty ?? null;
+  const dutyBlock = data && duty && (
+    <Block
+      id={DUTY_ANCHOR}
+      icon={Palmtree}
+      title="Plantão do recesso"
+      hint={`Quem responde por cada equipe de ${rangeLabel(duty.start, duty.end)}`}
+    >
+      {/* Recarrega a tela inteira depois de salvar: a pendência do gestor também muda. */}
+      <DutyBoard
+        duty={duty}
+        today={data.today}
+        onSaved={(next) => {
+          setData({ ...data, duty: next });
+          setAttempt((value) => value + 1);
+        }}
+      />
+    </Block>
+  );
+  // Durante o recesso o plantão é o que mais se procura: sobe para o topo.
+  const inRecess = Boolean(data && duty && duty.start <= data.today);
 
   return (
     <div className="mx-auto max-w-[1360px] space-y-5">
@@ -1050,6 +1074,8 @@ export function InicioClient() {
       {data?.myCelebrations.map((item) => (
         <MyCelebrationNotice key={celebrationKeyOf(item)} item={item} onOpen={(target) => setCelebrationOpen(celebrationKeyOf(target))} />
       ))}
+
+      {inRecess && dutyBlock}
 
       <Favorites fronts={fronts} data={data} />
 
@@ -1126,7 +1152,7 @@ export function InicioClient() {
       </div>
       )}
 
-      <div className="grid gap-5 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <Block
           id="pendencias"
           title="Para você hoje"
@@ -1149,6 +1175,8 @@ export function InicioClient() {
           {data ? <Agenda data={data} /> : error ? null : <BlockSkeleton rows={2} />}
         </Block>
       </div>
+
+      {!inRecess && dutyBlock}
 
       {canSeeTeamPanel(profile) && <TeamSummaryCard />}
 

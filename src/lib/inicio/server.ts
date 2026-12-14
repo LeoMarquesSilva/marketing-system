@@ -7,6 +7,7 @@ import {
   VISTAGEM_JURIDICO_PATH,
   VISTAGEM_KEY,
   canSeeHome,
+  isAdminRole,
   papelVistagem,
 } from "@/lib/access-control";
 import { resolveEmployeeAvatarUrl } from "@/lib/ferias/filters";
@@ -14,6 +15,9 @@ import { FESTA_10_ANOS_EVENT_ID, FESTA_10_ANOS_PATH } from "@/lib/event-rsvp";
 import { getRsvpPending } from "@/lib/event-rsvp-server";
 import { CONVITES_FESTA_PATH, convitesFestaNoMenu } from "@/lib/festa-convite-menu";
 import { convitesResumoDe } from "@/lib/festa-convite-server";
+import { rangeLabel } from "@/lib/plantao-recesso/rules";
+import { getRecessDuty } from "@/lib/plantao-recesso/server";
+import type { RecessDuty } from "@/lib/plantao-recesso/types";
 import { GOOD_PRACTICES_MANUAL } from "@/lib/rh/boas-praticas/types";
 import { loadPeopleDirectory } from "@/lib/rh/people-directory";
 import { awardPhotoUrl } from "@/lib/rh/bp-awards/format";
@@ -200,6 +204,24 @@ async function loadPending(viewer: ViewerRow): Promise<HomePending[]> {
   return pending;
 }
 
+/** Equipes que a pessoa lidera e que ainda não informaram o plantão do recesso. */
+function dutyPending(duty: RecessDuty | null): HomePending[] {
+  const teams = duty?.teams.filter((team) => team.asked && team.status === "pendente") ?? [];
+  if (!duty || teams.length === 0) return [];
+  return [
+    {
+      id: "plantao",
+      kind: "plantao",
+      title: "Informar quem fica no plantão do recesso",
+      detail: `${teams.map((team) => team.label).join(", ")} · ${rangeLabel(duty.start, duty.end)}`,
+      href: "#plantao",
+      // Fim do dia em Brasília: só a data viraria o dia anterior.
+      deadline: `${duty.answerUntil}T23:59:59-03:00`,
+      count: null,
+    },
+  ];
+}
+
 type EmployeeDates = { id: string; birth_date: string | null; admission_date: string | null };
 
 async function loadTeam(db: SupabaseClient, today: string, viewerId: string) {
@@ -351,7 +373,7 @@ export async function getHomeData(): Promise<HomeData> {
     birth_date: string | null;
   } | null;
 
-  const [pending, team, links, leaveResult, recessResult, partyResult] = await Promise.all([
+  const [pending, team, links, leaveResult, recessResult, partyResult, duty] = await Promise.all([
     loadPending(viewer),
     safe<{
       birthdays: HomeBirthday[];
@@ -379,6 +401,7 @@ export async function getHomeData(): Promise<HomeData> {
       : Promise.resolve({ data: null }),
     db.from("company_recess").select("start_date, end_date, days").gte("end_date", today).order("start_date").limit(1).maybeSingle(),
     db.from("events").select("name, event_date, location").eq("id", FESTA_10_ANOS_EVENT_ID).maybeSingle(),
+    safe("plantão do recesso", () => getRecessDuty(db, { isAdmin: isAdminRole(viewer), employeeId: employee?.id ?? null }, today), null),
   ]);
 
   const leave = leaveResult.data as { start_date: string; end_date: string; days: number; kind: string } | null;
@@ -397,9 +420,10 @@ export async function getHomeData(): Promise<HomeData> {
       admissionDate: employee?.admission_date ?? null,
       birthdayToday: employee?.birth_date ? daysUntilAnniversary(employee.birth_date, today) === 0 : false,
     },
-    pending,
+    pending: [...dutyPending(duty), ...pending],
     nextLeave: leave ? { start: leave.start_date, end: leave.end_date, days: leave.days, kind: leave.kind } : null,
     nextRecess: recess ? { start: recess.start_date, end: recess.end_date, days: recess.days } : null,
+    duty,
     party:
       party?.event_date && party.event_date.slice(0, 10) >= today
         ? { name: party.name, date: party.event_date.slice(0, 10), location: party.location }

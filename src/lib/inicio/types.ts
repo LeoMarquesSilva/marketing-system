@@ -1,3 +1,4 @@
+import type { RecessDuty } from "@/lib/plantao-recesso/types";
 import type { WelcomeLink } from "@/lib/rh/welcome/types";
 
 /** Pessoa da equipe como aparece na tela inicial (foto + nome curto). */
@@ -9,7 +10,7 @@ export interface HomePerson {
   avatarUrl: string | null;
 }
 
-export type HomePendingKind = "bp-awards" | "pesquisa" | "festa" | "convites-festa" | "ficha" | "reels" | "vistagem";
+export type HomePendingKind = "bp-awards" | "pesquisa" | "festa" | "convites-festa" | "ficha" | "reels" | "vistagem" | "plantao";
 
 /** Algo que espera uma ação da própria pessoa. */
 export interface HomePending {
@@ -81,6 +82,8 @@ export interface HomeData {
   nextLeave: (HomeDateRange & { kind: string }) | null;
   /** Próximo recesso do escritório. */
   nextRecess: HomeDateRange | null;
+  /** Quem responde por cada equipe no recesso; null fora dessa época. */
+  duty: RecessDuty | null;
   /** Festa de 10 anos, como está no cadastro de eventos. */
   party: { name: string; date: string; location: string | null } | null;
   /** Pessoas ativas no cadastro de Pessoas e Cultura. */
