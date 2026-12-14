@@ -18,7 +18,7 @@ const ORG: DutyOrgRow[] = [
   row("socio", "Sócio de Área", "civel"),
   row("coordenadora", "Advogada Sênior Coordenadora I", "civel", 1),
   row("pleno", "Advogada Pleno", "civel", 2),
-  row("analista", "Analista Júnior", "marketing", 0, { divisionKey: "operacoes-legais" }),
+  row("analista", "Analista Júnior", "financeiro", 0, { divisionKey: "operacoes-legais" }),
   row("gerente", "Gerente", null, 0, { placement: "division_leader", divisionKey: "operacoes-legais" }),
   row("pleno", "Advogada Pleno", "clima", 0, { placement: "committee", divisionKey: null }),
 ];
@@ -28,11 +28,11 @@ const shift = (start: string, end: string, employeeId = "a") => ({ employeeId, s
 describe("quem informa o plantão", () => {
   it("é quem tem cargo de gestão na equipe ou está no topo dela", () => {
     expect([...teamLeaders("civel", ORG)]).toEqual(["socio", "coordenadora"]);
-    expect([...teamLeaders("marketing", ORG)]).toEqual(["analista"]);
+    expect([...teamLeaders("financeiro", ORG)]).toEqual(["analista"]);
   });
 
   it("a liderança da divisão corrige as equipes dela, e só elas", () => {
-    expect(canEditTeam(team("marketing"), "gerente", ORG)).toBe(true);
+    expect(canEditTeam(team("financeiro"), "gerente", ORG)).toBe(true);
     expect(canEditTeam(team("civel"), "gerente", ORG)).toBe(false);
   });
 
@@ -41,9 +41,16 @@ describe("quem informa o plantão", () => {
     expect(canEditTeam(team("civel"), null, ORG)).toBe(false);
   });
 
-  it("as áreas jurídicas vêm antes de Operações Legais", () => {
-    const divisions = DUTY_TEAMS.map((item) => item.divisionKey);
-    expect(divisions.indexOf("operacoes-legais")).toBeGreaterThan(divisions.lastIndexOf("juridica"));
+  it("só entram as equipes com plantão, com as áreas jurídicas antes de Operações Legais", () => {
+    expect(DUTY_TEAMS.map((item) => item.key)).toEqual([
+      "trabalhista",
+      "civel",
+      "reestruturacao",
+      "recuperacao-de-credito",
+      "societario-e-contratos",
+      "controladoria",
+      "financeiro",
+    ]);
   });
 });
 

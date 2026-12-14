@@ -21,6 +21,16 @@ export interface DutyTeamDef {
 /** Ordem do quadro: primeiro as áreas jurídicas, depois Operações Legais. */
 const DIVISION_ORDER = ["juridica", "operacoes-legais"];
 const DIVISION_LABEL: Record<string, string> = { juridica: "Áreas jurídicas" };
+/** Equipes que fazem plantão no recesso (decisão de 14/12/2026); as outras do organograma ficam fora do quadro. */
+const TEAMS_ON_DUTY = new Set([
+  "trabalhista",
+  "civel",
+  "reestruturacao",
+  "recuperacao-de-credito",
+  "societario-e-contratos",
+  "controladoria",
+  "financeiro",
+]);
 const LEADER_LEVELS = new Set(["lideranca", "coordenacao", "supervisao"]);
 
 export const MAX_SHIFTS = 30;
@@ -28,7 +38,7 @@ export const MAX_NOTE = 140;
 
 export const DUTY_TEAMS: DutyTeamDef[] = DIVISION_ORDER.flatMap((key) => {
   const division = ORG_DIVISIONS.find((item) => item.key === key);
-  return (division?.teams ?? []).map((team) => ({
+  return (division?.teams ?? []).filter((team) => TEAMS_ON_DUTY.has(team.key)).map((team) => ({
     key: team.key,
     label: team.label,
     division: DIVISION_LABEL[key] ?? division?.label ?? "",
@@ -38,7 +48,7 @@ export const DUTY_TEAMS: DutyTeamDef[] = DIVISION_ORDER.flatMap((key) => {
 
 /**
  * Quem deve informar o plantão da equipe: sócio, gerente, coordenador ou supervisor dela, e quem está
- * no topo da equipe no organograma (há equipes sem cargo de gestão).
+ * no topo da equipe no organograma (vale para equipe sem cargo de gestão).
  */
 export function teamLeaders(teamKey: string, rows: DutyOrgRow[]): Set<string> {
   return new Set(
