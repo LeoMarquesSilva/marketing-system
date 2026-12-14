@@ -65,6 +65,7 @@ function item(campos: Partial<Item> = {}): Item {
     peticaoIdJusbr: null,
     temRecibo: false,
     jusbr: null,
+    referencia: null,
     ...campos,
   };
 }

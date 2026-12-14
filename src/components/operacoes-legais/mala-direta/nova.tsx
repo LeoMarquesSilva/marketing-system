@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { MALA_DIRETA_MODELOS_PATH } from "@/lib/access-control";
 import type { GrupoDoSioe, PastaDoGrupo, ProcessoForaDaMala } from "@/lib/mala-direta/lotes-server";
+import { modeloUsaReferencia } from "@/lib/mala-direta/referencia";
 import { cnjsDoTexto, modeloExigeAnexo, separarNomes } from "@/lib/mala-direta/regras";
 import { LIMITE_ARQUIVO_MB, ROTULO_ROTA, rotuloDoTipo, type Modelo } from "@/lib/mala-direta/tipos";
 import { cn } from "@/lib/utils";
@@ -282,6 +283,11 @@ function Nova() {
                 {trata ? "Corrija o .docx em Modelos (Trocar arquivo) antes de pedir." : "Avise a controladoria antes de pedir: o modelo precisa ser corrigido."}
               </p>
             </div>
+          ) : null}
+          {modeloUsaReferencia(modeloEscolhido) ? (
+            <Aviso tom="info" className="mt-3" titulo="Cita a última renúncia de cada processo">
+              Depois do pedido, o robô procura no Jus.br a nossa última renúncia ou substabelecimento sem reserva em cada processo. Onde não houver, a peça não sai.
+            </Aviso>
           ) : null}
         </Bloco>
 

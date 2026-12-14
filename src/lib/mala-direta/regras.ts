@@ -1,4 +1,5 @@
 import { dataPorExtenso } from "./datas";
+import { REFERENCIA_A_LOCALIZAR, textoDaReferencia } from "./referencia";
 import type { Decisao, Item, Lote, Modelo, Rota, SituacaoJusbr, StatusProtocolo } from "./tipos";
 
 /** Para comparar nomes: sem acento, minúsculo, espaços simples. */
@@ -91,6 +92,7 @@ export function valoresDoItem(lote: Pick<Lote, "grupoCliente" | "anexos">, item:
     ACAO: item.acao ?? "",
     ADVOGADO: item.advogadoResponsavel ?? "",
     ANEXOS: textoDosAnexos(lote.anexos.length),
+    REFERENCIA: item.referencia?.escolhida ? textoDaReferencia(item.referencia.escolhida) : REFERENCIA_A_LOCALIZAR,
     DATA: dataPorExtenso(dia),
   };
 }
@@ -103,6 +105,8 @@ export function modeloExigeAnexo(modelo: Pick<Modelo, "anexoObrigatorio" | "camp
 const EMPRESA_NO_TEXTO = /\b(?:LTDA|Ltda|EIRELI|Eireli)\b|\bS\.\s?A\.|\bS\/A\b/;
 const DOC_NO_TEXTO = /\bDOC\.?\s*\d{1,2}\b/gi;
 const CNJ_NO_TEXTO = /\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b/;
+/** "Id b87ecad", "ID 224479033": a referência de uma peça só, que sairia igual em todas. */
+const ID_NO_TEXTO = /\b[Ii][Dd]\.?:?\s+(?=[0-9a-f]*\d)(?:[0-9a-f]{7}|\d{5,11})\b/;
 
 /** Até ~50 letras antes do achado (começando numa palavra), para o aviso mostrar onde está. */
 function trechoAte(texto: string, inicio: number, fim: number): string {
@@ -136,6 +140,8 @@ export function avisosDoModelo(modelo: Pick<Modelo, "anexoObrigatorio" | "campos
   }
   const cnj = CNJ_NO_TEXTO.exec(textoFixo);
   if (cnj) avisos.push(`O texto tem o processo ${cnj[0]} escrito à mão. Use o campo N_CNJ.`);
+  const id = ID_NO_TEXTO.exec(textoFixo);
+  if (id) avisos.push(`O texto cita o ${id[0]} escrito à mão. Use o campo {{REFERENCIA}}, que traz a última renúncia de cada processo.`);
   if (campos.has("ANEXOS") && modelo.anexoObrigatorio === false) {
     avisos.push("Usa o campo ANEXOS: a mala com este modelo vai pedir anexo, mesmo marcado como anexo opcional.");
   }
@@ -359,9 +365,8 @@ export interface ProcessoParaORobo {
 }
 
 /**
- * A petição termina no eproc do TJSP (o Jus.br só abre o sistema do tribunal): quem protocola é o robô do eproc
- * (robo-autos-eproc-tjsp), que já entra no eproc com o login do advogado. Um login por tribunal: o robô do Jus.br
- * não entra no eproc. Decisão de 09/12/2026.
+ * A petição termina no eproc do TJSP (o Jus.br só abre o sistema do tribunal): quem protocola é a parte do eproc
+ * do robo-mala-direta, que entra no eproc com o login do advogado. Decisão de 09/12/2026.
  */
 export function ehEprocDoTjsp(situacao: SituacaoJusbr | null | undefined, tribunal: string | null | undefined): boolean {
   return situacao === "eproc" && (tribunal ?? "").trim().toUpperCase() === "TJSP";

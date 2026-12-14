@@ -26,6 +26,37 @@ export interface SondagemJusbr {
   mensagem: string | null;
   sondadoEm: string | null;
 }
+
+/** A busca da nossa última renúncia no processo (robô, só leitura): ver a migração 20261214200000. */
+export type SituacaoReferencia = "achou" | "nao_achou" | "nao_encontrado" | "erro";
+
+/** Uma saída do escritório no processo: a renúncia ou o substabelecimento sem reserva que assinamos. */
+export interface SaidaDoProcesso {
+  tipo: "renuncia" | "substabelecimento";
+  /** O que a peça cita: "b87ecad" (Justiça do Trabalho) ou o número do documento no PJe. Null: cita a data. */
+  id: string | null;
+  /** O dia da juntada (AAAA-MM-DD). */
+  data: string;
+  /** Como o documento aparece no Jus.br. */
+  documento: string;
+  /** Quem assinou (quando o PDF diz). */
+  assinante: string | null;
+  /** O texto da peça confirma que a saída é do escritório. */
+  confirmada: boolean;
+  /** Por que o robô não confirmou. */
+  motivo: string | null;
+}
+
+export interface ReferenciaDoItem {
+  situacao: SituacaoReferencia;
+  /** A que vai na peça (null: falta escolher, ou o robô não achou nenhuma). */
+  escolhida: SaidaDoProcesso | null;
+  saidas: SaidaDoProcesso[];
+  mensagem: string | null;
+  /** Quem trocou a escolha do robô. */
+  escolhidaPor: string | null;
+  buscadaEm: string;
+}
 export type StatusProtocolo = "aguardando" | "fila" | "protocolando" | "rascunho" | "protocolada" | "juntada" | "recusada" | "erro" | "manual";
 
 /**
@@ -147,6 +178,8 @@ export interface Item {
   temRecibo: boolean;
   /** A sondagem do robô no Jus.br (null enquanto ninguém consultou). */
   jusbr: SondagemJusbr | null;
+  /** A nossa última renúncia, quando o modelo a cita (null: o robô ainda procura, ou o modelo não usa). */
+  referencia: ReferenciaDoItem | null;
 }
 
 export interface LoteComItens {
@@ -160,6 +193,8 @@ export interface LoteComItens {
   souSolicitante: boolean;
   /** A conversão em PDF pelo SharePoint está configurada (sem ela, as peças não saem). */
   conversor: boolean;
+  /** O modelo cita a última renúncia (campo REFERENCIA): a peça de cada processo espera o robô achar a dele. */
+  usaReferencia: boolean;
 }
 
 export interface Ator {
@@ -244,6 +279,7 @@ export const CAMPOS_DO_MODELO: { nome: string; descricao: string }[] = [
   { nome: "ACAO", descricao: "Tipo de ação" },
   { nome: "ADVOGADO", descricao: "Advogado responsável" },
   { nome: "ANEXOS", descricao: "DOC1, DOC2, DOC3… (um por anexo da petição)" },
+  { nome: "REFERENCIA", descricao: "A nossa última renúncia no processo, que o robô acha no Jus.br: “o Id b87ecad” ou “a renúncia juntada em 04/11/2026” (escreva “conforme {{REFERENCIA}}”)" },
   { nome: "DATA", descricao: "Data da peça por extenso (o campo de data do Word também vale)" },
 ];
 export const NOMES_DOS_CAMPOS = new Set(CAMPOS_DO_MODELO.map((c) => c.nome));

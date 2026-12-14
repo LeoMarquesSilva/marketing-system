@@ -3,6 +3,7 @@ import "server-only";
 import { preencherModelo } from "./docx";
 import { contar, detalheDoLote, lerItensRow, lerLoteRow, paraItem, paraLote, type ItemRow, type LoteRow } from "./lotes-server";
 import { hojeEmBrasilia, mascaraCnj, nomeDaPeca, valoresDoItem, digitosDoCnj } from "./regras";
+import { modeloUsaReferencia } from "./referencia";
 import { MalaDiretaError, baixarDoBucket, conversorConfigurado, db, exigirQueTrata, falhou, registrar, subirNoBucket, texto } from "./server";
 import { docxParaPdfPeloSharePoint } from "./sharepoint-server";
 import { LIMITE_ARQUIVO_MB, type Ator, type Contagem, type Item } from "./tipos";
@@ -76,7 +77,10 @@ export async function gerarPecas(loteId: string, corpo: Record<string, unknown>,
 
   const pedidos = Array.isArray(corpo.itemIds) ? corpo.itemIds.filter((x): x is string => typeof x === "string").slice(0, POR_CHAMADA) : [];
   const todos = await lerItensRow(loteId);
-  const alvo = todos.filter((i) => pedidos.includes(i.id) && i.decisao === "recebe");
+  const pedidosQueRecebem = todos.filter((i) => pedidos.includes(i.id) && i.decisao === "recebe");
+  // O modelo cita a última renúncia: sem ela, a peça não sai (a tela mostra o que falta em cada processo).
+  const alvo = modeloUsaReferencia(lote.modelo) ? pedidosQueRecebem.filter((i) => paraItem(i).referencia?.escolhida) : pedidosQueRecebem;
+  if (pedidosQueRecebem.length && !alvo.length) throw new MalaDiretaError("Falta a última renúncia destes processos: as peças não foram geradas.", 409);
   const atualizados = new Map<string, ItemRow>();
 
   await Promise.all(

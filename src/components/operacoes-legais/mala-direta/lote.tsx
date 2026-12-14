@@ -20,6 +20,7 @@ import {
   FolderOpen,
   History,
   Loader2,
+  RefreshCw,
   RotateCcw,
   Send,
   ShieldCheck,
@@ -33,6 +34,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { EventoDoHistorico } from "@/lib/mala-direta/lotes-server";
+import { avisoDaReferencia, dataCompleta, mesmaSaida, textoDaReferencia } from "@/lib/mala-direta/referencia";
 import { alertasDoItem, chaveDeNome, cnjsRepetidos, ehDoResponsavel, itemParaORobo, motivoDeNaoIrAoRobo, progressoPorResponsavel, separarNomes } from "@/lib/mala-direta/regras";
 import {
   MOTIVOS_NAO_RECEBE,
@@ -47,6 +49,7 @@ import {
   type Item,
   type LoteComItens,
   type Modelo,
+  type SaidaDoProcesso,
   type SituacaoJusbr,
   type StatusLote,
 } from "@/lib/mala-direta/tipos";
@@ -378,6 +381,9 @@ function Tela(props: PropsTela) {
                   onRobo={() => dialogos.setDialogoRobo([item])}
                   onTirarDaFila={() => void agir({ acao: "tirarDaFila", itemIds: [item.id] }, "Tirado da fila do robô.")}
                   onReenviarComprovante={() => void agir({ acao: "comprovante", itemId: item.id }, "Comprovante enviado ao SharePoint.")}
+                  usaReferencia={dados.usaReferencia}
+                  onEscolherReferencia={(saida) => void agir({ acao: "referencia", itemId: item.id, saida }, "Renúncia escolhida. A peça deste processo sai com ela.")}
+                  onBuscarReferencia={() => void agir({ acao: "buscarReferencia", itemIds: [item.id] }, "O robô vai procurar a última renúncia de novo.")}
                   loteId={lote.id}
                   setErro={props.setErro}
                 />
@@ -400,7 +406,7 @@ function Tela(props: PropsTela) {
             selecionado={selecionado}
             setSelecionado={setSelecionado}
             conversor={dados.conversor}
-            versao={`${lote.dataPeca}-${itens.find((i) => i.id === selecionado)?.pecaGeradaEm ?? ""}-${itens.find((i) => i.id === selecionado)?.clientePeca ?? ""}`}
+            versao={`${lote.dataPeca}-${itens.find((i) => i.id === selecionado)?.pecaGeradaEm ?? ""}-${itens.find((i) => i.id === selecionado)?.clientePeca ?? ""}-${chaveDaReferencia(itens.find((i) => i.id === selecionado))}`}
             podeFechar={lote.status === "conferencia"}
           />
         ) : null}
@@ -564,6 +570,118 @@ function ResumoJusbr({ recebem, salvando, onConsultar }: { recebem: Item[]; salv
   );
 }
 
+/* ------------------------------------------------------------------ última renúncia (robô, só leitura) */
+
+const ROTULO_SAIDA: Record<SaidaDoProcesso["tipo"], string> = { renuncia: "renúncia", substabelecimento: "substabelecimento sem reserva" };
+
+/** Muda quando a referência muda: a prévia da peça é lida de novo. */
+function chaveDaReferencia(item: Item | undefined): string {
+  return item?.referencia?.escolhida ? textoDaReferencia(item.referencia.escolhida) : "";
+}
+
+/** Quantos processos que recebem já têm a última renúncia; a controladoria pede outra busca dos que ficaram sem. */
+function ResumoReferencia({ recebem, salvando, onBuscar, onAtualizar }: { recebem: Item[]; salvando: boolean; onBuscar: () => void; onAtualizar: () => void }) {
+  if (!recebem.length) return null;
+  const com = recebem.filter((i) => i.referencia?.escolhida).length;
+  const procurando = recebem.filter((i) => i.cnj && !i.referencia).length;
+  const sem = recebem.filter((i) => i.referencia && !i.referencia.escolhida).length;
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-[#e6eef0] px-5 py-2.5 text-xs text-muted-foreground">
+      <span>
+        Última renúncia (robô, só leitura): {com} de {recebem.length} processo{recebem.length === 1 ? "" : "s"} com referência.
+      </span>
+      {procurando ? <Selo>{procurando} na fila do robô</Selo> : null}
+      {sem ? <Selo tom="alerta">{sem} sem referência</Selo> : null}
+      {procurando ? (
+        <Button variant="ghost" size="xs" disabled={salvando} onClick={onAtualizar}>
+          <RefreshCw />
+          Atualizar
+        </Button>
+      ) : null}
+      {sem ? (
+        <Button variant="ghost" size="xs" disabled={salvando} onClick={onBuscar} title="O robô procura de novo no Jus.br os processos que ficaram sem referência">
+          <RotateCcw />
+          Buscar de novo ({sem})
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** A renúncia que a peça deste processo cita, com a troca por outra das que o robô achou. */
+function ReferenciaDaPeca({
+  item,
+  podeMudar,
+  salvando,
+  onEscolher,
+  onBuscar,
+}: {
+  item: Item;
+  podeMudar: boolean;
+  salvando: boolean;
+  onEscolher: (saida: SaidaDoProcesso) => void;
+  onBuscar: () => void;
+}) {
+  const r = item.referencia;
+  const aviso = avisoDaReferencia(item);
+  const escolhida = r?.escolhida ?? null;
+  const podeEscolher = podeMudar && Boolean(r) && r!.saidas.length > (escolhida ? 1 : 0);
+  return (
+    <div className="mt-2 space-y-1">
+      <p className="text-xs text-muted-foreground">Última renúncia (vai na peça)</p>
+      {escolhida && !podeEscolher ? (
+        <p className="text-sm" title={escolhida.documento}>
+          conforme <span className="font-medium">{textoDaReferencia(escolhida)}</span>
+        </p>
+      ) : null}
+      {podeEscolher ? (
+        <Seletor
+          rotulo="Última renúncia deste processo"
+          valor={escolhida ? String(r!.saidas.findIndex((s) => mesmaSaida(s, escolhida))) : ""}
+          onChange={(i) => {
+            const saida = r!.saidas[Number(i)];
+            if (saida && !mesmaSaida(saida, escolhida)) onEscolher(saida);
+          }}
+          placeholder="Escolha a renúncia"
+          invalido={!escolhida}
+          desabilitado={salvando}
+          opcoes={r!.saidas.map((s, i) => ({
+            valor: String(i),
+            rotulo: textoDaReferencia(s),
+            descricao: [`${ROTULO_SAIDA[s.tipo]} de ${dataCompleta(s.data)}`, s.documento, s.confirmada ? null : `não confirmada${s.motivo ? `: ${s.motivo}` : ""}`].filter(Boolean).join(" · "),
+          }))}
+          className="h-9"
+        />
+      ) : null}
+      {escolhida ? (
+        <p className="text-xs text-muted-foreground" title={escolhida.documento}>
+          {escolhida.id ? `${ROTULO_SAIDA[escolhida.tipo]} de ${dataCompleta(escolhida.data)}` : "Este tribunal não tem número para citar"}
+          {escolhida.assinante ? ` · ${escolhida.assinante}` : ""}
+          {r?.escolhidaPor ? ` · escolhida por ${r.escolhidaPor}` : ""}
+        </p>
+      ) : null}
+      {!r && item.cnj ? (
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <CircleDashed className="size-3 shrink-0" />
+          Na fila do robô, que procura no Jus.br
+        </p>
+      ) : null}
+      {aviso ? (
+        <p className="flex items-start gap-1 text-xs text-amber-800">
+          <AlertCircle className="mt-0.5 size-3 shrink-0" />
+          {aviso}
+        </p>
+      ) : null}
+      {podeMudar && r && !escolhida ? (
+        <Button variant="ghost" size="xs" onClick={onBuscar} disabled={salvando}>
+          <RotateCcw />
+          Buscar de novo
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ ações da etapa (controladoria) */
 
 /** Os avisos do texto do modelo da mala (nome de parte, DOC1 escritos à mão), lidos uma vez para a validação. */
@@ -598,6 +716,9 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
   }
 
   const semPeca = recebem.filter((i) => !i.pecaGeradaEm || i.pecaErro);
+  // O modelo cita a última renúncia: a peça de quem está sem ela espera.
+  const semReferencia = dados.usaReferencia ? recebem.filter((i) => !i.referencia?.escolhida) : [];
+  const paraGerar = semPeca.filter((i) => !semReferencia.includes(i));
   const foraDoSharePoint = recebem.filter((i) => !i.sharepoint?.pecaId);
 
   async function emBlocos(tipo: "pecas" | "sharepoint", ids: string[]) {
@@ -676,7 +797,9 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             <p className="text-sm text-muted-foreground">
               {!dados.conversor
                 ? "A conversão em PDF pelo SharePoint não está configurada: as peças não saem. Confira pelo .docx na prévia."
-                : semPeca.length
+                : semReferencia.length
+                  ? `${semReferencia.length} processo(s) sem a última renúncia: a peça deles só sai com ela. Espere o robô, escolha entre as que ele achou ou marque “Não recebe”.`
+                  : semPeca.length
                   ? `Gere as peças (${semPeca.length} faltando), confira na prévia e valide. A validação cria a pasta no SharePoint.`
                   : vaoAoRobo
                     ? `Peças prontas. Confira na prévia e valide: o Orquestra cria a pasta no SharePoint com a base e as peças, e o robô protocola ${vaoAoRobo} processo(s) e traz os recibos.`
@@ -684,9 +807,9 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             </p>
           </div>
           {semPeca.length ? (
-            <Button variant={prontas ? "outline" : "default"} disabled={salvando || !dados.conversor} onClick={() => void emBlocos("pecas", semPeca.map((i) => i.id))}>
+            <Button variant={prontas ? "outline" : "default"} disabled={salvando || !dados.conversor || !paraGerar.length} onClick={() => void emBlocos("pecas", paraGerar.map((i) => i.id))} title={paraGerar.length ? undefined : "Falta a última renúncia dos processos"}>
               <FileCheck2 />
-              Gerar peças ({semPeca.length})
+              Gerar peças ({paraGerar.length})
             </Button>
           ) : (
             <Button
@@ -752,6 +875,14 @@ function AcoesDaEtapa(props: PropsTela & { recebem: Item[] }) {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        {dados.usaReferencia ? (
+          <ResumoReferencia
+            recebem={recebem}
+            salvando={salvando}
+            onBuscar={() => void props.agir({ acao: "buscarReferencia" }, "O robô vai procurar de novo a última renúncia dos processos sem referência.")}
+            onAtualizar={() => void carregar()}
+          />
+        ) : null}
         <ResumoJusbr recebem={recebem} salvando={salvando} onConsultar={() => void props.agir({ acao: "jusbr" }, "O robô vai consultar o Jus.br de novo.")} />
       </Painel>
     );
@@ -834,6 +965,9 @@ function LinhaProcesso({
   onRobo,
   onTirarDaFila,
   onReenviarComprovante,
+  usaReferencia,
+  onEscolherReferencia,
+  onBuscarReferencia,
   loteId,
   setErro,
 }: {
@@ -852,6 +986,9 @@ function LinhaProcesso({
   onRobo: () => void;
   onTirarDaFila: () => void;
   onReenviarComprovante: () => void;
+  usaReferencia: boolean;
+  onEscolherReferencia: (saida: SaidaDoProcesso) => void;
+  onBuscarReferencia: () => void;
   loteId: string;
   setErro: (e: string | null) => void;
 }) {
@@ -909,6 +1046,9 @@ function LinhaProcesso({
             </p>
           )}
           {item.clientePeca && item.cliente && item.clientePeca !== item.cliente ? <p className="truncate text-xs text-muted-foreground">Na pasta: {item.cliente}</p> : null}
+          {usaReferencia && item.decisao !== "nao_recebe" ? (
+            <ReferenciaDaPeca item={item} podeMudar={trata && !posValidacao && status !== "cancelado"} salvando={salvando} onEscolher={onEscolherReferencia} onBuscar={onBuscarReferencia} />
+          ) : null}
           {alertas.length ? (
             <p className="mt-1 flex items-start gap-1 text-xs text-amber-800">
               <AlertCircle className="mt-0.5 size-3 shrink-0" />

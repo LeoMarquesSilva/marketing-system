@@ -9,9 +9,9 @@ import { concluirSePronto, enviarComprovante } from "./sharepoint-server";
 import type { ModoDoProtocolo } from "./tipos";
 
 /**
- * O lado do Orquestra do protocolo pelo robô (fase 2). Duas filas, uma por robô: a do Jus.br (robo-mala-direta) e a do
- * eproc do TJSP (robo-autos-eproc-tjsp, que já entra no eproc com o login do advogado; um login por tribunal). O robô
- * diz a sua no pedido ({ sistema }); sem ela, é o do Jus.br. O robô só pega o que a controladoria mandou (fila),
+ * O lado do Orquestra do protocolo pelo robô (fase 2). Duas filas, as duas do robo-mala-direta: a do Jus.br e a do
+ * eproc do TJSP (em que ele entra com o login do advogado). O robô
+ * diz qual no pedido ({ sistema }); sem ela, é o do Jus.br. O robô só pega o que a controladoria mandou (fila),
  * um processo por vez, e conta cada passo: o id do rascunho assim que ele existe (para nunca protocolar duas vezes:
  * na volta, o robô confere a situação desse rascunho antes de tudo), o rascunho pronto, o protocolo com o recibo, ou
  * o erro. Mesmas regras de acesso da sondagem: só o token do robô (exigirRobo).

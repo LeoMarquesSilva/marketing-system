@@ -1,5 +1,6 @@
 import { cancelar, consultarJusbrDeNovo, detalheDoLote, incluirProcesso, mudarRota, reabrirConferencia, responder } from "@/lib/mala-direta/lotes-server";
 import { enviarAoRobo, registrarProtocoloManual, reenviarComprovante, tirarDaFila, validarEMandarAoRobo } from "@/lib/mala-direta/protocolo-server";
+import { buscarReferenciaDeNovo, escolherReferencia } from "@/lib/mala-direta/referencia-server";
 import { MalaDiretaError, comAtor, lerJson } from "@/lib/mala-direta/server";
 import { criarPastaDoLote } from "@/lib/mala-direta/sharepoint-server";
 
@@ -19,7 +20,8 @@ export async function GET(_request: Request, { params }: Contexto) {
  * { acao: "validar" } (valida e manda ao robô do Jus.br protocolar) · { acao: "pasta" } (cria ou completa a pasta no SharePoint) · { acao: "cancelar", motivo } ·
  * { acao: "rota", itemId, rota } · { acao: "protocolo", itemId, numero, path } · { acao: "comprovante", itemId } ·
  * { acao: "jusbr", itemIds? } (o robô consulta o Jus.br de novo) · { acao: "robo", itemIds? } (manda de novo ao robô
- * do Jus.br protocolar) · { acao: "tirarDaFila", itemIds? }.
+ * do Jus.br protocolar) · { acao: "tirarDaFila", itemIds? } · { acao: "referencia", itemId, saida } (escolhe a renúncia
+ * que a peça cita) · { acao: "buscarReferencia", itemIds? } (o robô procura a última renúncia de novo).
  */
 export async function PATCH(request: Request, { params }: Contexto) {
   const { id } = await params;
@@ -46,6 +48,10 @@ export async function PATCH(request: Request, { params }: Contexto) {
         return reenviarComprovante(id, corpo, ator);
       case "jusbr":
         return consultarJusbrDeNovo(id, corpo, ator);
+      case "referencia":
+        return escolherReferencia(id, corpo, ator);
+      case "buscarReferencia":
+        return buscarReferenciaDeNovo(id, corpo, ator);
       case "robo":
         return enviarAoRobo(id, corpo, ator);
       case "tirarDaFila":

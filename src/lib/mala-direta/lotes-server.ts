@@ -5,6 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSioeClient } from "@/lib/sioe-sync-server";
 import { padraoSemAcento } from "@/lib/vistagem/sioe";
 import { chaveDeNome, digitosDoCnj, ehDoResponsavel, juntarPorProcesso, mascaraCnj, modeloExigeAnexo, nomeSeguro, rotaDoSistema, separarNomes } from "./regras";
+import { lerReferencia, modeloUsaReferencia } from "./referencia";
 import { sondarDeNovo } from "./robo-server";
 import { BUCKET, MalaDiretaError, conversorConfigurado, db, exigirQueTrata, falhou, registrar, texto, urlDeEnvio } from "./server";
 import {
@@ -55,6 +56,8 @@ export interface LoteRow {
   motivo_cancelamento: string | null;
   criado_em: string;
   atualizado_em: string;
+  /** Os campos do modelo, de hoje (só em `lerLoteRow`). */
+  modelo?: { campos: string[] | null } | null;
 }
 
 export interface ItemRow {
@@ -96,6 +99,8 @@ export interface ItemRow {
   jusbr_situacao: SituacaoJusbr | null;
   jusbr_sondagem: Record<string, unknown> | null;
   jusbr_sondado_em: string | null;
+  referencia: Record<string, unknown> | null;
+  referencia_em: string | null;
 }
 
 type ResumoRow = Pick<ItemRow, "lote_id" | "decisao" | "peca_path" | "peca_erro" | "sharepoint" | "protocolo_status">;
@@ -181,6 +186,7 @@ export function paraItem(row: ItemRow): Item {
     peticaoIdJusbr: row.peticao_id_jusbr,
     temRecibo: Boolean(row.recibo_path),
     jusbr: sondagemDoItem(row),
+    referencia: lerReferencia(row.referencia, row.referencia_em),
   };
 }
 
@@ -217,7 +223,7 @@ async function lerTudo<T>(consulta: (inicio: number, fim: number) => PromiseLike
 
 export async function lerLoteRow(id: string): Promise<LoteRow> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new MalaDiretaError("Mala direta não encontrada.", 404);
-  const { data, error } = await db().from("mala_direta_lotes").select("*").eq("id", id).maybeSingle();
+  const { data, error } = await db().from("mala_direta_lotes").select("*, modelo:mala_direta_modelos(campos)").eq("id", id).maybeSingle();
   if (error) falhou("ler a mala direta", error);
   if (!data) throw new MalaDiretaError("Mala direta não encontrada.", 404);
   return data as LoteRow;
@@ -263,6 +269,7 @@ export async function detalheDoLote(id: string, ator: Ator): Promise<LoteComIten
     trata: ator.trata,
     souSolicitante: row.solicitante_id === ator.userId,
     conversor: conversorConfigurado(),
+    usaReferencia: modeloUsaReferencia(row.modelo),
   };
 }
 
@@ -874,9 +881,14 @@ export async function validar(loteId: string, ator: Ator): Promise<LoteComItens>
   const row = await lerLoteRow(loteId);
   if (row.status === "validado") return detalheDoLote(loteId, ator);
   if (row.status !== "validacao") throw new MalaDiretaError("A mala direta ainda está na conferência do jurídico.", 409);
-  const contagem = contar(await lerItensRow(loteId));
+  const itens = await lerItensRow(loteId);
+  const contagem = contar(itens);
   if (contagem.pendente > 0) throw new MalaDiretaError(`Ainda há ${contagem.pendente} processo(s) a responder.`, 409);
   if (contagem.recebe === 0) throw new MalaDiretaError("Nenhum processo recebe a mala direta: cancele em vez de validar.", 409);
+  if (modeloUsaReferencia(row.modelo)) {
+    const sem = itens.filter((i) => i.decisao === "recebe" && !lerReferencia(i.referencia, i.referencia_em)?.escolhida).length;
+    if (sem > 0) throw new MalaDiretaError(`${sem} processo(s) sem a última renúncia: escolha ou busque de novo, ou marque "Não recebe".`, 409);
+  }
   if (contagem.pecasComErro > 0) throw new MalaDiretaError(`${contagem.pecasComErro} peça(s) com erro: gere de novo antes de validar.`, 409);
   if (contagem.pecas < contagem.recebe) throw new MalaDiretaError(`Faltam ${contagem.recebe - contagem.pecas} peça(s): gere as peças antes de validar.`, 409);
   const agora = new Date().toISOString();
