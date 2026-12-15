@@ -91,7 +91,6 @@ import { VistagemError } from "./errors";
 import { validarInconsistencia, type InconsistenciaEntrada } from "./inconsistencias";
 import { ehCienciaNf, linhasParaFila, modoDaPublicacao, podeTerGravadoNoVios, responsavelQueOViosPos, type TarefaNoVios } from "./fila-vios";
 import { avisarDivergencias } from "./aviso-divergencia-server";
-import { avisarErrosDoRobo } from "./aviso-erro-robo-server";
 import { LIMITE_TRECHO_SINTESE, materiasDaLista, precisaDeMateria, precisaDeSistema, sistemaDaLista } from "./dados-processo";
 import { mascararCnj } from "./processo";
 import { ajusteDoTipo, tipoAtualNoVios } from "./tipo-atual";
@@ -164,10 +163,10 @@ import type {
   VistagemDetalhe,
 } from "./types";
 
-const COLUNAS_AGENDAMENTO =
+export const COLUNAS_AGENDAMENTO =
   "id, publicacao_id, ordem, etiqueta, tarefa, tarefa_id, data, data_fatal, dias_prazo, contagem_prazo, origem_prazo, hora, hora_fim, data_limite, responsavel, revisor, observacao, fluxo_datas, ajustes, envio_status, envio_simulado, sama_agendamento_id, vios_tarefa_id, vios_tarefas, envio_erro, enviado_em";
 
-type AgendamentoRow = {
+export type AgendamentoRow = {
   id: string; publicacao_id: string; ordem: number; etiqueta: EtiquetaAgendamento; tarefa: string; tarefa_id: string | null;
   data: string; data_fatal: string | null; dias_prazo: number | null; contagem_prazo: ContagemPrazo | null; origem_prazo: OrigemPrazo | null; hora: string | null;
   hora_fim: string | null; data_limite: string | null; responsavel: string; revisor: string | null;
@@ -176,7 +175,7 @@ type AgendamentoRow = {
   vios_tarefas: TarefaNoVios[] | null; envio_erro: string | null; enviado_em: string | null;
 };
 
-function agendamentoResumo(row: AgendamentoRow): AgendamentoResumo {
+export function agendamentoResumo(row: AgendamentoRow): AgendamentoResumo {
   return {
     id: row.id,
     ordem: row.ordem,
@@ -2252,16 +2251,15 @@ export async function devolverVistagem(id: string, entrada: InconsistenciaEntrad
 }
 
 /**
- * Lê na fila do SAMA o andamento das tarefas enviadas; publicação com todas concluídas vira "agendado". Tarefa que
- * acabou de dar erro (fora da simulação) é avisada no WhatsApp de Operações Legais, uma mensagem por rodada; e a que foi
- * gravada é conferida como no Check, com outro aviso quando o VIOS não ficou como o pedido (15/12/2026).
+ * Lê na fila do SAMA o andamento das tarefas enviadas; publicação com todas concluídas vira "agendado". A que foi
+ * gravada é conferida como no Check, com aviso no WhatsApp quando o VIOS não ficou como o pedido (15/12/2026). O aviso de
+ * erro é do vigia (`src/lib/vigia`), que lê a mesma fila e a de todos os outros robôs.
  */
 export async function atualizarEnvios(): Promise<{
   consultadas: number;
   concluidas: number;
   erros: number;
   checadasSozinhas: number;
-  avisoErros?: { enviado: boolean; motivo?: string };
   avisoDivergencias?: { enviado: boolean; motivo?: string };
 }> {
   const db = admin();
@@ -2287,7 +2285,6 @@ export async function atualizarEnvios(): Promise<{
   const fila = await consultarFilaSama(pendentes.map((item) => item.sama_agendamento_id));
   const agora = new Date().toISOString();
   const publicacoesTocadas = new Set<string>();
-  const errosNovos: { publicacaoId: string; erro: string | null }[] = [];
   const gravadasAgora: { publicacaoId: string; id: string }[] = [];
   for (const item of pendentes) {
     const atual = fila.get(item.sama_agendamento_id);
@@ -2301,7 +2298,7 @@ export async function atualizarEnvios(): Promise<{
     const tarefasNoVios = atual.tarefasViosPorAgendamento.get(item.id) ?? null;
     // Pedida sem ninguém (VERIFICAR RENÚNCIA da Operações Legais): fica gravado para quem o VIOS agendou.
     const doVios = atual.status === "concluido" ? responsavelQueOViosPos(item.responsavel, tarefasNoVios) : null;
-    // Só grava se ninguém mudou antes (o cron e o botão Atualizar podem rodar juntos): quem grava o erro é quem avisa.
+    // Só grava se ninguém mudou antes (o cron e o botão Atualizar podem rodar juntos): quem grava é quem confere e avisa.
     const { data: gravada } = await db
       .from("vistagem_agendamentos")
       .update({
@@ -2317,7 +2314,6 @@ export async function atualizarEnvios(): Promise<{
       .eq("envio_status", item.envio_status)
       .select("id");
     if (!gravada?.length || item.envio_simulado) continue;
-    if (atual.status === "erro") errosNovos.push({ publicacaoId: item.publicacao_id, erro: atual.erro });
     if (atual.status === "concluido") gravadasAgora.push({ publicacaoId: item.publicacao_id, id: item.id });
   }
 
@@ -2328,7 +2324,6 @@ export async function atualizarEnvios(): Promise<{
       await db.from("vistagem_publicacoes").update({ status: "agendado" }).eq("id", publicacaoId).eq("status", "pronto_para_agendar");
     }
   }
-  const avisoErros = errosNovos.length ? await avisarErrosNovos(errosNovos) : undefined;
   // Antes do check automático, que tira a publicação de "agendado".
   const avisoDivergencias = gravadasAgora.length
     ? await avisarDivergencias(
@@ -2339,27 +2334,7 @@ export async function atualizarEnvios(): Promise<{
         gravadasAgora.map((gravada) => gravada.id)
       )
     : undefined;
-  return {
-    ...resumo,
-    checadasSozinhas: await checarSozinho(),
-    ...(avisoErros ? { avisoErros } : {}),
-    ...(avisoDivergencias ? { avisoDivergencias } : {}),
-  };
-}
-
-/** Número do processo de cada publicação com erro novo e o aviso no WhatsApp. Nunca lança. */
-async function avisarErrosNovos(erros: { publicacaoId: string; erro: string | null }[]): Promise<{ enviado: boolean; motivo?: string }> {
-  try {
-    const ids = [...new Set(erros.map((item) => item.publicacaoId))];
-    const { data, error } = await admin().from("vistagem_publicacoes").select("id, numero_processo").in("id", ids);
-    if (error) throw new Error(error.message);
-    const numeros = new Map(((data ?? []) as { id: string; numero_processo: string | null }[]).map((row) => [row.id, row.numero_processo]));
-    return await avisarErrosDoRobo(erros.map((item) => ({ numeroProcesso: numeros.get(item.publicacaoId) ?? null, erro: item.erro })));
-  } catch (erro) {
-    const motivo = erro instanceof Error ? erro.message : String(erro);
-    console.error("[vistagem] aviso de erro do robô:", motivo);
-    return { enviado: false, motivo };
-  }
+  return { ...resumo, checadasSozinhas: await checarSozinho(), ...(avisoDivergencias ? { avisoDivergencias } : {}) };
 }
 
 /**

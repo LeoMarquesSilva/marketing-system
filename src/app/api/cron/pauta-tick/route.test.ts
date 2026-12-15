@@ -2,12 +2,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chaveDosEnvios } from "@/lib/vistagem/envios-auth";
 
 const rodarRotina = vi.fn(async () => ({ vios: "em dia" }));
+const avisarLembretes = vi.fn(async () => ({ lembretes: 1 }));
+const verificarRobos = vi.fn(async () => ({ conferidos: 6 }));
+const vigiar = vi.fn(async (): Promise<unknown> => ({ erros: null, reenviadas: 0, rodadas: [] }));
 vi.mock("@/lib/audiencias/rotina-server", () => ({ rodarRotina }));
+vi.mock("@/lib/audiencias/avisos-server", () => ({ avisarLembretes }));
+vi.mock("@/lib/robos/saude-server", () => ({ verificarRobos }));
+vi.mock("@/lib/vigia/vigia-server", () => ({ vigiar }));
 
 const { GET } = await import("./route");
 
-function chamada(token?: string, ping = false): Request {
-  return new Request(`http://localhost/api/cron/pauta-tick${ping ? "?ping" : ""}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+function chamada(token?: string, parametro = ""): Request {
+  return new Request(`http://localhost/api/cron/pauta-tick${parametro && `?${parametro}`}`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
 }
 
 describe("GET /api/cron/pauta-tick", () => {
@@ -26,9 +32,19 @@ describe("GET /api/cron/pauta-tick", () => {
   });
 
   it("?ping com a chave do SAMA só confere a chave", async () => {
-    const resposta = await GET(chamada(chaveDosEnvios("service-role-de-teste")!, true));
+    const resposta = await GET(chamada(chaveDosEnvios("service-role-de-teste")!, "ping"));
     expect(resposta.status).toBe(200);
     expect(await resposta.json()).toEqual({ success: true, ping: true });
+    expect(rodarRotina).not.toHaveBeenCalled();
+  });
+
+  it("?lembretes manda os lembretes, confere os robôs e roda o vigia; um que cai não segura os outros", async () => {
+    verificarRobos.mockRejectedValueOnce(new Error("sem rede"));
+    const silencio = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const resposta = await GET(chamada("segredo-do-cron", "lembretes"));
+    silencio.mockRestore();
+    expect(await resposta.json()).toEqual({ success: true, lembretes: { lembretes: 1 }, robos: null, vigia: { erros: null, reenviadas: 0, rodadas: [] } });
+    expect(vigiar).toHaveBeenCalledWith({ rodadasDoDia: true });
     expect(rodarRotina).not.toHaveBeenCalled();
   });
 

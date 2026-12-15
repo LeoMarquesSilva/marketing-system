@@ -107,6 +107,14 @@
       "schedule": "0 11 * * *"
     },
     {
+      "path": "/api/cron/vigia",
+      "schedule": "0 11 * * *"
+    },
+    {
+      "path": "/api/cron/vigia?rotina=parados",
+      "schedule": "10 15 * * 1-5"
+    },
+    {
       "path": "/api/cron/facilities-contratos-vencimento",
       "schedule": "0 11 * * *"
     }

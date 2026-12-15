@@ -25,7 +25,7 @@ function buildResponsumClient(serviceKey: string): SupabaseClient {
   });
 }
 
-async function createResponsumClient(): Promise<SupabaseClient> {
+export async function createResponsumClient(): Promise<SupabaseClient> {
   if (responsumServiceKey) return buildResponsumClient(responsumServiceKey);
   if (cachedResponsumClient) return cachedResponsumClient;
 

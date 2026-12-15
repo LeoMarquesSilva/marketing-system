@@ -1,15 +1,9 @@
 /**
- * Aviso no WhatsApp quando o robô do SAMA erra um agendamento da vistagem (pedido de 11/11/2026): vai para o grupo
- * "Operações Legais BP" com o erro resumido e o número do processo da publicação.
+ * O erro do robô do VIOS em linguagem de gente, para o aviso no WhatsApp (pedido de 11/11/2026). A mensagem, com os
+ * erros de todos os robôs, está em `src/lib/vigia/erros.ts`.
  */
 
-export interface ErroDoRobo {
-  numeroProcesso: string | null;
-  erro: string | null;
-}
-
 const LIMITE_RESUMO = 200;
-const LIMITE_PROCESSOS = 20;
 
 /** Corta o detalhe técnico (log do navegador, "Detalhe: …") e encurta. */
 function partePrincipal(texto: string): string {
@@ -36,23 +30,4 @@ export function resumoDoErro(erro: string | null | undefined): string {
   const limite = texto.match(/^Tempo limite de (\d+)s excedido/i);
   if (limite) return `O robô passou do tempo limite (${limite[1]} s) e parou.`;
   return partePrincipal(texto);
-}
-
-/** Uma mensagem para a rodada: cada erro resumido com os processos em que aconteceu. Sem erro, null. */
-export function mensagemErrosDoRobo(erros: ErroDoRobo[]): string | null {
-  if (!erros.length) return null;
-  const grupos = new Map<string, string[]>();
-  for (const { numeroProcesso, erro } of erros) {
-    const resumo = resumoDoErro(erro);
-    const numero = numeroProcesso?.trim() || "sem número de processo";
-    const processos = grupos.get(resumo) ?? [];
-    if (!processos.includes(numero)) processos.push(numero);
-    grupos.set(resumo, processos);
-  }
-  const blocos = [...grupos].map(([resumo, processos]) => {
-    const linhas = processos.slice(0, LIMITE_PROCESSOS).map((numero) => `• ${numero}`);
-    if (processos.length > LIMITE_PROCESSOS) linhas.push(`• … e mais ${processos.length - LIMITE_PROCESSOS}`);
-    return [resumo, ...linhas].join("\n");
-  });
-  return ["⚠️ *Erro no agendamento do robô*", ...blocos].join("\n\n");
 }

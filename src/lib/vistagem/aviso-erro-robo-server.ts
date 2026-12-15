@@ -1,13 +1,13 @@
 import "server-only";
 
 import { evolutionFetch, getEvolutionConfig } from "@/lib/evolution-whatsapp";
-import { mensagemErrosDoRobo, type ErroDoRobo } from "./aviso-erro-robo";
 
 /**
- * Grupo "Operações Legais BP" (troca pedida em 11/11/2026; antes era o "OPERAÇÕES LEGAIS - GERAL"): o número da
- * "RESPONSUM - BP" (a instância dos avisos de automação) está nele.
+ * Grupo "OPERAÇÕES LEGAIS - GERAL": recebe todos os avisos dos robôs desde 15/12/2026, o mesmo grupo da subcategoria
+ * ORQUESTRAI do Responsum (de 11/11 a 15/12/2026 foi o "Operações Legais BP"). O número da "RESPONSUM - BP" (a instância
+ * dos avisos de automação) está nele.
  */
-const GRUPO_OPERACOES_LEGAIS = "5519988419115-1588086023@g.us";
+const GRUPO_OPERACOES_LEGAIS = "120363402540466773@g.us";
 const INSTANCIA_AVISOS = "RESPONSUM - BP";
 
 export interface EnvioDoAviso {
@@ -38,11 +38,4 @@ export async function enviarNoGrupoDeOperacoesLegais(texto: string, variavelDoDe
     console.error(`[avisos] WhatsApp de Operações Legais (${variavelDoDestino}):`, motivo);
     return { enviado: false, motivo };
   }
-}
-
-/** Avisa no grupo de Operações Legais os erros novos do robô (destino em VISTAGEM_ERRO_ROBO_WHATSAPP). */
-export async function avisarErrosDoRobo(erros: ErroDoRobo[]): Promise<EnvioDoAviso> {
-  const texto = mensagemErrosDoRobo(erros);
-  if (!texto) return { enviado: false, motivo: "Nenhum erro novo." };
-  return enviarNoGrupoDeOperacoesLegais(texto, "VISTAGEM_ERRO_ROBO_WHATSAPP");
 }

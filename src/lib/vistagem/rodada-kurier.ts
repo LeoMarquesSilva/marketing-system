@@ -27,7 +27,6 @@ export interface EtapasDaRodada {
     concluidas: number;
     erros: number;
     checadasSozinhas: number;
-    avisoErros?: { enviado: boolean; motivo?: string };
   }>;
 }
 

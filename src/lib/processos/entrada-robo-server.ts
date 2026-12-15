@@ -1,7 +1,6 @@
 import "server-only";
 
 import type { LinhaDoRobo } from "@/lib/pastas/pedido";
-import { avisarErrosDoRobo } from "@/lib/vistagem/aviso-erro-robo-server";
 import { sama } from "@/lib/vistagem/sama";
 import { aberturaDaEntrada, envioAchadoNaFila, envioDepoisDoRobo, envioPerdido, enviosDosPrazos, type AberturaDaEntrada, type EnvioDaLinha } from "./entrada-robo";
 import { ProcessosError } from "./errors";
@@ -67,8 +66,8 @@ async function lerFilaDoRobo(envios: EnvioDaLinha[]): Promise<{ porId: Map<strin
 
 /**
  * Lê na fila do robô o andamento das linhas que estão com ele (de uma entrada ou de todas) e grava o que mudou: a CI da
- * pasta no processo, o resultado nos prazos e, no erro, o aviso no WhatsApp de Operações Legais. Roda ao abrir a
- * entrada e na rodada automática; quem grava a mudança é quem avisa.
+ * pasta no processo e o resultado nos prazos. Roda ao abrir a entrada e na rodada automática. O aviso do erro no WhatsApp
+ * é do vigia (`src/lib/vigia`), que lê a mesma fila e as linhas que nem chegaram a ela.
  */
 export async function acompanharEntradasNoRobo(entradaId?: string): Promise<{ consultadas: number; concluidas: number; erros: number; entradas: string[] }> {
   const consulta = db().from("proc_entrada_itens").select("id, entrada_id, processo_id, cnj, envio").eq("envio->>situacao", "fila").limit(1000);
@@ -79,7 +78,6 @@ export async function acompanharEntradasNoRobo(entradaId?: string): Promise<{ co
   if (!itens.length) return resumo;
 
   const { porId, porGrupo } = await lerFilaDoRobo(itens.map((item) => item.envio));
-  const errosNovos: { numeroProcesso: string | null; erro: string | null }[] = [];
   const entradas = new Set<string>();
   for (const item of itens) {
     let envio = item.envio;
@@ -107,12 +105,8 @@ export async function acompanharEntradasNoRobo(entradaId?: string): Promise<{ co
     if (envio.pastaCi && item.processo_id) await gravarPastaNoProcesso(item.processo_id, envio.pastaCi);
     entradas.add(item.entrada_id);
     if (envio.situacao === "feito") resumo.concluidas += 1;
-    else {
-      resumo.erros += 1;
-      errosNovos.push({ numeroProcesso: item.cnj, erro: envio.erro ?? null });
-    }
+    else resumo.erros += 1;
   }
-  if (errosNovos.length) await avisarErrosDoRobo(errosNovos);
   resumo.entradas = [...entradas];
   return resumo;
 }

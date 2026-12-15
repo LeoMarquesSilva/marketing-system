@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mensagemErrosDoRobo, resumoDoErro } from "./aviso-erro-robo";
+import { resumoDoErro } from "./aviso-erro-robo";
 
 describe("resumo do erro do robô para o WhatsApp", () => {
   it("execução interrompida: avisa para conferir no VIOS antes de reenviar", () => {
@@ -41,45 +41,5 @@ describe("resumo do erro do robô para o WhatsApp", () => {
     expect(longo.length).toBe(200);
     expect(longo.endsWith("…")).toBe(true);
     expect(resumoDoErro(null)).toBe("Erro sem descrição.");
-  });
-});
-
-describe("mensagem dos erros do robô no grupo de Operações Legais", () => {
-  it("um processo: o erro resumido e o número", () => {
-    expect(
-      mensagemErrosDoRobo([
-        { numeroProcesso: "0922156-75.2025.8.19.0001", erro: "Execução interrompida (RPA reiniciou ou travou). Conferir manualmente no VIOS antes de reenviar." },
-      ])
-    ).toBe(
-      "⚠️ *Erro no agendamento do robô*\n\nExecução interrompida: o robô reiniciou no meio. Confira no VIOS antes de reenviar.\n• 0922156-75.2025.8.19.0001"
-    );
-  });
-
-  it("junta o mesmo erro e não repete o processo das várias tarefas da publicação", () => {
-    const tipo = (n: number) => `Tarefa 1 (CIÊNCIA NF): o tipo de tarefa 316 (CIÊNCIA NF) não está na lista do VIOS para este processo. (${n})`;
-    const texto = mensagemErrosDoRobo([
-      { numeroProcesso: "1001536-54.2025.8.26.0260", erro: tipo(1) },
-      { numeroProcesso: "1001536-54.2025.8.26.0260", erro: tipo(2) },
-      { numeroProcesso: "4068181-68.2026.8.26.0100", erro: tipo(3) },
-      { numeroProcesso: null, erro: "Tempo limite de 180s excedido" },
-    ]);
-    expect(texto).toBe(
-      [
-        "⚠️ *Erro no agendamento do robô*",
-        "O tipo de tarefa CIÊNCIA NF não está na lista do VIOS para este processo.\n• 1001536-54.2025.8.26.0260\n• 4068181-68.2026.8.26.0100",
-        "O robô passou do tempo limite (180 s) e parou.\n• sem número de processo",
-      ].join("\n\n")
-    );
-  });
-
-  it("muitos processos com o mesmo erro (ex.: certificado vencido) cabem numa mensagem", () => {
-    const erros = Array.from({ length: 23 }, (_, i) => ({ numeroProcesso: `000000${i}-00.2026.8.26.0100`, erro: "net::ERR_CERT_DATE_INVALID" }));
-    const linhas = mensagemErrosDoRobo(erros)!.split("\n");
-    expect(linhas.filter((linha) => linha.startsWith("• 0"))).toHaveLength(20);
-    expect(linhas.at(-1)).toBe("• … e mais 3");
-  });
-
-  it("sem erro, sem mensagem", () => {
-    expect(mensagemErrosDoRobo([])).toBeNull();
   });
 });
