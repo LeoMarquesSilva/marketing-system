@@ -3,11 +3,11 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { chaveNome, classeDasEtiquetas, type EtapaVios, type OpcaoVios } from "./agendamento";
 import { VistagemError } from "./errors";
-import { cisDoResultado, tarefasViosDoResultado, type LinhaFilaSama, type ModoAgendamento, type TarefaNoVios } from "./fila-vios";
+import { cisDoResultado, dataIso, tarefasViosDoResultado, type LinhaFilaSama, type ModoAgendamento, type TarefaNoVios } from "./fila-vios";
 import type { BaseDaData, ResponsabilidadeDoTipo, TipoNaArvore } from "./fluxo-vios";
 import type { CapaDoVios, PedidoDeAbertura, TarefaDaAbertura, TipoDaTarefaNova } from "./capa-abertura";
 import type { PastaNoSama } from "./triagem";
-import type { MateriaVios, SintesePedida } from "./types";
+import type { DataDoFluxo, MateriaVios, SintesePedida } from "./types";
 
 /**
  * Integração com o SAMA: catálogo de tarefas/usuários do VIOS por área
@@ -519,6 +519,52 @@ export async function consultarFilaSama(ids: string[]): Promise<Map<string, Stat
     }
   }
   return resultado;
+}
+
+/** O que foi para o robô e o que ele avisou, de uma linha da fila já concluída (para o Check conferir o fluxo). */
+export interface RetornoDoRobo {
+  /** Quando o robô terminou: o VIOS conta as datas do fluxo a partir desse dia. */
+  rodouEm: string;
+  avisos: string[];
+  /** Datas e responsáveis do fluxo enviados, por id do agendamento. */
+  enviadoPorAgendamento: Map<string, DataDoFluxo[]>;
+}
+
+/**
+ * Só os avisos e as tarefas enviadas de cada linha (não o resultado inteiro, que traz os passos do robô). As pedidas
+ * antes do lançamento pela intimação não têm `lancamento`: voltam sem o que foi enviado.
+ */
+export async function retornosDoRobo(ids: string[]): Promise<Map<string, RetornoDoRobo>> {
+  const retornos = new Map<string, RetornoDoRobo>();
+  const db = sama();
+  const lotes = Array.from({ length: Math.ceil(ids.length / 100) }, (_, indice) => ids.slice(indice * 100, (indice + 1) * 100));
+  const respostas = await Promise.all(
+    lotes.map((lote) => db.from("vios_agendamentos").select("id, atualizado_em, avisos:resultado->avisos, tarefas:lancamento->tarefas").in("id", lote))
+  );
+  type Enviada = { caminho?: unknown; data?: unknown; responsaveis?: unknown };
+  type Linha = { id: string; atualizado_em: string; avisos: unknown; tarefas: { chave?: unknown; fluxo_datas?: Enviada[] | null }[] | null };
+  for (const { data, error } of respostas) {
+    if (error) throw new VistagemError(`Falha ao ler o retorno do robô: ${error.message}`, 502);
+    for (const linha of (data ?? []) as unknown as Linha[]) {
+      const enviadoPorAgendamento = new Map<string, DataDoFluxo[]>();
+      for (const tarefa of Array.isArray(linha.tarefas) ? linha.tarefas : []) {
+        if (typeof tarefa?.chave !== "string") continue;
+        const enviadas = (tarefa.fluxo_datas ?? []).flatMap((enviada): DataDoFluxo[] => {
+          if (!Array.isArray(enviada.caminho) || !enviada.caminho.length) return [];
+          const iso = dataIso(enviada.data);
+          const responsaveis = Array.isArray(enviada.responsaveis) ? enviada.responsaveis.map(String) : [];
+          return [{ caminho: enviada.caminho.map(String), ...(iso ? { data: iso } : {}), ...(responsaveis.length ? { responsaveis } : {}) }];
+        });
+        enviadoPorAgendamento.set(tarefa.chave, enviadas);
+      }
+      retornos.set(linha.id, {
+        rodouEm: linha.atualizado_em,
+        avisos: Array.isArray(linha.avisos) ? linha.avisos.filter((aviso): aviso is string => typeof aviso === "string") : [],
+        enviadoPorAgendamento,
+      });
+    }
+  }
+  return retornos;
 }
 
 /** Verificação de conexão (aba Conferência e diagnóstico pós-deploy). */

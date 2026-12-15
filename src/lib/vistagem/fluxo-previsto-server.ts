@@ -11,7 +11,7 @@ import { arvoreDaArea, montarFluxo, prazoSoComATarefa, type TipoNaArvore } from 
 import { carregarArvoreVios, carregarCatalogoProcessos, catalogoDaArea, type CatalogoArea } from "./sama";
 import { admin } from "./server";
 import { tipoAtualNoVios } from "./tipo-atual";
-import type { AgendamentoResumo, TarefaPrevista } from "./types";
+import type { AgendamentoResumo, ConferenciaItem, TarefaPrevista } from "./types";
 
 /**
  * O que decide a lista de tarefas (e a árvore) de uma publicação: a área da pasta ou, sem ela, a do escritório. A data
@@ -27,6 +27,18 @@ export type AreaDaPublicacao = {
   /** Advogado responsável da pasta: fica com a Ciência quando ninguém das tarefas pode (`pessoaDaCiencia`). */
   advogado_responsavel?: string | null;
 };
+
+/** Área que decide a árvore do fluxo de um item da conferência, e o tribunal e o órgão que decidem o prazo. */
+export function areaDoItem(item: ConferenciaItem): AreaDaPublicacao {
+  return {
+    area_processo: item.areaProcesso,
+    escritorio_responsavel: item.publicacao.escritorioResponsavel,
+    data_publicacao: item.publicacao.dataPublicacao,
+    tribunal: item.publicacao.tribunal,
+    djen_orgao: item.publicacao.djenOrgao,
+    advogado_responsavel: item.publicacao.advogadoResponsavel,
+  };
+}
 
 export function catalogoDaPublicacao(areas: CatalogoArea[], publicacao: AreaDaPublicacao): CatalogoArea | null {
   return catalogoDaArea(areas, areaDoCatalogo(publicacao.area_processo, publicacao.escritorio_responsavel, areas.map((item) => item.area)));

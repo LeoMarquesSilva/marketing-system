@@ -20,6 +20,7 @@ import {
   ESTILO_CLASSE,
   ICONE_CLASSE,
   LinkVios,
+  MarcaDoCheck,
   SeloOrigemDaFatal,
   corDoTextoDoEnvio,
   envioDaTarefa,
@@ -32,9 +33,14 @@ import { Selo, TOM_CLASSE } from "./ui";
  */
 
 const SITUACAO: Record<SituacaoCheck, { rotulo: string; icone: LucideIcon; tom: "sucesso" | "alerta" | "marca"; dica: string }> = {
-  confere: { rotulo: "Confere", icone: CircleCheck, tom: "sucesso", dica: "Tudo o que o robô devolveu bate com o pedido." },
-  diverge: { rotulo: "Diverge", icone: TriangleAlert, tom: "alerta", dica: "Data, horário ou responsável no VIOS diferente do pedido." },
-  conferir: { rotulo: "Conferir no VIOS", icone: Info, tom: "marca", dica: "Nada diverge, mas o robô não devolveu algum dado: confira pelo CI." },
+  confere: { rotulo: "Confere", icone: CircleCheck, tom: "sucesso", dica: "Tudo o que o robô devolveu bate com o pedido, na tarefa e no fluxo dela." },
+  diverge: { rotulo: "Diverge", icone: TriangleAlert, tom: "alerta", dica: "Data, horário ou responsável no VIOS diferente do pedido, na tarefa ou no fluxo dela." },
+  conferir: {
+    rotulo: "Conferir no VIOS",
+    icone: Info,
+    tom: "marca",
+    dica: "Nada diverge do pedido, mas falta algum dado, o robô deixou um aviso ou o fluxo saiu diferente do previsto: confira pelo CI.",
+  },
 };
 
 export function SeloSituacao({ situacao, className }: { situacao: SituacaoCheck; className?: string }) {
@@ -48,33 +54,10 @@ export function SeloSituacao({ situacao, className }: { situacao: SituacaoCheck;
   );
 }
 
-/** Ícone do resultado de cada campo, com o texto para leitor de tela. */
+/** Ícone do resultado de cada campo da tarefa pedida. */
 function MarcaDoCampo({ situacao }: { situacao: SituacaoCampo | null }) {
-  if (situacao === "confere") {
-    return (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" title="Confere">
-        <CircleCheck className="size-3.5" aria-hidden />
-        <span className="sr-only">Confere</span>
-      </span>
-    );
-  }
-  if (situacao === "diverge") {
-    return (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-800 ring-1 ring-amber-300" title="Diverge do pedido">
-        <TriangleAlert className="size-3.5" aria-hidden />
-        <span className="sr-only">Diverge do pedido</span>
-      </span>
-    );
-  }
-  if (situacao === "sem_dado") {
-    return (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-slate-50 text-slate-500 ring-1 ring-slate-200" title="O robô não devolveu este dado: confira no VIOS">
-        <Info className="size-3.5" aria-hidden />
-        <span className="sr-only">Não veio do robô</span>
-      </span>
-    );
-  }
-  return <span className="size-5 shrink-0" aria-hidden />;
+  if (situacao === "sem_dado") return <MarcaDoCheck situacao="conferir" dica="O robô não devolveu este dado: confira no VIOS" />;
+  return <MarcaDoCheck situacao={situacao} />;
 }
 
 /** Pessoas na comparação: foto e nome curto (o inteiro no title), para caber nas duas colunas com a fila aberta. */
@@ -268,7 +251,7 @@ function Comparacao({
                   ? "Na Sessão de Julgamento e nas audiências e perícias do Trabalhista, o revisor fica na própria tarefa, junto com o responsável."
                   : "O robô não devolve o revisor da tarefa. No VIOS, aparecem aqui as tarefas Revisar do fluxo e quem está nelas."
               }
-              situacao={revisorNaTarefa ? "confere" : null}
+              situacao={revisorNaTarefa ? "confere" : revisorNaTarefa === null ? situacaoDoRevisor(comparacao) : null}
               pedido={<PessoasCurtas texto={item.revisor} fotos={fotos} />}
               noVios={
                 revisorNaTarefa ? (
@@ -283,6 +266,31 @@ function Comparacao({
           ) : null}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/** O revisor nas tarefas Revisar do fluxo, quando elas foram conferidas: uma sem ele basta para divergir. */
+function situacaoDoRevisor(comparacao: ComparacaoDaTarefa): SituacaoCampo | null {
+  const revisar = comparacao.fluxo.filter((linha) => linha.ci && chaveNome(linha.nome).includes("REVISAR"));
+  if (revisar.some((linha) => linha.responsavel?.situacao === "diverge")) return "diverge";
+  return revisar.length && revisar.every((linha) => linha.responsavel?.situacao === "confere" && !linha.falha) ? "confere" : null;
+}
+
+/** O que o robô avisou e a comparação não mostra (ex.: uma tarefa repetida que ele não conseguiu cancelar). */
+function AvisosDoRobo({ avisos }: { avisos: string[] }) {
+  if (!avisos.length) return null;
+  return (
+    <div role="note" className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+      <Bot className="mt-0.5 size-3.5 shrink-0 text-amber-700" aria-hidden />
+      <div className="min-w-0 space-y-0.5">
+        <p className="font-semibold">{avisos.length === 1 ? "Aviso do robô" : "Avisos do robô"}</p>
+        {avisos.map((aviso) => (
+          <p key={aviso} className="break-words">
+            {aviso}
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
@@ -323,6 +331,12 @@ function DatasDoFluxo({ comparacao, hoje }: { comparacao: ComparacaoDaTarefa; ho
       </ul>
     </div>
   );
+}
+
+/** A tarefa pedida sozinha, sem o fluxo: a marca dela na lista do fluxo. */
+function situacaoDaPedida({ data, hora, responsavel }: ComparacaoDaTarefa): SituacaoCheck {
+  const campos = [data.situacao, hora?.situacao, responsavel.situacao];
+  return campos.includes("diverge") ? "diverge" : campos.includes("sem_dado") ? "conferir" : "confere";
 }
 
 /**
@@ -417,8 +431,21 @@ export function CartoesCheck({
                 </p>
               ) : null}
               <Comparacao item={item} comparacao={comparacao} fotos={fotos} hoje={hoje} area={area} />
+              <AvisosDoRobo avisos={comparacao.avisos} />
               <DatasDoFluxo comparacao={comparacao} hoje={hoje} />
-              <AgendaNoVios item={item} fotos={fotos} hoje={hoje} area={area} />
+              {comparacao.fluxoNaoLido ? (
+                <p className="flex items-start gap-1.5 rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2 text-xs text-muted-foreground">
+                  <Info className="mt-0.5 size-3.5 shrink-0 text-[#3e84a8]" aria-hidden />
+                  Não deu para ler o que foi enviado ao robô, e o fluxo não foi conferido. Recarregue a página ou confira pelos CIs.
+                </p>
+              ) : null}
+              <AgendaNoVios
+                item={item}
+                fotos={fotos}
+                hoje={hoje}
+                area={area}
+                conferencia={comparacao.fluxo.length ? { principal: situacaoDaPedida(comparacao), linhas: comparacao.fluxo } : null}
+              />
               {onApontar && comparacao.situacao === "diverge" ? (
                 <div className="flex justify-end">
                   <Button type="button" size="sm" variant="outline" onClick={() => onApontar(item)} className="border-amber-300 text-amber-900 hover:bg-amber-50">

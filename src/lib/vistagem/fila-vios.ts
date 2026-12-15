@@ -315,7 +315,7 @@ export function responsavelQueOViosPos(pedido: string | null | undefined, tarefa
 }
 
 /** DD/MM/AAAA → AAAA-MM-DD; outro formato → null. */
-function dataIso(valor: unknown): string | null {
+export function dataIso(valor: unknown): string | null {
   const m = String(valor ?? "").match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   return m ? `${m[3]}-${m[2]}-${m[1]}` : null;
 }

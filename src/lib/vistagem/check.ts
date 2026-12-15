@@ -1,6 +1,7 @@
 import { chaveNome, nomesDasPessoas, revisorFicaNaTarefa } from "./agendamento";
 import { ehCienciaDosAgendamentos, ehCienciaNf, ehVerificarRenuncia } from "./ciencia-agendamentos";
 import type { TarefaNoVios } from "./fila-vios";
+import { avisosAMostrar, compararFluxo, type LinhaConferida } from "./fluxo-no-check";
 import { papelNoFluxo } from "./fluxo-vios";
 import type { AgendamentoResumo, ConferenciaItem } from "./types";
 
@@ -9,6 +10,9 @@ import type { AgendamentoResumo, ConferenciaItem } from "./types";
  *
  * Só vira divergência o que o robô devolveu e ficou diferente do pedido. O que o robô não devolve (o horário,
  * por exemplo, ainda vem vazio) não é deduzido: fica "conferir no VIOS".
+ *
+ * As tarefas que o fluxo criou junto entram na conta (`compararFluxo`, pedido de 15/12/2026): "Confere" quer dizer que
+ * a tarefa pedida e o fluxo dela estão certos.
  */
 
 /** Como um campo pedido ficou no VIOS. `sem_dado`: o robô não devolveu o valor; a controladoria confere no VIOS. */
@@ -62,7 +66,14 @@ export interface ComparacaoDaTarefa {
   /** Só quando há horário pedido (Compromisso). */
   hora: CampoNoVios | null;
   responsavel: ResponsavelNoVios;
+  /** As datas que o jurídico mudou, quando a lista não traz o fluxo esperado (Agendadas, Central). */
   datasDoFluxo: DataDoFluxoNoVios[];
+  /** Cada tarefa do fluxo conferida (só no Check, com `fluxoEsperado`). */
+  fluxo: LinhaConferida[];
+  /** O fluxo existe, mas não deu para ler o que foi enviado ao robô: ninguém o conferiu. */
+  fluxoNaoLido: boolean;
+  /** Avisos do robô que a comparação não mostra. */
+  avisos: string[];
   divergencias: Divergencia[];
   situacao: SituacaoCheck;
 }
@@ -157,7 +168,22 @@ function compararDatasDoFluxo(agendamento: AgendamentoResumo): DataDoFluxoNoVios
   });
 }
 
-/** O pedido × o que o robô gravou no VIOS, campo a campo, para uma tarefa da vistagem. */
+/** "EMBARGOS DE DECLARAÇÃO › 3. PROTOCOLAR (CI 960441): data pedida 22/01/2027, no VIOS 22/12/2026". */
+function divergenciasDoFluxo(linhas: LinhaConferida[]): Divergencia[] {
+  return linhas.flatMap((linha) => {
+    const quem = `${linha.rotulo}${linha.ci ? ` (CI ${linha.ci})` : ""}`;
+    const divergencias: Divergencia[] = [];
+    if (linha.data?.situacao === "diverge") {
+      divergencias.push({ campo: "fluxo", texto: `${quem}: data pedida ${dataBr(linha.data.esperada)}, no VIOS ${dataBr(linha.data.noVios)}` });
+    }
+    if (linha.responsavel?.situacao === "diverge") {
+      divergencias.push({ campo: "responsavel", texto: `${quem}: responsável pedido ${linha.responsavel.esperados.join(", ")}, no VIOS ${linha.responsavel.noVios.join(", ")}` });
+    }
+    return divergencias;
+  });
+}
+
+/** O pedido × o que o robô gravou no VIOS, campo a campo, para uma tarefa da vistagem e o fluxo dela. */
 export function compararTarefa(agendamento: AgendamentoResumo): ComparacaoDaTarefa {
   const gravada = principalDe(agendamento);
   const data: CampoNoVios = { pedido: agendamento.data || null, noVios: gravada?.data ?? null, situacao: comparar(agendamento.data || null, gravada?.data ?? null) };
@@ -165,7 +191,13 @@ export function compararTarefa(agendamento: AgendamentoResumo): ComparacaoDaTare
   const horaNoVios = horaCurta(gravada?.hora ?? null);
   const hora: CampoNoVios | null = horaPedida ? { pedido: horaPedida, noVios: horaNoVios, situacao: comparar(horaPedida, horaNoVios) } : null;
   const responsavel = compararResponsavel(agendamento.responsavel, gravada, agendamento.tarefa);
-  const datasDoFluxo = compararDatasDoFluxo(agendamento);
+  const esperado = agendamento.fluxoEsperado;
+  const tarefasNoVios = agendamento.viosTarefas ?? [];
+  const fluxo = esperado && gravada ? compararFluxo(esperado, tarefasNoVios, agendamento.retornoDoRobo?.falhas) : [];
+  const fluxoNaoLido = esperado === null && tarefasNoVios.some((tarefa) => !tarefa.principal);
+  const avisos = avisosAMostrar(agendamento.retornoDoRobo?.avisos ?? [], fluxo);
+  // Com o fluxo inteiro conferido, as datas que o jurídico mudou já estão nas linhas dele.
+  const datasDoFluxo = esperado && gravada ? [] : compararDatasDoFluxo(agendamento);
 
   const divergencias: Divergencia[] = [];
   if (data.situacao === "diverge") divergencias.push({ campo: "data", texto: `data pedida ${dataBr(data.pedido)}, no VIOS ${dataBr(data.noVios)}` });
@@ -183,13 +215,17 @@ export function compararTarefa(agendamento: AgendamentoResumo): ComparacaoDaTare
       divergencias.push({ campo: "fluxo", texto: `${doFluxo.nome}: data pedida ${dataBr(doFluxo.pedido)}, no VIOS ${doFluxo.noVios.map(dataBr).join(" e ")}` });
     }
   }
+  divergencias.push(...divergenciasDoFluxo(fluxo));
 
   const faltaDado =
     !gravada ||
     data.situacao === "sem_dado" ||
     hora?.situacao === "sem_dado" ||
     responsavel.situacao === "sem_dado" ||
-    datasDoFluxo.some((doFluxo) => doFluxo.situacao === "sem_dado");
+    datasDoFluxo.some((doFluxo) => doFluxo.situacao === "sem_dado") ||
+    fluxoNaoLido ||
+    avisos.length > 0 ||
+    fluxo.some((linha) => linha.situacao === "conferir");
   return {
     gravada,
     ci: gravada?.ci ?? agendamento.viosTarefaId,
@@ -197,6 +233,9 @@ export function compararTarefa(agendamento: AgendamentoResumo): ComparacaoDaTare
     hora,
     responsavel,
     datasDoFluxo,
+    fluxo,
+    fluxoNaoLido,
+    avisos,
     divergencias,
     situacao: divergencias.length ? "diverge" : faltaDado ? "conferir" : "confere",
   };

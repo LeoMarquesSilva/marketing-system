@@ -2,6 +2,7 @@ import type { OrigemPrazo } from "./agendamento";
 import type { AlteracaoDaVistagem } from "./alterar-vistagem";
 import type { ContagemPrazo } from "./dias-uteis";
 import type { TarefaNoVios } from "./fila-vios";
+import type { RetornoNoCheck, TarefaEsperada } from "./fluxo-no-check";
 import type { FluxoDaTarefa } from "./fluxo-vios";
 import type { PublicacoesNoProcesso } from "./mesmo-processo";
 import type { ResultadoSugestao, SugestaoIa } from "./sugestao-ia";
@@ -368,6 +369,15 @@ export interface AgendamentoResumo {
   viosTarefas: TarefaNoVios[] | null;
   /** Datas do fluxo escolhidas pelo jurídico (o robô grava no VIOS). */
   fluxoDatas: DataDoFluxo[];
+  /** Linha da fila do robô (SAMA) em que a tarefa foi: por ela o servidor lê o que o robô devolveu. */
+  samaAgendamentoId?: string | null;
+  /**
+   * O que se esperava de cada tarefa do fluxo (`esperadasDoFluxo`), para o Check conferir uma a uma. Só a lista do Check
+   * traz; null: não deu para ler o que foi enviado ao robô, e o fluxo fica para conferir no VIOS.
+   */
+  fluxoEsperado?: TarefaEsperada[] | null;
+  /** Avisos e falhas que o robô devolveu desta tarefa (só a lista do Check traz). */
+  retornoDoRobo?: RetornoNoCheck;
   /** O que o fluxo do VIOS vai criar junto e ao concluir (só a lista da Conferência traz). */
   fluxoPrevisto?: TarefaPrevista[];
   /**

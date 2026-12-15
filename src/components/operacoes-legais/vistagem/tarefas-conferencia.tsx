@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronDown,
+  CircleCheck,
   CircleCheckBig,
   CircleHelp,
   ClipboardList,
@@ -15,6 +16,7 @@ import {
   ExternalLink,
   FileText,
   Hourglass,
+  Info,
   MousePointerClick,
   Pencil,
   Repeat,
@@ -29,6 +31,7 @@ import { RESPONSAVEL_PELO_VIOS, ROTULO_ETIQUETA, chaveNome, nomesDasPessoas, res
 import { TEXTO_DA_REPETIDA } from "@/lib/vistagem/ciencia-agendamentos";
 import { agendaNoVios, nomeCurto, partesDaData } from "@/lib/vistagem/como-fica-no-vios";
 import { ROTULO_CONTAGEM } from "@/lib/vistagem/dias-uteis";
+import type { LinhaConferida, SituacaoNoFluxo } from "@/lib/vistagem/fluxo-no-check";
 import { origemDaFatal, type TarefaComFatal } from "@/lib/vistagem/origem-da-fatal";
 import type { AgendamentoResumo, AjusteNaTarefa, EnvioStatus, MudancaNaTarefa } from "@/lib/vistagem/types";
 import { linkTarefaVios } from "@/lib/vistagem/vios-links";
@@ -165,6 +168,9 @@ export function AvisoSoATarefaNoVios({ item, depoisDoRobo = false }: { item: Age
   );
 }
 
+/** Grade do fluxo no Check: data, tarefa, quem fica e a marca (no estreito, quem fica desce para baixo da tarefa). */
+const GRADE_CONFERIDA = "grid-cols-[6.25rem_minmax(0,1fr)_1.25rem] @sm:grid-cols-[6.25rem_minmax(0,1fr)_minmax(0,8.5rem)_1.25rem]";
+
 /** Quem fica na tarefa, na agenda: fotos sobrepostas e o nome curto (o nome inteiro no título). */
 function QuemFica({ texto, fotos }: { texto: string | null; fotos: Record<string, string> }) {
   const nomes = nomesDasPessoas(texto);
@@ -195,30 +201,94 @@ export function DiaNaAgenda({ data, hoje }: { data: string | null; hoje: string 
   );
 }
 
+const MARCA: Record<SituacaoNoFluxo, { icone: LucideIcon; estilo: string; dica: string }> = {
+  confere: { icone: CircleCheck, estilo: "bg-emerald-50 text-emerald-700 ring-emerald-200", dica: "Confere" },
+  diverge: { icone: TriangleAlert, estilo: "bg-amber-100 text-amber-800 ring-amber-300", dica: "Diverge do pedido" },
+  conferir: { icone: Info, estilo: "bg-slate-50 text-slate-500 ring-slate-200", dica: "Confira no VIOS" },
+};
+
+/** Ícone do resultado de uma conferência (um campo da tarefa pedida ou uma tarefa do fluxo), com o texto para leitor de tela. */
+export function MarcaDoCheck({ situacao, dica }: { situacao: SituacaoNoFluxo | null; dica?: string }) {
+  if (!situacao) return <span className="size-5 shrink-0" aria-hidden />;
+  const { icone: Icone, estilo, dica: padrao } = MARCA[situacao];
+  return (
+    <span className={cn("grid size-5 shrink-0 place-items-center rounded-full ring-1", estilo)} title={dica ?? padrao}>
+      <Icone className="size-3.5" aria-hidden />
+      <span className="sr-only">{dica ?? padrao}</span>
+    </span>
+  );
+}
+
+/** O fluxo conferido no Check: a situação da tarefa pedida (em cima, na tabela) e cada tarefa que o fluxo criou. */
+export interface ConferenciaDoFluxo {
+  principal: SituacaoNoFluxo;
+  linhas: LinhaConferida[];
+}
+
+/** "4 divergem · 1 a conferir", ou que todas conferem; null quando nenhuma linha pôde ser conferida. */
+function resumoDoFluxo(linhas: LinhaConferida[]): { texto: string; situacao: SituacaoNoFluxo } | null {
+  const divergem = linhas.filter((linha) => linha.situacao === "diverge").length;
+  const aConferir = linhas.filter((linha) => linha.situacao === "conferir").length;
+  if (divergem || aConferir) {
+    const partes = [divergem ? `${divergem} ${divergem === 1 ? "diverge" : "divergem"}` : null, aConferir ? `${aConferir} a conferir` : null];
+    return { texto: partes.filter(Boolean).join(" · "), situacao: divergem ? "diverge" : "conferir" };
+  }
+  return linhas.length && linhas.every((linha) => linha.situacao === "confere") ? { texto: "todas conferem", situacao: "confere" } : null;
+}
+
+/** O que está diferente numa tarefa do fluxo: o pedido em âmbar; a previsão e a falha do robô, em cinza. */
+function DiferencaNoFluxo({ linha }: { linha: LinhaConferida }) {
+  const { data, responsavel, falha } = linha;
+  const textos: { texto: string; diverge: boolean }[] = [];
+  if (data && data.situacao !== "confere" && linha.ci) {
+    textos.push(
+      data.pedida
+        ? { texto: `Pedido para ${formatarData(data.esperada)}`, diverge: data.situacao === "diverge" }
+        : { texto: `A previsão era ${formatarData(data.esperada)}`, diverge: false }
+    );
+  }
+  if (responsavel && responsavel.situacao !== "confere") {
+    const quem = responsavel.faltando.join(", ");
+    textos.push({ texto: responsavel.pedidos ? `Falta: ${quem}` : `A previsão era ${quem}`, diverge: responsavel.situacao === "diverge" });
+  }
+  if (falha) textos.push({ texto: falha, diverge: false });
+  return textos.map(({ texto, diverge }) => (
+    <p key={texto} className={cn("text-[11px]", diverge ? "font-medium text-amber-900" : "text-muted-foreground")}>
+      {texto}
+    </p>
+  ));
+}
+
 /**
  * Como a tarefa fica no VIOS, em ordem de data, como uma agenda: a pedida pela vistagem (destacada) e as que o fluxo
  * cria junto, com quem fica em cada uma. Depois do robô, é o que ele gravou, com o CI de cada tarefa.
+ * No Check (`conferencia`), cada linha traz a marca do resultado e o que está diferente.
  */
 export function AgendaNoVios({
   item,
   fotos,
   hoje,
   area = null,
+  conferencia = null,
 }: {
   item: AgendamentoResumo;
   fotos: Record<string, string>;
   hoje: string;
   /** Área da publicação: na audiência e na perícia da Trabalhista, o revisor fica na tarefa. */
   area?: string | null;
+  conferencia?: ConferenciaDoFluxo | null;
 }) {
   const agenda = agendaNoVios(item, area);
+  const porCi = new Map((conferencia?.linhas ?? []).flatMap((linha) => (linha.ci ? [[linha.ci, linha] as const] : [])));
+  const naoVieram = (conferencia?.linhas ?? []).filter((linha) => !linha.ci);
+  const resumo = conferencia ? resumoDoFluxo(conferencia.linhas) : null;
   // A Ciência e o Embargos repetidos (com o que ele cria) o robô cancela no VIOS: ficam riscados na lista.
   const repetidas = agenda.linhas.filter((linha) => linha.repetida).length;
   // Sempre começa aberta; recolher vale só para este cartão, enquanto a tela estiver aberta.
   const [aberta, setAberta] = useState(true);
   const id = useId();
   // Só a tarefa pedida, sem fluxo: a data e o responsável já estão no cartão.
-  if (agenda.linhas.length < 2 && !agenda.aoConcluir.length) return null;
+  if (agenda.linhas.length < 2 && !agenda.aoConcluir.length && !naoVieram.length) return null;
   return (
     <section data-tour="cf-fluxo" className="@container overflow-hidden rounded-md border border-[#e6eef0]" aria-label={`Fluxo das tarefas de ${item.tarefa}`}>
       <button
@@ -232,8 +302,19 @@ export function AgendaNoVios({
         <Workflow className="size-3.5 shrink-0 text-[#285f7a]" aria-hidden />
         <span className="text-xs font-semibold text-[#285f7a]">Fluxo das tarefas</span>
         <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-          · {agenda.linhas.length} tarefas{agenda.gravada ? ", gravadas pelo robô" : ""}
+          · {agenda.linhas.length} {agenda.linhas.length === 1 ? "tarefa" : "tarefas"}
+          {agenda.gravada && !resumo ? ", gravadas pelo robô" : ""}
           {repetidas ? ` (${repetidas} ${repetidas === 1 ? "repetida" : "repetidas"}: o robô cancela)` : ""}
+          {resumo ? (
+            <span
+              className={cn(
+                resumo.situacao === "diverge" ? "font-semibold text-amber-900" : resumo.situacao === "confere" ? "text-emerald-700" : "font-medium text-foreground"
+              )}
+            >
+              {" "}
+              · {resumo.texto}
+            </span>
+          ) : null}
         </span>
         <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-[#347796]">
           {aberta ? "Recolher" : "Expandir"}
@@ -244,12 +325,16 @@ export function AgendaNoVios({
         <ol className="divide-y divide-[#eef3f5]">
           {agenda.linhas.map((linha) => {
             const dataMudou = linha.editada || Boolean(linha.data && linha.dataVios && linha.data !== linha.dataVios);
+            const conferida = linha.ci ? porCi.get(linha.ci) : undefined;
+            const situacao = conferencia ? (linha.principal ? conferencia.principal : (conferida?.situacao ?? null)) : null;
             return (
               <li
                 key={linha.chave}
                 className={cn(
-                  "grid grid-cols-[6.25rem_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1 px-3 py-1.5 @sm:grid-cols-[6.25rem_minmax(0,1fr)_minmax(0,8.5rem)]",
-                  linha.principal && "bg-[#f2fbfb]"
+                  "grid items-baseline gap-x-2.5 gap-y-1 px-3 py-1.5",
+                  conferencia ? GRADE_CONFERIDA : "grid-cols-[6.25rem_minmax(0,1fr)] @sm:grid-cols-[6.25rem_minmax(0,1fr)_minmax(0,8.5rem)]",
+                  linha.principal && "bg-[#f2fbfb]",
+                  situacao === "diverge" && "bg-amber-50"
                 )}
               >
                 <DiaNaAgenda data={linha.data} hoje={hoje} />
@@ -280,13 +365,31 @@ export function AgendaNoVios({
                       Data alterada{linha.dataVios ? ` · o VIOS daria ${formatarData(linha.dataVios)}` : ""}
                     </p>
                   ) : null}
+                  {conferida ? <DiferencaNoFluxo linha={conferida} /> : null}
                 </div>
+                {conferencia ? (
+                  <div className="self-center @sm:order-last">
+                    <MarcaDoCheck situacao={situacao} />
+                  </div>
+                ) : null}
                 <div className="col-start-2 min-w-0 self-center @sm:col-start-3">
                   <QuemFica texto={linha.responsaveis} fotos={fotos} />
                 </div>
               </li>
             );
           })}
+          {naoVieram.map((linha) => (
+            <li key={`nao-veio-${linha.rotulo}`} className={cn("grid items-baseline gap-x-2.5 gap-y-1 px-3 py-1.5", GRADE_CONFERIDA)}>
+              <span className="text-[11px] text-muted-foreground">Não criada</span>
+              <div className="min-w-0 @sm:col-span-2">
+                <p className="break-words text-xs font-medium text-foreground">{linha.rotulo}</p>
+                <p className="text-[11px] text-muted-foreground">O fluxo previa esta tarefa, e ela não está entre as que o robô encontrou no VIOS.</p>
+              </div>
+              <div className="self-center">
+                <MarcaDoCheck situacao="conferir" />
+              </div>
+            </li>
+          ))}
         </ol>
         {agenda.aoConcluir.length ? (
           <p className="flex items-start gap-1.5 border-t border-[#e6eef0] bg-[#fafcfc] px-3 py-1.5 text-[11px] text-muted-foreground">

@@ -82,8 +82,9 @@ import {
   semCargosDaCiencia,
   nomesDosEstagiarios,
   prazoDaPublicacao,
-  type AreaDaPublicacao,
+  areaDoItem,
 } from "./fluxo-previsto-server";
+import { fluxoDoCheck } from "./fluxo-no-check-server";
 import { buscarPastasVios } from "./pastas-vios";
 import { pessoasPorNome, type PessoasPorNome } from "./pessoas-server";
 import { VistagemError } from "./errors";
@@ -193,6 +194,7 @@ function agendamentoResumo(row: AgendamentoRow): AgendamentoResumo {
     revisor: row.revisor,
     observacao: row.observacao,
     fluxoDatas: row.fluxo_datas ?? [],
+    samaAgendamentoId: row.sama_agendamento_id,
     ajustes: row.ajustes ?? [],
     viosTarefas: row.vios_tarefas,
     envioStatus: row.envio_status,
@@ -1527,18 +1529,6 @@ async function comAlteracao(itens: ConferenciaItem[], authUserId: string, ehAdmi
   });
 }
 
-/** Área que decide a árvore do fluxo de um item da conferência, e o tribunal e o órgão que decidem o prazo. */
-function areaDoItem(item: ConferenciaItem): AreaDaPublicacao {
-  return {
-    area_processo: item.areaProcesso,
-    escritorio_responsavel: item.publicacao.escritorioResponsavel,
-    data_publicacao: item.publicacao.dataPublicacao,
-    tribunal: item.publicacao.tribunal,
-    djen_orgao: item.publicacao.djenOrgao,
-    advogado_responsavel: item.publicacao.advogadoResponsavel,
-  };
-}
-
 /** Texto da publicação na Conferência: 9 em cada 10 cabem inteiras; as maiores têm o "Ver texto completo". */
 const LIMITE_TEOR_CONFERENCIA = 12_000;
 
@@ -2557,8 +2547,12 @@ export async function listarCheck(importacao?: string | null): Promise<CheckResp
     lotesDoDia(dia).then((arquivos) => itensDeConferencia(["checado"], LIMITE_CHECADAS_DO_DIA, false, "checado_em", { ...FICHA_DO_CHECK, arquivos })),
     diasDeImportacao(hoje),
   ]);
-  const fotos = await fotosDosItens([...aChecar, ...revisar, ...checadas], "tela de check");
-  return { aChecar, revisar, checadas, importacao: dia, importacoes, fotos, hoje };
+  // O fluxo de cada tarefa e os avisos do robô entram na conferência (pedido de 15/12/2026).
+  const [comFluxo, fotos] = await Promise.all([
+    fluxoDoCheck([...aChecar, ...revisar, ...checadas]),
+    fotosDosItens([...aChecar, ...revisar, ...checadas], "tela de check"),
+  ]);
+  return { aChecar: aChecar.map(comFluxo), revisar: revisar.map(comFluxo), checadas: checadas.map(comFluxo), importacao: dia, importacoes, fotos, hoje };
 }
 
 /** Até quantas checadas a busca traz, das checadas mais recentemente para as mais antigas. */
@@ -2678,8 +2672,8 @@ export async function buscarChecadas(busca: string): Promise<CheckBuscaResposta>
   const itens = (await itensDeConferencia(["checado"], LIMITE_BUSCA_CHECADAS, false, "checado_em", { ...FICHA_DO_CHECK, ids })).filter((item) =>
     combinaCampos(camposDoCheck(item), busca)
   );
-  const fotos = await fotosDosItens(itens, "busca do check");
-  return { itens, fotos, maisResultados: candidatas.length > LIMITE_BUSCA_CHECADAS };
+  const [comFluxo, fotos] = await Promise.all([fluxoDoCheck(itens), fotosDosItens(itens, "busca do check")]);
+  return { itens: itens.map(comFluxo), fotos, maisResultados: candidatas.length > LIMITE_BUSCA_CHECADAS };
 }
 
 /** Check OK: a esteira e o agendamento no VIOS estão corretos. */
