@@ -2,10 +2,13 @@ import "server-only";
 
 import { tarefasParaOCheck } from "@/lib/pastas/check";
 import type { Solicitacao } from "@/lib/pastas/tipos";
-import { criarCalendario } from "@/lib/vistagem/dias-uteis";
+import { lerConfiguracoes } from "@/lib/vistagem/configuracoes-server";
+import { calendarioDoPrazoNoTribunal, expedienteDoTribunal, fatalComExpediente, type DiaDoTribunal } from "@/lib/vistagem/dias-dos-tribunais";
+import { criarCalendario, fatalPorContagem } from "@/lib/vistagem/dias-uteis";
 import { carregarFeriados } from "@/lib/vistagem/feriados";
 import { agendamentoResumo, COLUNAS_AGENDAMENTO, type AgendamentoRow } from "@/lib/vistagem/juridico-server";
 import { sama } from "@/lib/vistagem/sama";
+import type { AgendamentoResumo } from "@/lib/vistagem/types";
 import { admin, hojeEmSaoPaulo } from "@/lib/vistagem/server";
 import { abrirChamado } from "./chamado-server";
 import {
@@ -14,7 +17,9 @@ import {
   conferirLancamento,
   destinoDoLink,
   mensagemDaConferencia,
+  publicacaoDaDescricao,
   semRepetir,
+  suspeitasDeRepetida,
   type AberturaParaConferir,
   type ContextoDaConferencia,
   type Inconsistencia,
@@ -75,7 +80,8 @@ export async function leituraDoVios(): Promise<string | null> {
 
 type LinhaDaPublicacao = {
   id: string; numero_processo: string | null; status: string; pasta_ci: string | null; area_processo: string | null;
-  agendamentos_cancelados: unknown[] | null; central_item_id: string | null;
+  agendamentos_cancelados: unknown[] | null; central_item_id: string | null; checado_por: string | null;
+  data_publicacao: string | null; tribunal: string | null; djen_orgao: string | null;
 };
 
 const TRAZ_AGENDAMENTO = ["pronto_para_agendar", "agendado", "checado", "abertura_pasta"];
@@ -91,20 +97,34 @@ async function avisosDoRobo(ids: string[]): Promise<Map<string, string[]>> {
   return avisos;
 }
 
-async function lerLancamentos(desde: string): Promise<{ lancamentos: LancamentoParaConferir[]; aberturas: AberturaParaConferir[] }> {
+/**
+ * A fatal que vale hoje: a da vistagem pode ter sido contada antes da regra dos dias sem expediente do tribunal (07 e
+ * 08/12/2026). Nunca antes da que está gravada: a pessoa pode ter escolhido uma data maior no calendário.
+ */
+function fatalQueVale(tarefa: AgendamentoResumo, publicacao: LinhaDaPublicacao, feriados: string[], dias: readonly DiaDoTribunal[]): string | null {
+  if (!tarefa.dataFatal) return null;
+  const { semExpediente } = expedienteDoTribunal(publicacao, dias);
+  const ehDiaDePrazo = calendarioDoPrazoNoTribunal(feriados, semExpediente);
+  const gravada = fatalComExpediente(tarefa.dataFatal, semExpediente, ehDiaDePrazo);
+  const refeita = tarefa.diasPrazo && publicacao.data_publicacao ? fatalPorContagem(publicacao.data_publicacao, tarefa.diasPrazo, tarefa.contagemPrazo ?? "uteis", ehDiaDePrazo) : gravada;
+  return refeita > gravada ? refeita : gravada;
+}
+
+async function lerLancamentos(desde: string, feriados: string[]): Promise<{ lancamentos: LancamentoParaConferir[]; aberturas: AberturaParaConferir[] }> {
   const db = admin();
-  const [publicacoes, pedidos] = await Promise.all([
+  const [{ diasDosTribunais }, publicacoes, pedidos] = await Promise.all([
+    lerConfiguracoes(),
     todasAsLinhas<LinhaDaPublicacao>("ler as publicações", (de, ate) =>
       db
         .from("vistagem_publicacoes")
-        .select("id, numero_processo, status, pasta_ci, area_processo, agendamentos_cancelados, central_item_id")
+        .select("id, numero_processo, status, pasta_ci, area_processo, agendamentos_cancelados, central_item_id, checado_por, data_publicacao, tribunal, djen_orgao")
         .gte("created_at", desde)
         .in("status", TRAZ_AGENDAMENTO)
         .order("id")
         .range(de, ate)
     ),
-    todasAsLinhas<Pick<Solicitacao, "id" | "processo" | "area" | "tarefas" | "robo"> & { pasta_ci: string | null; atualizado_em: string | null }>("ler os pedidos de pasta", (de, ate) =>
-      db.from("pastas_solicitacoes").select("id, processo, area, tarefas, robo, pasta_ci, atualizado_em").eq("origem", "orquestra").eq("robo->>situacao", "feito").gte("criado_em", desde).order("id").range(de, ate)
+    todasAsLinhas<Pick<Solicitacao, "id" | "processo" | "area" | "tarefas" | "robo"> & { pasta_ci: string | null; atualizado_em: string | null; conferido_por: string | null }>("ler os pedidos de pasta", (de, ate) =>
+      db.from("pastas_solicitacoes").select("id, processo, area, tarefas, robo, pasta_ci, atualizado_em, conferido_por").eq("origem", "orquestra").eq("robo->>situacao", "feito").gte("criado_em", desde).order("id").range(de, ate)
     ),
   ]);
 
@@ -125,14 +145,23 @@ async function lerLancamentos(desde: string): Promise<{ lancamentos: LancamentoP
     .filter((publicacao) => publicacao.status !== "abertura_pasta")
     .map((publicacao) => {
       const tarefas = porPublicacao.get(publicacao.id) ?? [];
+      const resumos = tarefas.map(agendamentoResumo);
       return {
         id: publicacao.id,
         processo: publicacao.numero_processo,
         pasta: publicacao.pasta_ci,
         area: publicacao.area_processo,
+        dataPublicacao: publicacao.data_publicacao,
         encerrado: publicacao.status === "agendado" || publicacao.status === "checado",
+        checadoPorPessoa: Boolean(publicacao.checado_por),
         devolvido: Boolean(publicacao.agendamentos_cancelados?.length),
-        tarefas: tarefas.map(agendamentoResumo),
+        tarefas: resumos,
+        fatais: Object.fromEntries(
+          resumos.flatMap((tarefa) => {
+            const fatal = fatalQueVale(tarefa, publicacao, feriados, diasDosTribunais);
+            return fatal ? [[tarefa.id, fatal]] : [];
+          })
+        ),
         gravadaEm: Object.fromEntries(tarefas.map((linha) => [linha.id, linha.envio_atualizado_em])),
         avisosDoRobo: [...new Set(tarefas.flatMap((linha) => avisos.get(linha.sama_agendamento_id ?? "") ?? []))],
       };
@@ -145,9 +174,12 @@ async function lerLancamentos(desde: string): Promise<{ lancamentos: LancamentoP
       processo: pedido.processo,
       pasta: pedido.pasta_ci,
       area: pedido.area,
+      dataPublicacao: null,
       encerrado: true,
+      checadoPorPessoa: Boolean(pedido.conferido_por),
       devolvido: false,
       tarefas,
+      fatais: {},
       gravadaEm: Object.fromEntries(tarefas.map((tarefa) => [tarefa.id, pedido.robo?.enviadoEm ?? pedido.atualizado_em])),
       avisosDoRobo: pedido.robo?.abertura?.avisos ?? [],
     });
@@ -172,25 +204,51 @@ export interface ResultadoDaConferencia {
   totais: TotaisDaConferencia;
 }
 
+/** Das CIs suspeitas, as que são de outra publicação do Orquestra (fora dos dias lidos) e a publicação escrita na descrição das demais. */
+async function origemDasSuspeitas(cis: string[]): Promise<{ doOrquestra: string[]; publicacaoNoVios: Map<string, string> }> {
+  const doOrquestra: string[] = [];
+  const publicacaoNoVios = new Map<string, string>();
+  for (const lote of emLotes(cis)) {
+    const [conhecidas, descricoes] = await Promise.all([
+      admin().from("vistagem_agendamentos").select("vios_tarefa_id").in("vios_tarefa_id", lote),
+      sama().from("vios_tarefas").select("ci, descricao").in("ci", lote),
+    ]);
+    const erro = conhecidas.error ?? descricoes.error;
+    if (erro) throw new Error(`vigia, ler as tarefas repetidas: ${erro.message}`);
+    doOrquestra.push(...(conhecidas.data ?? []).map((linha) => digitos(linha.vios_tarefa_id)));
+    for (const linha of (descricoes.data ?? []) as { ci: string; descricao: string | null }[]) {
+      const publicacao = publicacaoDaDescricao(linha.descricao);
+      if (publicacao) publicacaoNoVios.set(digitos(linha.ci), publicacao);
+    }
+  }
+  return { doOrquestra, publicacaoNoVios };
+}
+
 /** Só confere (não grava, não avisa): as inconsistências de agora. Null: a cópia do VIOS está velha demais. */
 export async function conferirAgendamentos(agora = new Date()): Promise<ResultadoDaConferencia | { copiaVelha: string | null }> {
   const copiaAte = await leituraDoVios();
   if (!copiaAte || agora.getTime() - Date.parse(copiaAte) > COPIA_VALE_MS) return { copiaVelha: copiaAte };
   const desde = new Date(agora.getTime() - DIAS_CONFERIDOS * 24 * 60 * 60_000).toISOString();
-  const [{ lancamentos, aberturas }, feriados] = await Promise.all([lerLancamentos(desde), carregarFeriados()]);
+  const feriados = await carregarFeriados();
+  const { lancamentos, aberturas } = await lerLancamentos(desde, feriados);
 
   const destinos = aberturas.map((abertura) => destinoDoLink(abertura.linkVios));
   const cis = lancamentos.flatMap((lancamento) => lancamento.tarefas.flatMap((tarefa) => [tarefa.viosTarefaId, ...(tarefa.viosTarefas ?? []).map((t) => t.ci)])).map(digitos).filter(Boolean);
   const noVios = new Map((await lerDoVios("ci", [...cis, ...destinos.flatMap((d) => (d.tarefa ? [d.tarefa] : []))], 150)).map((tarefa) => [tarefa.ci, tarefa]));
-  // As pastas das tarefas achadas e as das publicações em que alguma tarefa ficou sem CI.
-  const semCi = lancamentos.flatMap((l) => (l.pasta && l.tarefas.some((tarefa) => !tarefa.viosTarefaId && !tarefa.viosTarefas?.length) ? [l.pasta] : []));
+  // As pastas das tarefas achadas e as das publicações em que alguma tarefa ficou sem CI ou com a CI fora do VIOS.
+  const falta = (tarefa: AgendamentoResumo) => (tarefa.viosTarefas?.length ? tarefa.viosTarefas.some((t) => !noVios.has(digitos(t.ci))) : !noVios.has(digitos(tarefa.viosTarefaId)));
+  const semCi = lancamentos.flatMap((l) => (l.pasta && l.tarefas.some(falta) ? [l.pasta] : []));
   const pastas = [...[...noVios.values()].flatMap((tarefa) => (tarefa.pasta ? [tarefa.pasta] : [])), ...semCi];
   const naPasta = new Map<string, TarefaNoViosAgora[]>();
   for (const tarefa of await lerDoVios("ci_do_processo", [...pastas, ...destinos.flatMap((d) => (d.pasta ? [d.pasta] : []))], 60)) {
     if (tarefa.pasta) naPasta.set(tarefa.pasta, [...(naPasta.get(tarefa.pasta) ?? []), tarefa]);
   }
 
-  const contexto: ContextoDaConferencia = { noVios, naPasta, hoje: hojeEmSaoPaulo(), copiaAte, ehDiaUtil: criarCalendario(feriados) };
+  const doOrquestra = new Set(cis);
+  const suspeitas = await origemDasSuspeitas(suspeitasDeRepetida(lancamentos, { noVios, naPasta, doOrquestra }));
+  for (const ci of suspeitas.doOrquestra) doOrquestra.add(ci);
+
+  const contexto: ContextoDaConferencia = { noVios, naPasta, doOrquestra, publicacaoNoVios: suspeitas.publicacaoNoVios, hoje: hojeEmSaoPaulo(), copiaAte, ehDiaUtil: criarCalendario(feriados) };
   const itens = semRepetir([
     ...lancamentos.flatMap((lancamento) => conferirLancamento(lancamento, contexto)),
     ...aberturas.flatMap((abertura) => conferirAbertura(abertura, contexto)),

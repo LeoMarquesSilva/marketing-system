@@ -23,6 +23,10 @@ vi.mock("./registro-server", () => ({
 }));
 vi.mock("./chamado-server", () => ({ abrirChamado: mocks.abrirChamado }));
 vi.mock("@/lib/vistagem/juridico-server", () => ({ COLUNAS_AGENDAMENTO: "id", agendamentoResumo: (linha: unknown) => linha }));
+vi.mock("@/lib/vistagem/configuracoes-server", async () => {
+  const { DIAS_DOS_TRIBUNAIS } = await import("@/lib/vistagem/dias-dos-tribunais");
+  return { lerConfiguracoes: async () => ({ diasDosTribunais: DIAS_DOS_TRIBUNAIS }) };
+});
 vi.mock("@/lib/vistagem/feriados", () => ({ carregarFeriados: async () => [] }));
 vi.mock("@/lib/vistagem/server", () => ({ admin: () => ({}), hojeEmSaoPaulo: () => "2026-12-15" }));
 vi.mock("@/lib/vistagem/sama", () => ({
@@ -32,7 +36,7 @@ vi.mock("@/lib/vistagem/sama", () => ({
 const { rodarConferencia } = await import("./conferencia-server");
 
 const CHAVE = "sem_agendamento:p1";
-const publicacao = { id: "p1", numero_processo: "1000000-11.2026.8.26.0100", status: "agendado", pasta_ci: "500", area_processo: "Cível", agendamentos_cancelados: null, central_item_id: null };
+const publicacao = { id: "p1", numero_processo: "1000000-11.2026.8.26.0100", status: "agendado", pasta_ci: "500", area_processo: "Cível", agendamentos_cancelados: null, central_item_id: null, checado_por: null, data_publicacao: "2026-11-23", tribunal: "TRT15", djen_orgao: null };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -52,6 +56,26 @@ describe("rodada diária da conferência", () => {
     expect(mocks.abrirChamado).toHaveBeenCalledTimes(1);
     expect(mocks.registrarInconsistencias).toHaveBeenLastCalledWith([expect.objectContaining({ chave: CHAVE })], "c1");
     expect(mocks.fecharRodada.mock.calls[0][1]).toMatchObject({ chamadoId: "c1", mensagem: expect.stringContaining("https://r/tickets/c1") });
+  });
+
+  it("a fatal é a refeita sem 07 e 08/12, dias em que o TRT-15 não funcionou", async () => {
+    // 0010884-85 (TRT15): 15 dias úteis da publicação de 23/11. A vistagem gravou 14/12; a que vale é 16/12.
+    const lancada = (data: string) => ({
+      id: "t1", publicacao_id: "p1", sama_agendamento_id: null, envio_atualizado_em: "2026-11-24T12:00:00Z", etiqueta: "PRAZO", tarefa: "CONTRARRAZÕES", data, dataFatal: "2026-12-14",
+      diasPrazo: 15, contagemPrazo: "uteis", responsavel: "Ana", revisor: null, envioStatus: "concluido", envioSimulado: false, viosTarefaId: "100", fluxoDatas: [],
+      viosTarefas: [{ ci: "100", tipo: "3. PROTOCOLAR", principal: true, data, responsaveis: "Ana" }],
+    });
+    const rodarCom = (data: string) => {
+      mocks.linhas.mockImplementation(async (oQue: string) => {
+        if (oQue === "ler as publicações") return [publicacao];
+        if (oQue === "ler os agendamentos") return [lancada(data)];
+        if (oQue === "ler as tarefas do VIOS") return [{ ci: "100", ci_do_processo: "500", tarefa: "3. PROTOCOLAR", data_para_conclusao: data, responsaveis: ["Ana"], vios_status: "Aberta", nro_cnj: publicacao.numero_processo, sincronizado_em: new Date().toISOString() }];
+        return [];
+      });
+      return rodarConferencia({ simular: true });
+    };
+    expect(await rodarCom("2026-12-16")).toMatchObject({ achadas: 0 });
+    expect((await rodarCom("2026-12-17")).previa?.descricao).toContain("O robô agendou 3. PROTOCOLAR para 17/12/2026 (CI 100), depois da fatal, que é 16/12/2026.");
   });
 
   it("a que já tem chamado não abre outro", async () => {

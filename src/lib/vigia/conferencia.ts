@@ -8,9 +8,13 @@ import type { AgendamentoResumo } from "@/lib/vistagem/types";
  * agendar × como está no VIOS agora (a cópia do SAMA). Aqui ficam as regras, puras; quem lê os bancos, abre o chamado
  * no Responsum e avisa no WhatsApp é `conferencia-server.ts`.
  *
- * Medidas em 20 dias de lançamentos antes de entrar: mudança feita depois por uma pessoa (data antecipada, pasta
- * redistribuída, tarefa concluída) não é inconsistência do agendamento e fica de fora; a exceção é a tarefa que ficou
- * em aberto para depois da fatal, que é risco de prazo, seja quem for que mudou.
+ * Só o que o robô fez errado. Decisões do usuário em 15/12/2026, caso a caso, nos 38 do primeiro retrato (37 estavam
+ * certos): não é inconsistência
+ * - a mudança feita depois por uma pessoa no VIOS (data, responsável, conclusão), mesmo para depois da fatal;
+ * - a mesma tarefa no mesmo dia vinda de outra publicação, ou lançada à mão: só a publicação lançada duas vezes conta;
+ * - o pedido de pasta cancelado na Central do SharePoint;
+ * - a diferença que uma pessoa já aprovou no Check;
+ * - a tarefa excluída no VIOS quando há outra igual na pasta.
  */
 
 /** A tarefa como está no VIOS agora (linha da cópia). */
@@ -33,11 +37,17 @@ export interface LancamentoParaConferir {
   processo: string | null;
   pasta: string | null;
   area: string | null;
+  /** AAAA-MM-DD; null no pedido de pasta, que não tem publicação. */
+  dataPublicacao: string | null;
   /** Saiu da esteira como agendada: não pode faltar tarefa nem envio. */
   encerrado: boolean;
+  /** Uma pessoa deu o Check (o automático não conta): o que ficou diferente do pedido foi aceito. */
+  checadoPorPessoa: boolean;
   /** As tarefas foram canceladas de propósito (devolução do Check). */
   devolvido: boolean;
   tarefas: AgendamentoResumo[];
+  /** A fatal que vale hoje, sem os dias sem expediente do tribunal (id da tarefa → AAAA-MM-DD); sem ela, a da vistagem. */
+  fatais: Record<string, string>;
   /** Quando o robô terminou cada tarefa (id da tarefa → instante). */
   gravadaEm: Record<string, string | null>;
   avisosDoRobo: string[];
@@ -56,6 +66,10 @@ export interface AberturaParaConferir {
 export interface ContextoDaConferencia {
   noVios: Map<string, TarefaNoViosAgora>;
   naPasta: Map<string, TarefaNoViosAgora[]>;
+  /** CIs que alguma publicação ou pedido do Orquestra tem como suas. */
+  doOrquestra: Set<string>;
+  /** Das tarefas suspeitas de terem sido lançadas duas vezes: a publicação escrita na descrição (CI → AAAA-MM-DD). */
+  publicacaoNoVios: Map<string, string>;
   /** AAAA-MM-DD (São Paulo). */
   hoje: string;
   /** Instante da última leitura do VIOS: o que foi gravado depois dela ainda não está na cópia. */
@@ -106,10 +120,37 @@ const emAberto = (tarefa: TarefaNoViosAgora | undefined) => tarefa?.situacao ===
 const ehORobo = (nome: string) => /^FENIX\b.*AGENDADOR/i.test(chaveNome(nome));
 const lista = (itens: string[]) => (itens.length < 2 ? itens.join("") : `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}`);
 
-/** CIs que o robô devolveu para a tarefa (a pedida e as do fluxo); sem o relatório, só a pedida. */
-function gravadasDe(tarefa: AgendamentoResumo): { ci: string; tipo: string; principal: boolean }[] {
-  if (tarefa.viosTarefas?.length) return tarefa.viosTarefas.map((t) => ({ ci: digitos(t.ci), tipo: t.tipo ?? "Tarefa do fluxo", principal: t.principal }));
-  return tarefa.viosTarefaId ? [{ ci: digitos(tarefa.viosTarefaId), tipo: tarefa.tarefa, principal: true }] : [];
+/** CIs que o robô devolveu para a tarefa (a pedida e as do fluxo), com a data que ele gravou; sem o relatório, só a pedida. */
+function gravadasDe(tarefa: AgendamentoResumo): { ci: string; tipo: string; principal: boolean; data: string | null }[] {
+  if (tarefa.viosTarefas?.length) return tarefa.viosTarefas.map((t) => ({ ci: digitos(t.ci), tipo: t.tipo ?? "Tarefa do fluxo", principal: t.principal, data: t.data ?? null }));
+  return tarefa.viosTarefaId ? [{ ci: digitos(tarefa.viosTarefaId), tipo: tarefa.tarefa, principal: true, data: tarefa.data || null }] : [];
+}
+
+/** Tarefas em aberto na pasta, iguais à pedida e no mesmo dia, que não são deste lançamento. */
+function iguaisNaPasta(tarefa: AgendamentoResumo, doLancamento: Set<string>, { noVios, naPasta }: Pick<ContextoDaConferencia, "noVios" | "naPasta">): TarefaNoViosAgora[] {
+  const principal = noVios.get(gravadasDe(tarefa).find((t) => t.principal)?.ci ?? "");
+  if (!principal || !emAberto(principal) || !principal.pasta || principal.pasta === PASTA_DA_CONTROLADORIA || tarefa.etiqueta === "PROVIDENCIA") return [];
+  return (naPasta.get(principal.pasta) ?? []).filter(
+    (t) => emAberto(t) && !doLancamento.has(t.ci) && t.data === principal.data && chaveNome(t.tarefa ?? "") === chaveNome(principal.tarefa ?? "")
+  );
+}
+
+/** CIs que podem ser da mesma publicação lançada duas vezes: iguais na pasta e que o Orquestra não conhece. */
+export function suspeitasDeRepetida(lancamentos: LancamentoParaConferir[], contexto: Pick<ContextoDaConferencia, "noVios" | "naPasta" | "doOrquestra">): string[] {
+  return [
+    ...new Set(
+      lancamentos.flatMap((lancamento) => {
+        const doLancamento = new Set(lancamento.tarefas.flatMap((tarefa) => gravadasDe(tarefa).map((t) => t.ci)));
+        return lancamento.tarefas.flatMap((tarefa) => iguaisNaPasta(tarefa, doLancamento, contexto).map((t) => t.ci));
+      })
+    ),
+  ].filter((ci) => !contexto.doOrquestra.has(ci));
+}
+
+/** "Publicação de 30/11/2026…" → "2026-11-30": como o robô começa a descrição da tarefa no VIOS. */
+export function publicacaoDaDescricao(descricao: string | null | undefined): string | null {
+  const data = String(descricao ?? "").match(/Publicação de (\d{2})\/(\d{2})\/(\d{4})/);
+  return data ? `${data[3]}-${data[2]}-${data[1]}` : null;
 }
 
 /** O que ficou diferente do pedido no lançamento e continua diferente no VIOS, com a tarefa em aberto. */
@@ -142,7 +183,7 @@ function diferencasQueFicaram(tarefa: AgendamentoResumo, contexto: ContextoDaCon
 
 /** As inconsistências de uma publicação (ou de um pedido de pasta). */
 export function conferirLancamento(lancamento: LancamentoParaConferir, contexto: ContextoDaConferencia): Inconsistencia[] {
-  const { noVios, naPasta, hoje, ehDiaUtil } = contexto;
+  const { noVios, naPasta, doOrquestra, publicacaoNoVios, hoje, ehDiaUtil } = contexto;
   const copiaAte = Date.parse(contexto.copiaAte);
   const achadas: Inconsistencia[] = [];
   const achar = (regra: RegraDaConferencia, id: string, cis: string[], texto: string) =>
@@ -169,12 +210,15 @@ export function conferirLancamento(lancamento: LancamentoParaConferir, contexto:
 
     const gravadaEm = lancamento.gravadaEm[tarefa.id] ?? null;
     const jaDeviaEstarNaCopia = Boolean(gravadaEm && Date.parse(gravadaEm) < copiaAte - FOLGA_DA_COPIA_MS);
-    const fora = jaDeviaEstarNaCopia ? gravadas.filter((t) => !noVios.has(t.ci)) : [];
+    // Excluída por uma pessoa, com outra igual na pasta, não falta: a tarefa está lá.
+    const temOutraIgual = (t: { tipo: string; data: string | null }) =>
+      t.data !== null && (naPasta.get(lancamento.pasta ?? "") ?? []).some((outra) => !doLancamento.has(outra.ci) && outra.data === t.data && chaveNome(outra.tarefa ?? "") === chaveNome(t.tipo));
+    const fora = jaDeviaEstarNaCopia ? gravadas.filter((t) => !noVios.has(t.ci) && !temOutraIgual(t)) : [];
     if (fora.length) {
       achar("fora_do_vios", tarefa.id, fora.map((t) => t.ci), `O robô disse que agendou ${lista(fora.map((t) => `${t.tipo} (CI ${t.ci})`))}, mas não está no VIOS.`);
     }
 
-    const diferencas = diferencasQueFicaram(tarefa, contexto, gravadaEm);
+    const diferencas = lancamento.checadoPorPessoa ? [] : diferencasQueFicaram(tarefa, contexto, gravadaEm);
     if (diferencas.length) {
       const ci = digitos(compararTarefa(tarefa).ci);
       achar("diferente_do_pedido", tarefa.id, ci ? [ci] : [], `${tarefa.tarefa}${ci ? ` (CI ${ci})` : ""} ficou diferente do pedido: ${diferencas.join("; ")}.`);
@@ -191,7 +235,7 @@ export function conferirLancamento(lancamento: LancamentoParaConferir, contexto:
 
     // Só nas que o robô avisou: nas outras, quem está diferente foi trocado depois por uma pessoa.
     const comOutro = abertas.flatMap((t) => {
-      if (!avisadasPeloRobo.has(t.ci) || !t.atual.responsaveis.length) return [];
+      if (lancamento.checadoPorPessoa || !avisadasPeloRobo.has(t.ci) || !t.atual.responsaveis.length) return [];
       const pedidos = /REVISAR/i.test(t.tipo) ? nomesDasPessoas(tarefa.revisor) : t.principal || /PROTOCOLAR/i.test(t.tipo) ? nomesDasPessoas(tarefa.responsavel) : [];
       const atuais = new Set(t.atual.responsaveis.map(chaveNome));
       return pedidos.length && !pedidos.some((nome) => atuais.has(chaveNome(nome))) ? [{ ci: t.ci, texto: `${t.tipo} (CI ${t.ci}) está com ${lista(t.atual.responsaveis)}, e o pedido era ${lista(pedidos)}` }] : [];
@@ -204,16 +248,17 @@ export function conferirLancamento(lancamento: LancamentoParaConferir, contexto:
       achar("pasta_errada", tarefa.id, noutraPasta.map((t) => t.ci), `${lista(noutraPasta.map((t) => `${t.tipo} (CI ${t.ci})`))} está na pasta ${noutraPasta[0].atual.pasta ?? "sem número"}, de outro processo; a da publicação é a ${lancamento.pasta}.`);
     }
 
-    const fatal = tarefa.dataFatal;
+    const fatal = lancamento.fatais[tarefa.id] ?? tarefa.dataFatal;
+    // Só a data que o robô gravou e continua assim: a mudada depois no VIOS é decisão de uma pessoa.
     const depoisDaFatal = fatal
-      ? abertas.filter((t) => (t.principal || /REVISAR|PROTOCOLAR/i.test(t.tipo)) && t.atual.data !== null && t.atual.data > fatal)
+      ? abertas.filter((t) => (t.principal || /REVISAR|PROTOCOLAR/i.test(t.tipo)) && t.data !== null && t.data > fatal && t.atual.data === t.data)
       : [];
     if (fatal && depoisDaFatal.length) {
       achar(
         "depois_da_fatal",
         tarefa.id,
         depoisDaFatal.map((t) => t.ci),
-        `${lista(depoisDaFatal.map((t) => `${t.tipo} em ${dataBr(t.atual.data)} (CI ${t.ci})`))}: em aberto no VIOS, e a fatal da vistagem era ${dataBr(fatal)}.`
+        `O robô agendou ${lista(depoisDaFatal.map((t) => `${t.tipo} para ${dataBr(t.data)} (CI ${t.ci})`))}, depois da fatal, que é ${dataBr(fatal)}.`
       );
     }
 
@@ -231,14 +276,19 @@ export function conferirLancamento(lancamento: LancamentoParaConferir, contexto:
         achar("sem_protocolar", tarefa.id, [principal.ci], `${tarefa.tarefa} (CI ${principal.ci}) tem fatal em ${dataBr(fatal)}, mas não há 3. PROTOCOLAR em aberto na pasta.`);
       }
     }
-    if (principal && tarefa.etiqueta !== "PROVIDENCIA" && principal.atual.pasta !== PASTA_DA_CONTROLADORIA) {
-      const iguais = (naPasta.get(principal.atual.pasta ?? "") ?? []).filter(
-        (t) => emAberto(t) && !doLancamento.has(t.ci) && t.data === principal.atual.data && chaveNome(t.tarefa ?? "") === chaveNome(principal.atual.tarefa ?? "")
+    // O robô caiu depois de criar as tarefas, a publicação foi reenviada e ele lançou tudo de novo (5033128-60, 30/11/2026).
+    const emDobro = !principal || !lancamento.dataPublicacao
+      ? []
+      : iguaisNaPasta(tarefa, doLancamento, contexto).filter((t) => !doOrquestra.has(t.ci) && publicacaoNoVios.get(t.ci) === lancamento.dataPublicacao);
+    if (principal && emDobro.length) {
+      const sobrando = emDobro.map((t) => t.ci).sort();
+      const cis = [principal.ci, ...sobrando].sort();
+      achar(
+        "repetida",
+        cis.join("+"),
+        cis,
+        `A publicação de ${dataBr(lancamento.dataPublicacao)} foi lançada mais de uma vez: ${tarefa.tarefa}, para ${dataBr(principal.atual.data)}, está em aberto na CI ${principal.ci}, que é a do ORQUESTRAI, e também na ${lista(sobrando)}.`
       );
-      if (iguais.length) {
-        const cis = [principal.ci, ...iguais.map((t) => t.ci)].sort();
-        achar("repetida", cis.join("+"), cis, `${tarefa.tarefa} está repetida na pasta, em aberto para o mesmo dia (${dataBr(principal.atual.data)}): CIs ${lista(cis)}.`);
-      }
     }
   }
 
@@ -261,12 +311,11 @@ export function destinoDoLink(link: string | null): { tarefa?: string; pasta?: s
   return tarefa ? { tarefa } : pasta ? { pasta } : {};
 }
 
-/** Publicação que foi para a Central do SharePoint: o pedido foi cumprido ou cancelado e não há tarefa no VIOS. */
+/** Publicação que foi para a Central do SharePoint: o pedido foi cumprido e não há tarefa no VIOS. O cancelado lá é decisão da equipe. */
 export function conferirAbertura(abertura: AberturaParaConferir, contexto: ContextoDaConferencia): Inconsistencia[] {
   const achar = (texto: string, pasta: string | null): Inconsistencia[] => [
     { chave: `sem_agendamento:${abertura.id}`, regra: "sem_agendamento", processo: abertura.processo, pasta, area: abertura.area, cis: [], texto },
   ];
-  if (abertura.situacao === "cancelado") return achar("O pedido de abertura de pasta foi cancelado na Central do SharePoint e a publicação ficou sem agendamento.", null);
   if (abertura.situacao !== "cumprido") return [];
   if (!abertura.feitoEm || Date.parse(abertura.feitoEm) > Date.parse(contexto.copiaAte) - FOLGA_DA_COPIA_MS) return [];
   const { tarefa, pasta } = destinoDoLink(abertura.linkVios);
@@ -299,13 +348,13 @@ const REGRAS: { regra: RegraDaConferencia; titulo: string; oQueFazer: string }[]
   { regra: "sem_agendamento", titulo: "Publicação sem nenhum agendamento", oQueFazer: "Confira se precisa agendar." },
   { regra: "envio_incompleto", titulo: "Tarefa que o robô não confirmou no VIOS", oQueFazer: "Confira na pasta e agende se faltar." },
   { regra: "diferente_do_pedido", titulo: "Agendada diferente do pedido", oQueFazer: "Acerte no VIOS ou confirme o que está lá." },
-  { regra: "depois_da_fatal", titulo: "Em aberto para depois da fatal", oQueFazer: "Confira se o prazo mudou; se não mudou, a tarefa está atrasada." },
+  { regra: "depois_da_fatal", titulo: "Agendada para depois da fatal", oQueFazer: "Antecipe no VIOS ou confirme o prazo." },
   { regra: "sem_protocolar", titulo: "Prazo com fatal e sem 3. PROTOCOLAR", oQueFazer: "Inclua quem protocola." },
   { regra: "sem_responsavel", titulo: "Tarefa sem responsável", oQueFazer: "Inclua o responsável no VIOS." },
   { regra: "responsavel_do_fluxo", titulo: "Responsável do fluxo diferente do pedido", oQueFazer: "Confira quem deve ficar com a tarefa." },
   { regra: "pasta_errada", titulo: "Tarefa na pasta de outro processo", oQueFazer: "Passe para a pasta certa." },
   { regra: "dia_nao_util", titulo: "Tarefa em dia que não é útil", oQueFazer: "Passe para um dia útil." },
-  { regra: "repetida", titulo: "Prazo repetido na mesma pasta", oQueFazer: "Confira se uma delas deve ser cancelada." },
+  { regra: "repetida", titulo: "Publicação lançada duas vezes", oQueFazer: "Confira e cancele a que sobrou, com as tarefas do fluxo dela." },
   { regra: "tudo_cancelado", titulo: "Todas as tarefas canceladas no VIOS", oQueFazer: "Confira se o processo ficou mesmo sem providência." },
 ];
 
