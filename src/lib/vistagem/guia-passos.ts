@@ -431,7 +431,7 @@ export const PASSOS_GUIA: Record<ModuloGuia, PassoGuia[]> = {
       alternativa: "ck-vazio",
       titulo: "Pedido × no VIOS",
       texto:
-        "Cada tarefa mostra, lado a lado, o que foi pedido e o que o robô gravou no VIOS: data, horário e responsável. O ícone diz se confere ou diverge; o CI abre a tarefa no VIOS. O fluxo é conferido do mesmo jeito, tarefa por tarefa, e o que o robô não conseguiu fazer aparece como aviso no cartão.",
+        "Cada tarefa mostra, lado a lado, o que foi pedido e o que o robô gravou no VIOS: data, horário e responsável. O ícone diz se confere ou diverge; o CI abre a tarefa no VIOS. O fluxo é conferido do mesmo jeito, tarefa por tarefa, e o que o robô não conseguiu fazer aparece como aviso no cartão. O que não confere também é avisado no WhatsApp de Operações Legais, assim que o robô termina.",
     },
     {
       id: "divergencias",

@@ -90,6 +90,7 @@ import { pessoasPorNome, type PessoasPorNome } from "./pessoas-server";
 import { VistagemError } from "./errors";
 import { validarInconsistencia, type InconsistenciaEntrada } from "./inconsistencias";
 import { ehCienciaNf, linhasParaFila, modoDaPublicacao, podeTerGravadoNoVios, responsavelQueOViosPos, type TarefaNoVios } from "./fila-vios";
+import { avisarDivergencias } from "./aviso-divergencia-server";
 import { avisarErrosDoRobo } from "./aviso-erro-robo-server";
 import { LIMITE_TRECHO_SINTESE, materiasDaLista, precisaDeMateria, precisaDeSistema, sistemaDaLista } from "./dados-processo";
 import { mascararCnj } from "./processo";
@@ -2252,7 +2253,8 @@ export async function devolverVistagem(id: string, entrada: InconsistenciaEntrad
 
 /**
  * Lê na fila do SAMA o andamento das tarefas enviadas; publicação com todas concluídas vira "agendado". Tarefa que
- * acabou de dar erro (fora da simulação) é avisada no WhatsApp de Operações Legais, uma mensagem por rodada.
+ * acabou de dar erro (fora da simulação) é avisada no WhatsApp de Operações Legais, uma mensagem por rodada; e a que foi
+ * gravada é conferida como no Check, com outro aviso quando o VIOS não ficou como o pedido (15/12/2026).
  */
 export async function atualizarEnvios(): Promise<{
   consultadas: number;
@@ -2260,6 +2262,7 @@ export async function atualizarEnvios(): Promise<{
   erros: number;
   checadasSozinhas: number;
   avisoErros?: { enviado: boolean; motivo?: string };
+  avisoDivergencias?: { enviado: boolean; motivo?: string };
 }> {
   const db = admin();
   const { data, error } = await db
@@ -2285,6 +2288,7 @@ export async function atualizarEnvios(): Promise<{
   const agora = new Date().toISOString();
   const publicacoesTocadas = new Set<string>();
   const errosNovos: { publicacaoId: string; erro: string | null }[] = [];
+  const gravadasAgora: { publicacaoId: string; id: string }[] = [];
   for (const item of pendentes) {
     const atual = fila.get(item.sama_agendamento_id);
     // O texto também conta: pendente esperando o VIOS ("Aguardando a disponibilidade…", próxima tentativa) muda só ele.
@@ -2312,7 +2316,9 @@ export async function atualizarEnvios(): Promise<{
       .eq("id", item.id)
       .eq("envio_status", item.envio_status)
       .select("id");
-    if (atual.status === "erro" && gravada?.length && !item.envio_simulado) errosNovos.push({ publicacaoId: item.publicacao_id, erro: atual.erro });
+    if (!gravada?.length || item.envio_simulado) continue;
+    if (atual.status === "erro") errosNovos.push({ publicacaoId: item.publicacao_id, erro: atual.erro });
+    if (atual.status === "concluido") gravadasAgora.push({ publicacaoId: item.publicacao_id, id: item.id });
   }
 
   for (const publicacaoId of publicacoesTocadas) {
@@ -2323,7 +2329,22 @@ export async function atualizarEnvios(): Promise<{
     }
   }
   const avisoErros = errosNovos.length ? await avisarErrosNovos(errosNovos) : undefined;
-  return { ...resumo, checadasSozinhas: await checarSozinho(), ...(avisoErros ? { avisoErros } : {}) };
+  // Antes do check automático, que tira a publicação de "agendado".
+  const avisoDivergencias = gravadasAgora.length
+    ? await avisarDivergencias(
+        () =>
+          itensDeConferencia(["pronto_para_agendar", "agendado"], 300, true, "conferido_em", {
+            ids: [...new Set(gravadasAgora.map((gravada) => gravada.publicacaoId))],
+          }),
+        gravadasAgora.map((gravada) => gravada.id)
+      )
+    : undefined;
+  return {
+    ...resumo,
+    checadasSozinhas: await checarSozinho(),
+    ...(avisoErros ? { avisoErros } : {}),
+    ...(avisoDivergencias ? { avisoDivergencias } : {}),
+  };
 }
 
 /** Número do processo de cada publicação com erro novo e o aviso no WhatsApp. Nunca lança. */
