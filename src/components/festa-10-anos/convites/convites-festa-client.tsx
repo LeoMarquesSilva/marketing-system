@@ -55,10 +55,11 @@ import {
   type Headcount,
   type HeadcountCategory,
   type InviteStage,
+  type GuestEdit,
   type NewGuest,
 } from "@/lib/festa-convite";
 import { DeadlineDialog, FilterChip, HeadcountDialog, InviteDialog, SenderDialog, type HeadcountView } from "./convites-dialogs";
-import { AddGuestDialog } from "./convites-incluir-dialog";
+import { AddGuestDialog, EditGuestDialog } from "./convites-incluir-dialog";
 
 const API = "/api/festa-10-anos/convites";
 
@@ -540,6 +541,7 @@ export function ConvitesFestaClient() {
   const [picker, setPicker] = useState<{ title: string; inviteIds: string[]; current: string | null; returnTo?: string } | null>(null);
   const [deadlineOpen, setDeadlineOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [showWaiting, setShowWaiting] = useState(false);
   const [viewAs, setViewAs] = useState<string | null>(null);
@@ -610,6 +612,26 @@ export function ConvitesFestaClient() {
       return null;
     } catch {
       return "Não foi possível incluir o convidado. Tente de novo.";
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Corrige os dados de um convite; o erro volta para a janela, e ao salvar o detalhe reabre. */
+  const editGuest = async (inviteId: string, edit: GuestEdit): Promise<string | null> => {
+    setBusy(true);
+    try {
+      const response = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "edit_guest", inviteId, edit }) });
+      const data = (await response.json().catch(() => null)) as (ConvitesBoard & { error?: string }) | null;
+      if (!response.ok || !data) return data?.error ?? "Não foi possível salvar. Tente de novo.";
+      setBoard(data);
+      syncMenu(data);
+      setNotice({ tone: "ok", text: `Dados de ${edit.name} atualizados.` });
+      setEditId(null);
+      setOpenId(inviteId);
+      return null;
+    } catch {
+      return "Não foi possível salvar. Tente de novo.";
     } finally {
       setBusy(false);
     }
@@ -688,6 +710,7 @@ export function ConvitesFestaClient() {
   }
 
   const opened = openId ? (invites.find((invite) => invite.id === openId) ?? null) : null;
+  const editing = editId ? (invites.find((invite) => invite.id === editId) ?? null) : null;
   const poolTotal = invites.filter((invite) => (showingWaiting ? isWaitingData(invite) : !isWaitingData(invite))).length;
   const stageCount = (...stages: InviteStage[]) => scoped.filter((invite) => stages.includes(stageOf(invite))).length;
   const listFilters: { key: Filter; label: string; count: number }[] = [
@@ -1007,6 +1030,21 @@ export function ConvitesFestaClient() {
             setPicker({ title: `Quem envia para ${opened.firstName}`, inviteIds: [opened.id], current: opened.senderUserId, returnTo: opened.id });
             setOpenId(null);
           }}
+          onEdit={() => {
+            setEditId(opened.id);
+            setOpenId(null);
+          }}
+        />
+      )}
+      {editing && board.manager && (
+        <EditGuestDialog
+          invite={editing}
+          busy={busy}
+          onClose={() => {
+            setEditId(null);
+            setOpenId(editing.id);
+          }}
+          onSave={(edit) => editGuest(editing.id, edit)}
         />
       )}
       {picker && (

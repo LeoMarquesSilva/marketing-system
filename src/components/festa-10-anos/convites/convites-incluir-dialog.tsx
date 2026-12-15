@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useState } from "react";
-import { Building2, CheckCheck, Clock3, Handshake, ImageIcon, LoaderCircle, Search, UserPlus, UserRound, UserRoundX, type LucideIcon } from "lucide-react";
+import { Building2, Check, CheckCheck, Clock3, Handshake, ImageIcon, LoaderCircle, Pencil, Search, UserPlus, UserRound, UserRoundX, type LucideIcon } from "lucide-react";
 import { SwitchRow } from "@/components/rh/form-controls";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { PersonFace } from "@/components/pesquisas/shared";
 import { cn } from "@/lib/utils";
 import { getInitials } from "@/lib/ferias/filters";
-import { classifyPhone, newGuestProblem, suggestMobile, type BoardInvite, type BoardPerson, type ClientGroupOption, type NewGuest } from "@/lib/festa-convite";
+import { classifyPhone, guestEditProblem, newGuestProblem, suggestMobile, type BoardInvite, type BoardPerson, type ClientGroupOption, type GuestEdit, type NewGuest } from "@/lib/festa-convite";
 
 type AnswerChoice = "ainda_nao" | "vai" | "nao_vai";
 
@@ -85,6 +85,118 @@ function TypeOption({
   );
 }
 
+/** Grupos do cadastro de clientes (com logo), carregados uma vez por janela aberta. */
+function useClientGroups(): { groups: ClientGroupOption[] | null; error: string | null } {
+  const [state, setState] = useState<{ groups: ClientGroupOption[] | null; error: string | null }>({ groups: null, error: null });
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API}?grupos=1`, { cache: "no-store" })
+      .then(async (response) => {
+        const data = (await response.json().catch(() => null)) as ClientGroupOption[] | { error?: string } | null;
+        if (cancelled) return;
+        if (!response.ok || !Array.isArray(data)) setState({ groups: null, error: (data as { error?: string } | null)?.error ?? "Não foi possível carregar os grupos." });
+        else setState({ groups: data, error: null });
+      })
+      .catch(() => !cancelled && setState({ groups: null, error: "Não foi possível carregar os grupos." }));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return state;
+}
+
+/** Escolha do grupo: busca no cadastro (com logo) ou um nome novo; o escolhido aparece com "Trocar". */
+function GroupPicker({
+  groups,
+  error,
+  value,
+  onChange,
+}: {
+  groups: ClientGroupOption[] | null;
+  error: string | null;
+  value: string | null;
+  onChange: (name: string | null) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const term = normalize(search);
+  const matches = useMemo(() => {
+    if (!groups || !term) return [];
+    return groups.filter((group) => normalize(group.name).includes(term)).slice(0, MAX_GROUPS_SHOWN);
+  }, [groups, term]);
+  const exact = Boolean(groups?.some((group) => normalize(group.name) === term));
+  const selected = value ? (groups?.find((group) => group.name === value) ?? { name: value, logoUrl: null }) : null;
+
+  if (selected) {
+    return (
+      <div className="flex items-center gap-3 rounded-lg border border-[#dce9eb] bg-[#fbfdfd] px-3 py-2.5">
+        <GroupLogo group={selected} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{selected.name}</span>
+          {groups && !groups.some((group) => group.name === selected.name) && (
+            <span className="block text-xs text-muted-foreground">Fora do cadastro de clientes: o convite sai sem logo.</span>
+          )}
+        </span>
+        <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>
+          Trocar
+        </Button>
+      </div>
+    );
+  }
+
+  const pick = (name: string) => {
+    onChange(name);
+    setSearch("");
+  };
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+        <Input
+          aria-label="Buscar grupo do cadastro"
+          placeholder={groups ? "Buscar grupo (ex.: Grupo PST)" : "Carregando grupos…"}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          className="pl-9"
+        />
+      </div>
+      {error && <p className="text-xs text-destructive">{error}</p>}
+      {term && (
+        <ul className="overflow-hidden rounded-lg border border-[#dce9eb]">
+          {matches.map((group) => (
+            <li key={group.name} className="border-b border-[#eef4f5] last:border-b-0">
+              <button
+                type="button"
+                onClick={() => pick(group.name)}
+                className="flex w-full items-center gap-3 px-3 py-2 text-left outline-none transition-colors hover:bg-[#47cdd0]/10 focus-visible:bg-[#47cdd0]/10"
+              >
+                <GroupLogo group={group} />
+                <span className="truncate text-sm text-foreground">{group.name}</span>
+              </button>
+            </li>
+          ))}
+          {groups && !exact && (
+            <li>
+              <button
+                type="button"
+                onClick={() => pick(search.replace(/s+/g, " ").trim())}
+                className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm outline-none transition-colors hover:bg-[#47cdd0]/10 focus-visible:bg-[#47cdd0]/10"
+              >
+                <span className="grid size-9 shrink-0 place-items-center rounded-md border border-dashed border-[#c9dadd] text-muted-foreground" aria-hidden>
+                  <Building2 className="size-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-foreground">Usar “{search.trim()}”</span>
+                  <span className="block text-xs text-muted-foreground">Grupo que ainda não está no cadastro</span>
+                </span>
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * Incluir convidado pela tela de convites (só quem gerencia): cliente de um grupo do cadastro, com acompanhante,
  * ou consultor parceiro, com convite individual. O responsável vem sugerido pelo grupo.
@@ -105,9 +217,7 @@ export function AddGuestDialog({
 }) {
   const fieldId = useId();
   const [guestType, setGuestType] = useState<NewGuest["guestType"]>("cliente");
-  const [groups, setGroups] = useState<ClientGroupOption[] | null>(null);
-  const [groupsError, setGroupsError] = useState<string | null>(null);
-  const [groupSearch, setGroupSearch] = useState("");
+  const { groups, error: groupsError } = useClientGroups();
   const [company, setCompany] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -129,32 +239,11 @@ export function AddGuestDialog({
     setPlusOneAllowed(next === "cliente");
   };
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`${API}?grupos=1`, { cache: "no-store" })
-      .then(async (response) => {
-        const data = (await response.json().catch(() => null)) as ClientGroupOption[] | { error?: string } | null;
-        if (cancelled) return;
-        if (!response.ok || !Array.isArray(data)) setGroupsError((data as { error?: string } | null)?.error ?? "Não foi possível carregar os grupos.");
-        else setGroups(data);
-      })
-      .catch(() => !cancelled && setGroupsError("Não foi possível carregar os grupos."));
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   const client = guestType === "cliente";
   const selectedGroup = useMemo<ClientGroupOption | null>(
     () => (company ? (groups?.find((group) => group.name === company) ?? { name: company, logoUrl: null }) : null),
     [company, groups]
   );
-  const term = normalize(groupSearch);
-  const matches = useMemo(() => {
-    if (!groups || !term) return [];
-    return groups.filter((group) => normalize(group.name).includes(term)).slice(0, MAX_GROUPS_SHOWN);
-  }, [groups, term]);
-  const exact = Boolean(groups?.some((group) => normalize(group.name) === term));
 
   const suggestion = useMemo(() => (client ? suggestedSender(invites, company) : null), [client, invites, company]);
   const senderId = senderChoice === undefined ? suggestion : senderChoice;
@@ -216,84 +305,15 @@ export function AddGuestDialog({
             {client && (
               <div className="space-y-2">
                 <p className={LABEL}>Grupo</p>
-                {selectedGroup ? (
-                  <div className="flex items-center gap-3 rounded-lg border border-[#dce9eb] bg-[#fbfdfd] px-3 py-2.5">
-                    <GroupLogo group={selectedGroup} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-foreground">{selectedGroup.name}</span>
-                      {!groups?.some((group) => group.name === selectedGroup.name) && (
-                        <span className="block text-xs text-muted-foreground">Fora do cadastro de clientes: o convite sai sem logo.</span>
-                      )}
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setCompany(null);
-                        setSenderChoice(undefined);
-                      }}
-                    >
-                      Trocar
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                      <Input
-                        aria-label="Buscar grupo do cadastro"
-                        placeholder={groups ? "Buscar grupo (ex.: Grupo PST)" : "Carregando grupos…"}
-                        value={groupSearch}
-                        onChange={(event) => setGroupSearch(event.target.value)}
-                        className="pl-9"
-                        autoFocus
-                      />
-                    </div>
-                    {groupsError && <p className="text-xs text-destructive">{groupsError}</p>}
-                    {term && (
-                      <ul className="overflow-hidden rounded-lg border border-[#dce9eb]">
-                        {matches.map((group) => (
-                          <li key={group.name} className="border-b border-[#eef4f5] last:border-b-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCompany(group.name);
-                                setSenderChoice(undefined);
-                                setGroupSearch("");
-                              }}
-                              className="flex w-full items-center gap-3 px-3 py-2 text-left outline-none transition-colors hover:bg-[#47cdd0]/10 focus-visible:bg-[#47cdd0]/10"
-                            >
-                              <GroupLogo group={group} />
-                              <span className="truncate text-sm text-foreground">{group.name}</span>
-                            </button>
-                          </li>
-                        ))}
-                        {groups && !exact && (
-                          <li>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCompany(groupSearch.replace(/\s+/g, " ").trim());
-                                setSenderChoice(undefined);
-                                setGroupSearch("");
-                              }}
-                              className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm outline-none transition-colors hover:bg-[#47cdd0]/10 focus-visible:bg-[#47cdd0]/10"
-                            >
-                              <span className="grid size-9 shrink-0 place-items-center rounded-md border border-dashed border-[#c9dadd] text-muted-foreground" aria-hidden>
-                                <Building2 className="size-4" />
-                              </span>
-                              <span className="min-w-0">
-                                <span className="block truncate text-foreground">Usar “{groupSearch.trim()}”</span>
-                                <span className="block text-xs text-muted-foreground">Grupo que ainda não está no cadastro</span>
-                              </span>
-                            </button>
-                          </li>
-                        )}
-                      </ul>
-                    )}
-                  </div>
-                )}
+                <GroupPicker
+                  groups={groups}
+                  error={groupsError}
+                  value={company}
+                  onChange={(next) => {
+                    setCompany(next);
+                    setSenderChoice(undefined);
+                  }}
+                />
               </div>
             )}
 
@@ -465,5 +485,148 @@ export function AddGuestDialog({
         />
       )}
     </>
+  );
+}
+
+/**
+ * Editar dados de um convite (só quem gerencia): nome, tipo, grupo, WhatsApp, e-mail e, para quem já confirmou com
+ * convidado, o nome do acompanhante. Serve para a reserva que virou pessoa (ex.: "Girotto") e para corrigir cadastro.
+ */
+export function EditGuestDialog({
+  invite,
+  busy,
+  onClose,
+  onSave,
+}: {
+  invite: BoardInvite;
+  busy: boolean;
+  onClose: () => void;
+  /** Devolve a mensagem de erro do servidor, ou null quando deu certo. */
+  onSave: (edit: GuestEdit) => Promise<string | null>;
+}) {
+  const fieldId = useId();
+  const { groups, error: groupsError } = useClientGroups();
+  const [guestType, setGuestType] = useState<GuestEdit["guestType"]>(invite.consultant ? "parceiro" : "cliente");
+  const [name, setName] = useState(invite.name);
+  const [company, setCompany] = useState<string | null>(invite.company);
+  const [phone, setPhone] = useState(invite.phone.display ?? "");
+  const [email, setEmail] = useState(invite.email ?? "");
+  const withCompanion = invite.attending === true && invite.plusOne;
+  const [plusOneName, setPlusOneName] = useState(invite.plusOneName ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const client = guestType === "cliente";
+  const edit: GuestEdit = {
+    guestType,
+    name: name.replace(/\s+/g, " ").trim(),
+    company: client ? company : null,
+    email: email.trim().toLowerCase() || null,
+    phone: phone.trim() || null,
+    ...(withCompanion ? { plusOneName: plusOneName.replace(/\s+/g, " ").trim() || null } : {}),
+  };
+  const problem = guestEditProblem(edit);
+  const phoneInvalid = Boolean(edit.phone) && classifyPhone(edit.phone).kind !== "celular";
+  const phoneSuggestion = phoneInvalid ? suggestMobile(edit.phone) : null;
+
+  const save = async () => {
+    if (problem || busy) return;
+    setError(null);
+    const message = await onSave(edit);
+    if (message) setError(message);
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className={cn(DIALOG, "sm:max-w-xl")}>
+        <div className={HEADER}>
+          <DialogTitle className="flex items-center gap-2 text-base">
+            <Pencil className="size-4 text-[#3e84a8]" aria-hidden />
+            Editar dados de {invite.firstName}
+          </DialogTitle>
+          <DialogDescription className="text-sm">O link do convite continua o mesmo. A mudança fica anotada no histórico do evento.</DialogDescription>
+        </div>
+
+        <form
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="Tipo de convidado">
+            <TypeOption icon={Building2} title="Cliente" hint="De um grupo do cadastro" active={client} onClick={() => setGuestType("cliente")} />
+            <TypeOption icon={Handshake} title="Consultor parceiro" hint="De fora do escritório, sem grupo" active={!client} onClick={() => setGuestType("parceiro")} />
+          </div>
+
+          {client && (
+            <div className="space-y-2">
+              <p className={LABEL}>Grupo</p>
+              <GroupPicker groups={groups} error={groupsError} value={company} onChange={setCompany} />
+            </div>
+          )}
+
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label htmlFor={`${fieldId}-nome`} className={LABEL}>
+                {client ? "Nome completo" : "Nome"}
+              </label>
+              <Input id={`${fieldId}-nome`} value={name} onChange={(event) => setName(event.target.value)} maxLength={80} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor={`${fieldId}-whats`} className={LABEL}>
+                  WhatsApp
+                </label>
+                <Input id={`${fieldId}-whats`} type="tel" inputMode="tel" value={phone} onChange={(event) => setPhone(event.target.value)} maxLength={30} placeholder="(19) 91234-5678" aria-invalid={phoneInvalid} />
+                {phoneSuggestion ? (
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-destructive">
+                    Parece faltar o 9.
+                    <button
+                      type="button"
+                      onClick={() => setPhone(phoneSuggestion)}
+                      className="rounded-full border border-[#dce9eb] bg-white px-2 py-0.5 font-medium text-[#285f7a] outline-none hover:border-[#47cdd0]/70 focus-visible:ring-[3px] focus-visible:ring-[#47cdd0]/40"
+                    >
+                      Usar {phoneSuggestion}
+                    </button>
+                  </p>
+                ) : phoneInvalid ? (
+                  <p className="text-xs text-destructive">Informe o celular com DDD.</p>
+                ) : null}
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor={`${fieldId}-email`} className={LABEL}>
+                  E-mail <span className="font-normal normal-case">(opcional)</span>
+                </label>
+                <Input id={`${fieldId}-email`} type="email" inputMode="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={120} />
+              </div>
+            </div>
+            {withCompanion && (
+              <div className="space-y-1.5">
+                <label htmlFor={`${fieldId}-acomp`} className={LABEL}>
+                  Nome do acompanhante
+                </label>
+                <Input id={`${fieldId}-acomp`} value={plusOneName} onChange={(event) => setPlusOneName(event.target.value)} maxLength={80} placeholder="Nome e sobrenome" />
+              </div>
+            )}
+          </div>
+          <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+        </form>
+
+        <div className={FOOTER}>
+          {error && (
+            <p className="mr-auto text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+          <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>
+            Cancelar
+          </Button>
+          <Button size="sm" onClick={() => void save()} disabled={Boolean(problem) || busy} title={problem ?? undefined}>
+            {busy ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Check className="size-4" aria-hidden />}
+            Salvar
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

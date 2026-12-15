@@ -15,11 +15,13 @@ import {
   buildHeadcountPeople,
   computeHeadcount,
   dietarySummary,
+  guestEditProblem,
   isInviteToken,
   newGuestProblem,
   parseDietaryChoice,
   type BoardAction,
   type ClientGroupOption,
+  type GuestEdit,
   type NewGuest,
   type BoardInvite,
   type BoardPerson,
@@ -533,6 +535,23 @@ export function parseBoardAction(body: unknown): BoardAction | null {
       }
       return { action: "add_guest", guest };
     }
+    case "edit_guest": {
+      const raw = (input.edit ?? {}) as Record<string, unknown>;
+      const text = (value: unknown, max: number) =>
+        typeof value === "string" && value.trim() ? value.replace(/\s+/g, " ").trim().slice(0, max) : null;
+      const guestType = raw.guestType === "parceiro" ? "parceiro" : raw.guestType === "cliente" ? "cliente" : null;
+      if (!inviteId || !guestType) return null;
+      const phone = text(raw.phone, 30);
+      const edit: GuestEdit = {
+        guestType,
+        name: text(raw.name, 80) ?? "",
+        company: guestType === "cliente" ? text(raw.company, 120) : null,
+        email: text(raw.email, 120)?.toLowerCase() ?? null,
+        phone: phone ? (classifyPhone(phone).display ?? phone) : null,
+      };
+      if (raw.plusOneName !== undefined) edit.plusOneName = text(raw.plusOneName, 80);
+      return { action: "edit_guest", inviteId, edit };
+    }
     case "set_plus_one_allowed":
       return inviteId && typeof input.allowed === "boolean" ? { action: "set_plus_one_allowed", inviteId, allowed: input.allowed } : null;
     case "set_deadline": {
@@ -636,6 +655,56 @@ async function addGuest(db: SupabaseClient, viewer: RsvpViewer, guest: NewGuest)
   if (historyError) console.error(`[${LOG}] histórico add_guest:`, historyError);
 }
 
+/** Corrige os dados de um convite (só quem gerencia): nome, tipo, grupo, contato e nome do acompanhante. */
+async function editGuest(db: SupabaseClient, viewer: RsvpViewer, inviteId: string, edit: GuestEdit): Promise<void> {
+  if (!isManager(viewer)) fail("Só quem gerencia os convites edita os dados.", 403, "FORBIDDEN");
+  const problem = guestEditProblem(edit);
+  if (problem) fail(problem, 400, "INVALID");
+  const { data: current } = await db
+    .from("event_invites")
+    .select("id, name, guest_type, company, email, phone, notes, plus_one, plus_one_name")
+    .eq("id", inviteId)
+    .eq("event_id", EVENT_ID)
+    .in("guest_type", INVITE_GUEST_TYPES)
+    .maybeSingle();
+  if (!current) fail("Convite não encontrado.", 404, "NOT_FOUND");
+
+  const { data: others, error: othersError } = await db.from("event_invites").select("id, name, company, phone").eq("event_id", EVENT_ID).neq("id", current.id);
+  if (othersError) fail("Não foi possível conferir a lista de convidados.", 500, "QUERY_FAILED");
+  const name = normalizeName(edit.name);
+  const digits = (edit.phone ?? "").replace(/\D/g, "");
+  const twin = (others ?? []).find(
+    (row) => normalizeName((row.name as string | null) ?? "") === name || (digits.length >= 10 && ((row.phone as string | null) ?? "").replace(/\D/g, "").endsWith(digits))
+  );
+  if (twin) fail(`${twin.name as string}${twin.company ? ` (${twin.company as string})` : ""} já está na lista com esse nome ou telefone.`, 409, "DUPLICATE");
+
+  const before = [current.name as string, (current.company as string | null) ?? null].filter(Boolean).join(", ");
+  const day = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+  const update: Record<string, unknown> = {
+    guest_type: edit.guestType,
+    name: edit.name,
+    company: edit.company,
+    email: edit.email,
+    phone: edit.phone,
+    notes: `${(current.notes as string | null) ?? ""}\nDados editados por ${viewer.name || "alguém do escritório"} em ${day} (antes: ${before}).`.trim(),
+    updated_at: new Date().toISOString(),
+  };
+  if (edit.plusOneName !== undefined && current.plus_one === true) update.plus_one_name = edit.plusOneName;
+  const { error } = await db.from("event_invites").update(update).eq("id", current.id);
+  if (error) {
+    console.error(`[${LOG}] edit_guest:`, error);
+    fail("Não foi possível salvar. Tente de novo.", 500, "SAVE_FAILED");
+  }
+  const { error: historyError } = await db.from("event_history").insert({
+    event_id: EVENT_ID,
+    action_type: "convidado",
+    action_label: `Dados do convidado editados: ${before} → ${[edit.name, edit.company].filter(Boolean).join(", ")}`,
+    payload: { invite_id: current.id, antes: before, depois: edit.name, via: "tela de convites" },
+    actor_user_id: viewer.profileId,
+  });
+  if (historyError) console.error(`[${LOG}] histórico edit_guest:`, historyError);
+}
+
 /** Grupos do cadastro de clientes, com a logo do ICP, para escolher ao incluir um convidado (só quem gerencia). */
 export async function listClientGroups(): Promise<ClientGroupOption[]> {
   const db = rsvpAdminClient();
@@ -657,6 +726,8 @@ export async function applyBoardAction(action: BoardAction): Promise<ConvitesBoa
 
   if (action.action === "add_guest") {
     await addGuest(db, viewer, action.guest);
+  } else if (action.action === "edit_guest") {
+    await editGuest(db, viewer, action.inviteId, action.edit);
   } else if (action.action === "set_plus_one_allowed") {
     if (!isManager(viewer)) fail("Só quem gerencia os convites libera ou tira o acompanhante.", 403, "FORBIDDEN");
     const { data: current } = await db

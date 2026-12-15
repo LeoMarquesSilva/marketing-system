@@ -492,8 +492,29 @@ export function newGuestProblem(guest: NewGuest): string | null {
   return null;
 }
 
+/** Correção dos dados de um convite (quem gerencia): ex.: reserva que virou pessoa, cliente que é consultor. */
+export interface GuestEdit {
+  guestType: "cliente" | "parceiro";
+  name: string;
+  company: string | null;
+  email: string | null;
+  /** null: sem celular; o número é conferido como no "Incluir convidado". */
+  phone: string | null;
+  /** Nome do acompanhante de quem já confirmou com convidado (undefined: não mexe). */
+  plusOneName?: string | null;
+}
+
+export function guestEditProblem(edit: GuestEdit): string | null {
+  if (edit.name.trim().length < 2) return "Informe o nome do convidado.";
+  if (edit.guestType === "cliente" && !edit.company?.trim()) return "Escolha o grupo do cliente.";
+  if (edit.phone && classifyPhone(edit.phone).kind !== "celular") return "Informe o WhatsApp com DDD, como (19) 91234-5678.";
+  if (edit.email && !EMAIL_PATTERN.test(edit.email)) return "Confira o e-mail.";
+  return null;
+}
+
 export type BoardAction =
   | { action: "add_guest"; guest: NewGuest }
+  | { action: "edit_guest"; inviteId: string; edit: GuestEdit }
   /** Libera ou tira o acompanhante de um convite (só quem gerencia). */
   | { action: "set_plus_one_allowed"; inviteId: string; allowed: boolean }
   | { action: "mark_sent"; inviteId: string; channel: SentChannel }

@@ -72,7 +72,7 @@ export async function saveOpenLinkAnswer(token: string, answer: OpenLinkAnswer):
   const marker = openLinkMarker(link.key);
   const { data: existing, error: listError } = await db
     .from("event_invites")
-    .select("id, name, notes")
+    .select("id, name, notes, phone, plus_one, plus_one_name, plus_one_allowed, dietary_info")
     .eq("event_id", EVENT_ID)
     .like("notes", `%${marker}%`);
   if (listError) {
@@ -84,15 +84,19 @@ export async function saveOpenLinkAnswer(token: string, answer: OpenLinkAnswer):
     fail(`A lista deste convite já está completa. Fale com ${firstNameOf(link.hostName)}.`, 409, "FULL");
   }
   const now = new Date().toISOString();
+  // O link não pergunta por acompanhante, mas a equipe pode ter incluído um depois (ex.: Felipe Girotto Rocha):
+  // se a pessoa responder de novo e continuar indo, o acompanhante (e o telefone, se ela não mandar outro) ficam.
+  const keepCompanion = Boolean(same && answer.attending && same.plus_one_allowed === true && same.plus_one === true);
+  const companionDietary = keepCompanion ? ((same?.dietary_info as { plusOne?: unknown } | null)?.plusOne ?? null) : null;
   const fields = {
     name: answer.name,
-    phone: answer.phone,
+    phone: answer.phone ?? ((same?.phone as string | null | undefined) ?? null),
     confirmation_status: answer.attending ? "confirmado" : "recusado",
     responded_at: now,
-    plus_one: false,
-    plus_one_name: null,
-    plus_one_allowed: false,
-    dietary_info: answer.attending ? { guest: answer.dietary, plusOne: null } : null,
+    plus_one: keepCompanion,
+    plus_one_name: keepCompanion ? ((same?.plus_one_name as string | null) ?? null) : null,
+    plus_one_allowed: same ? same.plus_one_allowed === true : false,
+    dietary_info: answer.attending ? { guest: answer.dietary, plusOne: companionDietary } : null,
     dietary_restrictions: answer.attending ? dietarySummary(answer.dietary, null) : null,
     updated_at: now,
   };

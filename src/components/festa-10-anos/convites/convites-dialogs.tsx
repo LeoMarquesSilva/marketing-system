@@ -81,6 +81,7 @@ export function InviteDialog({
   onSendWhatsapp,
   onAct,
   onChangeSender,
+  onEdit,
 }: {
   invite: BoardInvite;
   board: ConvitesBoard;
@@ -89,6 +90,8 @@ export function InviteDialog({
   onSendWhatsapp: () => void;
   onAct: (action: BoardAction, success?: string) => Promise<boolean>;
   onChangeSender: () => void;
+  /** Editar nome, tipo, grupo, contato e acompanhante (só quem gerencia). */
+  onEdit?: () => void;
 }) {
   const [copied, setCopied] = useState<"msg" | "link" | null>(null);
   const [editingPhone, setEditingPhone] = useState(false);
@@ -389,6 +392,12 @@ export function InviteDialog({
           >
             {invite.sentAt ? "Desfazer envio" : "Marcar como enviado"}
           </Button>
+          {onEdit && board.manager && !board.preview && (
+            <Button variant="outline" size="sm" onClick={onEdit} disabled={busy}>
+              <Pencil className="size-4" aria-hidden />
+              Editar dados
+            </Button>
+          )}
           <Button variant="outline" size="sm" asChild>
             <a href={`${invitePath(invite.token)}?previa=1`} target="_blank" rel="noreferrer">
               <ExternalLink className="size-4" aria-hidden />
