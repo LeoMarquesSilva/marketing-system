@@ -1057,6 +1057,19 @@ export function ciDaPastaQueJaExistia(pedido: PedidoDeAbertura | undefined): str
   return achado ? achado[1] : null;
 }
 
+/**
+ * Em que pé está a abertura de verdade mais nova da publicação (os pedidos vêm do mais novo para o mais antigo): o
+ * robô ainda está abrindo, ou terminou com uma CI (a que ele abriu ou a que o processo já tinha). Sem pedido de
+ * verdade, ou com erro, nenhum dos dois: a publicação segue sem pasta, como sempre.
+ */
+export function pastaDaAberturaReal(pedidos: PedidoDeAbertura[]): { ci: string; pedido: PedidoDeAbertura } | "abrindo" | null {
+  const real = pedidos.find((pedido) => !pedido.simulado);
+  if (!real) return null;
+  if (NA_FILA_DO_ROBO.has(real.status)) return "abrindo";
+  const ci = ciDaPastaAberta(real) ?? ciDaPastaQueJaExistia(real);
+  return ci ? { ci, pedido: real } : null;
+}
+
 export type SituacaoDaAberturaReal = { pode: true } | { pode: false; motivo: string; conferirNoVios?: true };
 
 /**

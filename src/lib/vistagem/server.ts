@@ -705,16 +705,12 @@ export async function revisarDuplicidade(id: string, resultado: DuplicidadeResul
 // Triagem com o SIOE
 // ---------------------------------------------------------------------------
 
-function camposDaTriagem(resultado: ReturnType<typeof triar>) {
-  const pasta = resultado.pasta;
+/** O que a publicação guarda da pasta dela no VIOS. O grupo fica de fora: na triagem, a controladoria pode trocá-lo. */
+export function camposDaPasta(pasta: PastaSioe | null) {
   return {
-    status: resultado.status,
-    pendencia: resultado.pendencia,
-    motivo_descarte: resultado.motivoDescarte,
     pasta_ci: pasta?.ci ?? null,
     pasta_vinculo: pasta?.vinculo ?? null,
     cliente: pasta?.cliente ?? null,
-    grupo_cliente: pasta?.grupoCliente ?? null,
     area_processo: pasta?.area ?? null,
     advogado_responsavel: pasta?.advogadoResponsavel ?? null,
     situacao_processo: pasta?.situacao ?? null,
@@ -723,6 +719,16 @@ function camposDaTriagem(resultado: ReturnType<typeof triar>) {
     valor_acao: pasta?.valorAcao ?? null,
     valor_acao_atualizado: pasta?.valorAcaoAtualizado ?? null,
     etiquetas: pasta?.etiquetas ?? null,
+  };
+}
+
+function camposDaTriagem(resultado: ReturnType<typeof triar>) {
+  return {
+    status: resultado.status,
+    pendencia: resultado.pendencia,
+    motivo_descarte: resultado.motivoDescarte,
+    ...camposDaPasta(resultado.pasta),
+    grupo_cliente: resultado.pasta?.grupoCliente ?? null,
     escritorio_responsavel: resultado.escritorio,
     demanda_risco: resultado.demandaRisco,
     pastas_candidatas: resultado.candidatas,

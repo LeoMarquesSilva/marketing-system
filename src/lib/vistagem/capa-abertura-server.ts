@@ -13,6 +13,7 @@ import {
   lerCnj,
   listasDasPastas,
   montarCapa,
+  pastaDaAberturaReal,
   pastaDaCapaAberta,
   situacaoDaAberturaReal,
   problemasParaOVios,
@@ -46,9 +47,10 @@ import {
 import { lerConfiguracoes } from "./configuracoes-server";
 import { criarCalendario } from "./dias-uteis";
 import { carregarFeriados } from "./feriados";
-import { admin, falhou, hojeEmSaoPaulo } from "./server";
+import { admin, camposDaPasta, falhou, hojeEmSaoPaulo } from "./server";
 import { buscarPastasDoGrupo, buscarPastasPorCnj, carregarTodasAsPastas, documentoDoCliente } from "./sioe";
-import { escritorioDaAreaDoProcesso, pastaAtiva } from "./triagem";
+import { escritorioDaAreaDoProcesso, pastaAtiva, type PastaSioe } from "./triagem";
+import { ehStatusQueEsperaAPasta } from "./pastas-abertas";
 import type { SugestaoTriagem } from "./sugestao-triagem";
 
 /** Chave pública do DataJud, publicada pelo CNJ em datajud-wiki.cnj.jus.br/api-publica/acesso (pode mudar: DATAJUD_API_KEY). */
@@ -495,6 +497,43 @@ async function registrarPastaAberta(id: string, pedido: PedidoDeAbertura): Promi
     if (erroPasta) falhou("gravar a pasta aberta na publicação", erroPasta);
   }
   return marcar({ ci, naTriagem: true, liberada: false });
+}
+
+/**
+ * A publicação liberada na Triagem Manual sem pasta enquanto o robô ainda a abria (07/12/2026: 4186345-98 e
+ * 4184585-17): a CI ficava só na fila dele, e a Conferência criava outro pedido de abertura na Central. Enquanto ela
+ * espera a vistagem ou a conferência, a pasta que o robô abriu (ou achou) entra nela, com os dados do SIOE ou, até a
+ * cópia da madrugada, os da capa; o escritório, o grupo e o risco que a controladoria informou ficam como estão.
+ *
+ * Devolve os campos gravados, "abrindo" enquanto o robô não termina, ou null quando não há pasta a pôr.
+ */
+export async function pastaAbertaDepoisDeLiberar(publicacao: {
+  id: string;
+  status: string;
+  pasta_ci: string | null;
+  grupo_cliente: string | null;
+}): Promise<(ReturnType<typeof camposDaPasta> & { pendencia: null; pastas_candidatas: PastaSioe[] }) | "abrindo" | null> {
+  if (publicacao.pasta_ci || !ehStatusQueEsperaAPasta(publicacao.status)) return null;
+  const aberta = pastaDaAberturaReal(await aberturasDaPublicacao(publicacao.id));
+  if (!aberta || aberta === "abrindo") return aberta;
+  const { capa } = aberta.pedido;
+  if (!capa) return null;
+  const cnj = lerCnj(capa.cnj ?? "");
+  const noSioe = cnj ? ((await buscarPastasPorCnj([cnj.digitos]).catch(() => null))?.get(cnj.digitos) ?? []).find((item) => item.ci === aberta.ci) : undefined;
+  const pasta = noSioe ?? pastaDaCapaAberta(aberta.ci, capa, publicacao.grupo_cliente);
+  const campos = { ...camposDaPasta(pasta), pendencia: null, pastas_candidatas: [pasta] };
+  const { data, error } = await admin()
+    .from("vistagem_publicacoes")
+    .update(campos)
+    .eq("id", publicacao.id)
+    .eq("status", publicacao.status)
+    .is("pasta_ci", null)
+    .select("id")
+    .maybeSingle();
+  if (error) falhou("gravar na publicação a pasta que o robô abriu", error);
+  if (!data) throw new VistagemError("A publicação foi alterada por outra pessoa. Recarregue a página.", 409);
+  console.info("[vistagem] pasta aberta pelo robô depois da liberação:", publicacao.id, "CI", aberta.ci);
+  return campos;
 }
 
 /**

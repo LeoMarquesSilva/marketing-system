@@ -48,6 +48,12 @@ describe("pastas que o robô abriu", () => {
     expect(pastaAberta(linha, null, new Map())?.semAPasta).toBe(false);
   });
 
+  it("não avisa enquanto a publicação espera a vistagem ou a conferência sem pasta: a CI entra sozinha", () => {
+    expect(pastaAberta(linha, { ...publicacao, status: "juridico_vistar", pastaCi: null }, new Map())?.semAPasta).toBe(false);
+    expect(pastaAberta(linha, { ...publicacao, status: "controladoria_vistar", pastaCi: null }, new Map())?.semAPasta).toBe(false);
+    expect(pastaAberta(linha, { ...publicacao, status: "juridico_vistar", pastaCi: "99999" }, new Map())?.semAPasta).toBe(true);
+  });
+
   it("sem a CI da pasta ou sem a publicação não entra", () => {
     expect(pastaAberta({ ...linha, ci: null }, publicacao, new Map())).toBeNull();
     expect(pastaAberta({ ...linha, publicacao: null }, publicacao, new Map())).toBeNull();

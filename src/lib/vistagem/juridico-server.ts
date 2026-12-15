@@ -31,6 +31,7 @@ import { CHECK_AUTOMATICO, CONFERENCIA_AUTOMATICA, foiCheckAutomatico, foiConfer
 import { registrarNoBkpSemFalhar } from "./bkp-sioe-server";
 import { diaEmSaoPaulo } from "./resumo-sla";
 import { vaiParaCentral } from "./central";
+import { pastaAbertaDepoisDeLiberar } from "./capa-abertura-server";
 import { enviarParaCentral } from "./central-server";
 import {
   cienciaDosAgendamentos,
@@ -621,6 +622,11 @@ function dadosDaPasta(pasta: PastaSioe): Partial<PublicacaoComArea> {
   };
 }
 
+/** Sem pasta no VIOS: validada assim, vai à Central. */
+function semPasta(publicacao: Pick<PublicacaoComArea, "pasta_ci" | "pendencia">): boolean {
+  return vaiParaCentral({ pastaCi: publicacao.pasta_ci, pendencia: publicacao.pendencia });
+}
+
 /** Publicação com o teor completo, as tarefas já vinculadas e a lista travada da área. */
 export async function obterVistagem(
   id: string,
@@ -631,6 +637,14 @@ export async function obterVistagem(
   const [carregada, agendamentos] = await Promise.all([carregarPublicacao(id), agendamentosPorPublicacao([id])]);
   const publicacao = previa ? await comPrevia(carregada, previa, areasDoUsuario) : carregada;
   if (!previa) garantirArea(publicacao, areasDoUsuario, veRisco);
+  // Liberada sem pasta enquanto o robô a abria: com a abertura terminada, a vistagem já sai com a CI.
+  if (!previa && publicacao.status === "juridico_vistar" && semPasta(publicacao)) {
+    const aberta = await pastaAbertaDepoisDeLiberar(publicacao).catch((erro: unknown) => {
+      console.error("[vistagem] pasta aberta depois da liberação", erro instanceof Error ? erro.message : erro);
+      return null;
+    });
+    if (aberta && aberta !== "abrindo") Object.assign(publicacao, aberta);
+  }
   // A área da pasta pode ter mudado no VIOS depois da triagem: a lista de tarefas e o fluxo seguem a atual.
   if (!previa && publicacao.status === "juridico_vistar") Object.assign(publicacao, await comAreaAtualDaPasta(publicacao));
   let catalogoErro: string | null = null;
@@ -1670,6 +1684,12 @@ export async function validarVistagem(id: string, authUserId: string | null): Pr
     .order("ordem", { ascending: true });
   if (error) falhou("carregar as tarefas para envio", error);
   if (!data?.length) throw new VistagemError("Nenhuma tarefa para enviar.", 422);
+  // Sem pasta, mas com o robô abrindo uma (ou que já abriu): as tarefas vão nela, e não num pedido novo na Central.
+  if (semPasta(publicacao)) {
+    const aberta = await pastaAbertaDepoisDeLiberar(publicacao);
+    if (aberta === "abrindo") throw new VistagemError("O robô ainda está abrindo a pasta deste processo no VIOS. Valide de novo em alguns minutos.", 409);
+    if (aberta) Object.assign(publicacao, aberta);
+  }
   // A área da pasta mudou desde a vistagem: o fluxo no VIOS segue a atual, e a Ciência que ela não cria vai junto.
   const publicacaoAtual = await comAreaAtualDaPasta(publicacao);
   const { agendamentos: gravadas, trocadas } = await comTiposAtuais(publicacaoAtual, data as AgendamentoRow[]);
@@ -1679,7 +1699,7 @@ export async function validarVistagem(id: string, authUserId: string | null): Pr
   await conferirDatasDoFluxo(publicacao, agendamentos);
 
   // Sem pasta no VIOS o robô não tem onde agendar: validada, vira pedido de abertura de pasta na Central do SharePoint.
-  if (vaiParaCentral({ pastaCi: publicacao.pasta_ci, pendencia: publicacao.pendencia })) {
+  if (semPasta(publicacao)) {
     const { data: marcadaCentral, error: erroCentral } = await db
       .from("vistagem_publicacoes")
       .update({ status: "abertura_pasta", conferido_por: authUserId, conferido_em: new Date().toISOString() })

@@ -51,8 +51,16 @@ export interface PastaAberta {
   /** A ATUALIZAÇÃO DE CADASTRO que a pasta nova leva: o CI, a data e a situação no VIOS (da cópia da madrugada). */
   cadastro: { ci: string | null; data: string | null; situacao: string | null; erro: string | null } | null;
   publicacao: PublicacaoDaPastaAberta | null;
-  /** A publicação seguiu sem esta pasta: foi liberada antes de o robô terminar (ou com outra CI). */
+  /** A publicação seguiu sem esta pasta: foi à Central antes de o robô terminar, ou tem outra CI. */
   semAPasta: boolean;
+}
+
+/**
+ * Fora da Triagem Manual, mas ainda sem tarefa no robô: a pasta que ele abrir depois da liberação entra sozinha na
+ * publicação (`pastaAbertaDepoisDeLiberar`), ao abrir a vistagem ou ao validar na Conferência.
+ */
+export function ehStatusQueEsperaAPasta(status: string): boolean {
+  return status === "juridico_vistar" || status === "controladoria_vistar";
 }
 
 export const TAREFA_DO_CADASTRO = "ATUALIZAÇÃO DE CADASTRO";
@@ -98,7 +106,14 @@ export function pastaAberta(
     abertaEm: linha.atualizado_em ?? linha.criado_em,
     cadastro: cadastro ? { ...cadastro, situacao: cadastro.ci ? (situacaoNoVios.get(cadastro.ci) ?? null) : null } : null,
     publicacao,
-    semAPasta: Boolean(publicacao && publicacao.pastaCi !== ci && publicacao.status !== "descartada" && publicacao.status !== "duplicidade"),
+    semAPasta: Boolean(
+      publicacao &&
+        publicacao.pastaCi !== ci &&
+        publicacao.status !== "descartada" &&
+        publicacao.status !== "duplicidade" &&
+        // Ainda sem pasta, na vistagem ou na conferência: a CI entra sozinha.
+        (publicacao.pastaCi || !ehStatusQueEsperaAPasta(publicacao.status))
+    ),
   };
 }
 
