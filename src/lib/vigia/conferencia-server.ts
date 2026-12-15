@@ -30,12 +30,13 @@ import {
 import { abrirRodada, avisarRodadaComErro, emLotes, fecharRodada, registrarInconsistencias, semChamado, todasAsLinhas } from "./registro-server";
 
 /**
- * O agente diário (pedido de 15/12/2026): lê o que foi mandado agendar nos últimos 45 dias, confere no VIOS (a cópia do
+ * O agente diário (pedido de 15/12/2026): lê o que foi mandado agendar nos últimos 7 dias, confere no VIOS (a cópia do
  * SAMA, relida de madrugada e ao meio-dia), abre um chamado no Responsum com as inconsistências novas e avisa no
  * WhatsApp. As regras estão em `conferencia.ts`.
  */
 
-const DIAS_CONFERIDOS = 45;
+/** Pelo dia em que a publicação foi liberada (ou entrou), e não só pela entrada: há as que demoram a sair da fila. */
+const DIAS_CONFERIDOS = 7;
 /** Cópia mais velha que isto não serve para dizer que falta tarefa no VIOS. */
 const COPIA_VALE_MS = 30 * 60 * 60_000;
 
@@ -118,7 +119,8 @@ async function lerLancamentos(desde: string, feriados: string[]): Promise<{ lanc
       db
         .from("vistagem_publicacoes")
         .select("id, numero_processo, status, pasta_ci, area_processo, agendamentos_cancelados, central_item_id, checado_por, data_publicacao, tribunal, djen_orgao")
-        .gte("created_at", desde)
+        // As que estão na Central do SharePoint entram todas: o que vale é o dia em que o pedido foi cumprido (abaixo).
+        .or(`created_at.gte.${desde},conferido_em.gte.${desde},status.eq.abertura_pasta`)
         .in("status", TRAZ_AGENDAMENTO)
         .order("id")
         .range(de, ate)
@@ -194,7 +196,7 @@ async function lerLancamentos(desde: string, feriados: string[]): Promise<{ lanc
   }
   const aberturas = daCentral.flatMap((publicacao) => {
     const item = itens.get(String(publicacao.central_item_id));
-    return item ? [{ id: publicacao.id, processo: publicacao.numero_processo, area: publicacao.area_processo, situacao: item.status, linkVios: item.link_vios, feitoEm: item.feito_em }] : [];
+    return item?.feito_em && Date.parse(item.feito_em) >= Date.parse(desde) ? [{ id: publicacao.id, processo: publicacao.numero_processo, area: publicacao.area_processo, situacao: item.status, linkVios: item.link_vios, feitoEm: item.feito_em }] : [];
   });
   return { lancamentos, aberturas };
 }
