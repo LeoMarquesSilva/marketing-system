@@ -1,4 +1,4 @@
-import type { PrazoAntigo, Quadro } from "./tipos";
+import { cumpridoAntes, type PrazoAntigo, type Quadro } from "./tipos";
 
 /** Uma tarefa do VIOS pela cópia do SAMA (vios_tarefas). */
 export interface TarefaVios {
@@ -103,7 +103,7 @@ export function linhaDoVios(protocolar: TarefaVios, porCi: ReadonlyMap<string, T
 }
 
 /**
- * As listas do dia. D-1: Protocolar com data de hoje que não foi cancelado (o já protocolado entra, como na planilha).
+ * As listas do dia. D-1: Protocolar com data de hoje que não foi cancelado nem protocolado antes (o protocolado hoje entra).
  * FATAIS: Protocolar com data anterior e ainda aberto.
  */
 export function montarListas(dia: string, protocolares: TarefaVios[], porCi: ReadonlyMap<string, TarefaVios>): { linhas: LinhaNova[]; antigos: PrazoAntigo[] } {
@@ -114,8 +114,9 @@ export function montarListas(dia: string, protocolares: TarefaVios[], porCi: Rea
     const data = t.data_para_conclusao;
     if (!data || data > dia || t.tarefa !== PROTOCOLAR) continue;
     if (data === dia) {
-      if (t.vios_status === "Cancelada") continue;
-      linhas.push({ ...linhaDoVios(t, porCi), dia, quadro: "d1", data_tarefa: data });
+      const linha = linhaDoVios(t, porCi);
+      if (t.vios_status === "Cancelada" || cumpridoAntes({ dia, quadro: "d1", viosProtocoladoEm: linha.vios_protocolado_em })) continue;
+      linhas.push({ ...linha, dia, quadro: "d1", data_tarefa: data });
     } else if (t.vios_status === "Aberta") {
       if (data < limite) antigos.push({ ci: t.ci, data, tarefa: t.tarefa_pai, carteira: t.grupo_cliente });
       else linhas.push({ ...linhaDoVios(t, porCi), dia, quadro: "fatal", data_tarefa: data });

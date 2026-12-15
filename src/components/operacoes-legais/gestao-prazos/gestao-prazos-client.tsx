@@ -5,7 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import { CalendarCheck, CircleCheck, CircleDashed, Download, LoaderCircle, RefreshCw, Send, TimerOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { hojeEmBrasilia } from "@/lib/audiencias/agenda";
-import { paraPrazo, pendente, semPreenchimento, type CampoEditavel, type ListaDoDia, type PrazoDoDia, type Quadro } from "@/lib/gestao-prazos/tipos";
+import { cumpridoAntes, emOrdem, paraPrazo, pendente, semPreenchimento, type CampoEditavel, type ListaDoDia, type PrazoDoDia, type Quadro } from "@/lib/gestao-prazos/tipos";
 import { cn } from "@/lib/utils";
 import { chaveNome } from "@/lib/vistagem/agendamento";
 import { CiDoVios } from "../pauta/comum";
@@ -101,6 +101,7 @@ function Gestao() {
     for (const [chave, { campo, valor }] of gravando.current) if (chave.startsWith(`${prazo.id}:`)) linha = { ...linha, [campo]: valor };
     setDados((atual) => {
       if (!atual || atual.dia !== prazo.dia) return atual;
+      if (cumpridoAntes(linha)) return { ...atual, prazos: atual.prazos.filter((p) => p.id !== prazo.id) };
       const existe = atual.prazos.some((p) => p.id === prazo.id);
       return { ...atual, prazos: existe ? atual.prazos.map((p) => (p.id === prazo.id ? linha : p)) : [...atual.prazos, linha] };
     });
@@ -180,7 +181,7 @@ function Gestao() {
     }
   }
 
-  const prazos = useMemo(() => dados?.prazos ?? [], [dados]);
+  const prazos = useMemo(() => emOrdem(dados?.prazos ?? []), [dados]);
   const fotos = dados?.fotos;
 
   const pessoas = useMemo<OpcaoSeletor[]>(() => {
@@ -351,7 +352,7 @@ const TEXTO: Record<Quadro, { titulo: string; descricao: (dia: string) => string
     vazio: "Nenhum prazo passou da data de protocolar.",
     faixa: "bg-red-700",
   },
-  d1: { titulo: "D-1", descricao: (dia) => `Protocolar em ${diaMes(dia)}.`, vazio: "Nenhum prazo para protocolar neste dia.", faixa: "bg-[#6f2a68]" },
+  d1: { titulo: "D-1", descricao: (dia) => `Protocolar em ${diaMes(dia)}, sem os que já foram protocolados antes.`, vazio: "Nenhum prazo para protocolar neste dia.", faixa: "bg-[#6f2a68]" },
 };
 
 function QuadroDePrazos({

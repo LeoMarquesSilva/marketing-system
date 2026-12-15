@@ -24,11 +24,12 @@ describe("montarListas", () => {
     expect(linhas.map((l) => [l.ci, l.quadro])).toEqual([["10", "d1"], ["20", "fatal"]]);
   });
 
-  it("D-1 já protocolado entra; cancelado, concluído atrasado e data futura não", () => {
+  it("D-1 protocolado hoje entra; protocolado antes, cancelado, concluído atrasado e data futura não", () => {
     const { linhas } = montarListas(
       "2026-12-14",
       [
-        t({ ci: "10", vios_status: "Concluída", data_conclusao: "2026-12-12" }),
+        t({ ci: "10", vios_status: "Concluída", data_conclusao: "2026-12-14" }),
+        t({ ci: "9", vios_status: "Concluída", data_conclusao: "2026-12-11" }),
         t({ ci: "11", vios_status: "Cancelada" }),
         t({ ci: "12", data_para_conclusao: "2026-12-11", vios_status: "Concluída" }),
         t({ ci: "13", data_para_conclusao: "2026-12-15" }),
@@ -36,7 +37,7 @@ describe("montarListas", () => {
       mapa()
     );
     expect(linhas.map((l) => l.ci)).toEqual(["10"]);
-    expect(linhas[0].vios_protocolado_em).toBe("2026-12-12");
+    expect(linhas[0].vios_protocolado_em).toBe("2026-12-14");
   });
 
   it("aberto há mais de 30 dias vai para o aviso, não para a lista", () => {

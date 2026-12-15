@@ -1,6 +1,6 @@
 import type { CellObject, CellStyle, WorkBook, WorkSheet } from "xlsx-js-style";
 import * as XLSX from "xlsx-js-style";
-import { rotuloReagendado, type PrazoDoDia, type Quadro } from "./tipos";
+import { emOrdem, rotuloReagendado, type PrazoDoDia, type Quadro } from "./tipos";
 
 /**
  * Excel do mês no mesmo desenho da planilha "FATAIS e D-1": uma aba por dia ("01", "02"…), a faixa vermelha dos FATAIS, a
@@ -83,7 +83,7 @@ function aba(prazos: PrazoDoDia[]): WorkSheet {
     COLUNAS.forEach((c, i) => por(i, { t: "s", v: c.soFatal && tipo === "d1" ? "" : c.rotulo, s: cabecalho(c) }));
     alturas[linha] = { hpt: 32 };
     linha++;
-    for (const p of prazos.filter((x) => x.quadro === tipo)) {
+    for (const p of emOrdem(prazos.filter((x) => x.quadro === tipo))) {
       COLUNAS.forEach((c, i) => {
         const valor = c.soFatal && tipo === "d1" ? "" : c.valor(p);
         por(i, typeof valor === "number" ? { t: "n", v: valor, z: "dd/mm/yyyy", s: celula(p) } : { t: "s", v: valor, s: celula(p) });

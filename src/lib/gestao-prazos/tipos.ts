@@ -149,6 +149,24 @@ export function paraPrazo(l: Record<string, unknown>): PrazoDoDia {
   };
 }
 
+/** A ordem da planilha: alfabética por quem protocola e, na mesma pessoa, pela carteira, pela data e pela CI. */
+export function emOrdem(prazos: readonly PrazoDoDia[]): PrazoDoDia[] {
+  const quem = (p: PrazoDoDia) => p.responsaveisProtocolo.join(", ");
+  return [...prazos].sort(
+    (a, b) =>
+      Number(!quem(a)) - Number(!quem(b)) ||
+      quem(a).localeCompare(quem(b), "pt-BR") ||
+      (a.carteira ?? "").localeCompare(b.carteira ?? "", "pt-BR") ||
+      a.dataTarefa.localeCompare(b.dataTarefa) ||
+      a.ci.localeCompare(b.ci, "pt-BR", { numeric: true })
+  );
+}
+
+/** D-1 protocolado num dia anterior (baixa no VIOS): não entra na lista. O protocolado no próprio dia fica. */
+export function cumpridoAntes(p: Pick<PrazoDoDia, "dia" | "quadro" | "viosProtocoladoEm">): boolean {
+  return p.quadro === "d1" && p.viosProtocoladoEm !== null && p.viosProtocoladoEm < p.dia;
+}
+
 /** Ninguém do jurídico preencheu nada ainda. */
 export function semPreenchimento(p: PrazoDoDia): boolean {
   return p.enviado === null && p.revisado === null && p.protocolado === null && !p.reagendado;

@@ -12,6 +12,7 @@ import {
   LIMITE_TEXTO,
   COLUNA_DO_CAMPO,
   OPCOES_REAGENDADO,
+  cumpridoAntes,
   paraPrazo,
   type CampoEditavel,
   type ListaDoDia,
@@ -163,6 +164,7 @@ export async function lerDia(pedido: string | null, ator: Ator): Promise<ListaDo
   };
 }
 
+/** Os prazos da tela e do Excel. O D-1 que já estava na lista e aparece no VIOS como protocolado antes fica no banco, mas sai daqui. */
 async function prazosEntre(de: string, ate: string): Promise<PrazoDoDia[]> {
   const prazos: PrazoDoDia[] = [];
   for (let inicio = 0; ; inicio += 1000) {
@@ -177,7 +179,7 @@ async function prazosEntre(de: string, ate: string): Promise<PrazoDoDia[]> {
       .range(inicio, inicio + 999);
     if (error) falhou("ler os prazos", error);
     prazos.push(...(data as Record<string, unknown>[]).map(paraPrazo));
-    if (data.length < 1000) return prazos;
+    if (data.length < 1000) return prazos.filter((p) => !cumpridoAntes(p));
   }
 }
 
