@@ -1,62 +1,62 @@
 import "server-only";
 
-import { pedidoDaVistagem } from "@/lib/pastas/da-vistagem-server";
-import type { TarefaDoPedido } from "@/lib/pastas/tipos";
-import { paraDataVios } from "./agendamento";
 import { registrarNoBkpSemFalhar } from "./bkp-sioe-server";
-import type { PublicacaoParaCentral } from "./central";
+import { camposDaCentral, type PublicacaoParaCentral, type TarefaParaCentral } from "./central";
 import { VistagemError } from "./errors";
-import { admin, falhou } from "./server";
+import { carregarBaseDoFluxo, comFluxoPrevisto, type AreaDaPublicacao } from "./fluxo-previsto-server";
+import { admin, falhou, hojeEmSaoPaulo } from "./server";
+import { criarItemNaCentral } from "./sharepoint";
 import type { ResultadoCentral } from "./types";
 
 const COLUNAS =
-  "numero_processo, processo_sufixo, numero_processo_original, grupo_cliente, cliente, escritorio_responsavel, area_processo, demanda_risco, teor, observacao_vistagem, publicacao_esocial, sugestao_triagem, vistado_por, revistado_por, data_publicacao";
+  "numero_processo, processo_sufixo, numero_processo_original, grupo_cliente, cliente, escritorio_responsavel, area_processo, demanda_risco, teor, observacao_vistagem, publicacao_esocial, sugestao_triagem, vistado_por, revistado_por, data_publicacao, tribunal, djen_orgao, advogado_responsavel";
 
 const COLUNAS_TAREFA =
-  "id, ordem, tarefa_id, etiqueta, tarefa, data, data_fatal, dias_prazo, contagem_prazo, origem_prazo, hora, hora_fim, data_limite, responsavel, responsavel_id, revisor, revisor_id, observacao, fluxo_datas";
+  "id, ordem, tarefa_id, etiqueta, tarefa, data, data_fatal, dias_prazo, contagem_prazo, hora, hora_fim, responsavel, revisor, observacao, fluxo_datas";
 
 /** Duas chamadas ao mesmo tempo (a tela e o cron) não criam dois itens: a segunda espera este intervalo. */
 const INTERVALO_ENTRE_TENTATIVAS_MS = 2 * 60_000;
 
-type LinhaDaPublicacao = PublicacaoParaCentral & {
-  area_processo: string | null;
-  vistado_por: string | null;
-  revistado_por: string | null;
-  /** Conta o prazo marcado no calendário (regra da insolvência). */
-  data_publicacao: string | null;
-};
+/** Os campos de `AreaDaPublicacao` contam o prazo e dizem quem fica com a Ciência, como na Conferência. */
+type LinhaDaPublicacao = PublicacaoParaCentral & AreaDaPublicacao & { vistado_por: string | null; revistado_por: string | null };
 
-type LinhaDaTarefa = Record<string, unknown>;
+type LinhaDaTarefa = TarefaParaCentral & { id: string; ordem: number; tarefa_id: string | null };
 
-/** A tarefa como a Vistagem gravou, no formato do pedido (o robô lança na pasta). */
-function tarefaDoPedido(linha: LinhaDaTarefa): TarefaDoPedido {
-  const texto = (valor: unknown) => (valor === null || valor === undefined || valor === "" ? null : String(valor));
-  return {
-    etiqueta: linha.etiqueta as TarefaDoPedido["etiqueta"],
-    tarefa: String(linha.tarefa ?? ""),
-    tarefaId: String(linha.tarefa_id ?? ""),
-    data: String(linha.data ?? ""),
-    dataFatal: texto(linha.data_fatal),
-    diasPrazo: typeof linha.dias_prazo === "number" ? linha.dias_prazo : null,
-    contagemPrazo: (texto(linha.contagem_prazo) as TarefaDoPedido["contagemPrazo"]) ?? null,
-    origemPrazo: texto(linha.origem_prazo),
-    hora: texto(linha.hora),
-    horaFim: texto(linha.hora_fim),
-    dataLimite: texto(linha.data_limite),
-    responsavel: String(linha.responsavel ?? ""),
-    responsavelId: String(linha.responsavel_id ?? ""),
-    revisor: texto(linha.revisor),
-    revisorId: texto(linha.revisor_id),
-    observacao: texto(linha.observacao),
-    fluxoDatas: Array.isArray(linha.fluxo_datas) ? (linha.fluxo_datas as TarefaDoPedido["fluxoDatas"]) : [],
-  };
+/**
+ * As tarefas com a árvore do fluxo do VIOS (datas e quem fica em cada uma), como a Conferência mostra: quem abre a
+ * pasta agenda o Enviar, o Revisar, o Protocolar e as outras sem ter de refazer a conta. Sem a árvore, vão como estão.
+ */
+async function tarefasComFluxo(publicacao: LinhaDaPublicacao, tarefas: LinhaDaTarefa[], hoje: string): Promise<TarefaParaCentral[]> {
+  const base = await carregarBaseDoFluxo("da Central do SharePoint");
+  if (!base) return tarefas;
+  const previstas = comFluxoPrevisto(
+    tarefas.map((tarefa) => ({
+      id: tarefa.id,
+      ordem: tarefa.ordem,
+      tarefa: tarefa.tarefa,
+      tarefaId: tarefa.tarefa_id,
+      etiqueta: tarefa.etiqueta,
+      data: tarefa.data,
+      dataFatal: tarefa.data_fatal,
+      diasPrazo: tarefa.dias_prazo,
+      responsavel: tarefa.responsavel,
+      revisor: tarefa.revisor,
+      fluxoDatas: tarefa.fluxo_datas ?? [],
+    })),
+    publicacao,
+    base,
+    hoje
+  );
+  return tarefas.map((tarefa, indice) => ({ ...tarefa, fluxo_previsto: previstas[indice].fluxoPrevisto, enviar_hoje: previstas[indice].enviarHoje }));
 }
 
 /**
- * Publicação com status "abertura_pasta" (sem pasta no VIOS, conferida): vira um pedido na Central de Solicitações, que vai
- * ao robô (abre a pasta e lança as tarefas). Antes de 01/12/2026 era um item na Central do SharePoint. O trabalho do
- * jurídico já está gravado: se falhar, o erro fica na publicação (a Conferência mostra, com "Tentar de novo") e o cron
- * da Kurier tenta outra vez. O `central_item_id` guarda "pasta:<id do pedido>"; pedido já criado não é criado de novo.
+ * Cria na Central do SharePoint o pedido de abertura de pasta de uma publicação com status "abertura_pasta". O trabalho
+ * do jurídico já está gravado: se o SharePoint falhar, o erro fica na publicação (a Conferência mostra, com "Tentar de
+ * novo") e o cron da Kurier tenta outra vez. Item já criado não é criado de novo.
+ *
+ * De 01 a 15/12/2026 ia para a Central de Solicitações do Orquestra, que ainda era teste (o `central_item_id` daquelas
+ * é "pasta:<id do pedido>"); a controladoria trata pela lista do SharePoint, e o envio voltou para ela.
  */
 export async function enviarParaCentral(id: string): Promise<ResultadoCentral> {
   const db = admin();
@@ -81,32 +81,16 @@ export async function enviarParaCentral(id: string): Promise<ResultadoCentral> {
   }
 
   try {
-    const publicacao = data as unknown as LinhaDaPublicacao & { numero_processo: string | null; numero_processo_original: string };
+    const publicacao = data as unknown as LinhaDaPublicacao;
     const { data: tarefas, error: erroTarefas } = await db.from("vistagem_agendamentos").select(COLUNAS_TAREFA).eq("publicacao_id", id).order("ordem", { ascending: true });
     if (erroTarefas) throw new VistagemError(`Não foi possível ler as tarefas: ${erroTarefas.message}`, 500);
     const autor = publicacao.revistado_por ?? publicacao.vistado_por;
-    const { data: pessoa } = autor ? await db.from("users").select("name").eq("auth_id", autor).maybeSingle() : { data: null };
-    const vistadaPor = (pessoa?.name as string | null | undefined) ?? null;
-    const observacao = [
-      [publicacao.data_publicacao ? `Publicação de ${paraDataVios(publicacao.data_publicacao)}` : "Publicação", vistadaPor ? `vistada por ${vistadaPor}` : null].filter(Boolean).join(" · "),
-      publicacao.observacao_vistagem?.trim() || null,
-      publicacao.teor?.trim() || null,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    const pedidoId = await pedidoDaVistagem({
-      publicacaoId: id,
-      numeroProcesso: publicacao.numero_processo ?? publicacao.numero_processo_original,
-      escritorio: publicacao.escritorio_responsavel,
-      cliente: publicacao.cliente?.trim() || publicacao.sugestao_triagem?.cliente?.trim() || null,
-      demandaRisco: publicacao.demanda_risco === true,
-      dataPublicacao: publicacao.data_publicacao,
-      observacao,
-      tarefas: ((tarefas ?? []) as LinhaDaTarefa[]).map(tarefaDoPedido),
-      solicitante: vistadaPor,
-      solicitanteAuthId: autor,
-    });
-    const itemId = `pasta:${pedidoId}`;
+    const hoje = hojeEmSaoPaulo();
+    const [{ data: pessoa }, comFluxo] = await Promise.all([
+      autor ? db.from("users").select("name").eq("auth_id", autor).maybeSingle() : Promise.resolve({ data: null }),
+      tarefasComFluxo(publicacao, (tarefas ?? []) as unknown as LinhaDaTarefa[], hoje),
+    ]);
+    const itemId = await criarItemNaCentral(camposDaCentral(publicacao, comFluxo, { vistadoPor: pessoa?.name ?? null, hoje, agora }));
     const { error: erroGravar } = await db
       .from("vistagem_publicacoes")
       .update({ central_item_id: itemId, central_enviada_em: new Date().toISOString(), central_erro: null })

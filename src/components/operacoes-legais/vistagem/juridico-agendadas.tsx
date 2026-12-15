@@ -340,7 +340,7 @@ function CartaoAgendada({ item, fotos, hoje, onAbrir }: { item: ConferenciaItem;
 
       {situacao === "central" && !erroNaCentral ? (
         <p className="relative z-10 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#e6eef0] bg-[#f6fbfb] px-4 py-2 text-xs text-[#285f7a]">
-          <span>Sem pasta no VIOS: a controladoria abre a pasta e agenda pela Central.</span>
+          <span>Sem pasta no VIOS: a controladoria abre a pasta e agenda pela Central do SharePoint.</span>
           <SituacaoNaCentral publicacao={publicacao} />
         </p>
       ) : null}
@@ -350,7 +350,7 @@ function CartaoAgendada({ item, fotos, hoje, onAbrir }: { item: ConferenciaItem;
           <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
           {erroNaCentral ? (
             <span className="min-w-0">
-              <span className="font-semibold">Não chegou à Central: </span>a controladoria vai tentar de novo.
+              <span className="font-semibold">Não chegou à Central do SharePoint: </span>a controladoria vai tentar de novo.
             </span>
           ) : situacao === "revisao" ? (
             <span className="min-w-0">

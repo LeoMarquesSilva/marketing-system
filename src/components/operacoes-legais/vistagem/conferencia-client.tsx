@@ -585,7 +585,7 @@ function ItemConferencia({
         acao === "validar"
           ? corpo.central
             ? corpo.central.itemId
-              ? "Sem pasta no VIOS: pedido criado na Central de Solicitações (o robô abre a pasta e lança as tarefas)."
+              ? `Sem pasta no VIOS: pedido de abertura de pasta criado na Central do SharePoint (item ${corpo.central.itemId}).`
               : "Sem pasta no VIOS: o pedido de abertura não foi criado. Veja em Abertura de pasta."
             : `${corpo.enviadas} tarefa(s) enviada(s) ao robô${corpo.simulado ? " em modo simulação" : ""}.`
           : acao === "reenviar"
@@ -617,7 +617,7 @@ function ItemConferencia({
             </Button>
             <Button size="sm" className={BOTAO_FAIXA_PRINCIPAL} onClick={() => agir("validar")} disabled={ocupado}>
               {ocupado && !dialogoAberto ? spinner : <Send />}
-              {abertura ? "Validar e enviar à Central" : "Validar e enviar ao robô"}
+              {abertura ? "Validar e enviar à Central do SharePoint" : "Validar e enviar ao robô"}
             </Button>
           </>
         ) : null}
@@ -1428,7 +1428,7 @@ function Conferencia() {
               todos={{ rotulo: "Todas", contagem: unidasNaBusca.length, icone: <IconeOpcao icone={Layers} /> }}
               opcoes={[
                 { valor: "aberta", rotulo: "Aberta pelo robô", contagem: unidasNaBusca.filter((linha) => linha.pasta).length, icone: <IconeOpcao icone={FolderCheck} /> },
-                { valor: "central", rotulo: "Pedida à Central", contagem: unidasNaBusca.filter((linha) => !linha.pasta).length, icone: <IconeOpcao icone={FolderPlus} /> },
+                { valor: "central", rotulo: "Pedida à Central do SharePoint", contagem: unidasNaBusca.filter((linha) => !linha.pasta).length, icone: <IconeOpcao icone={FolderPlus} /> },
               ]}
             />
           </>

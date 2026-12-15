@@ -5,7 +5,7 @@ import { BadgeCheck, Bot, CalendarCheck, Check, CircleAlert, FolderPlus, SearchC
 import { cn } from "@/lib/utils";
 import { chaveNome } from "@/lib/vistagem/agendamento";
 import { CONFERENCIA_AUTOMATICA } from "@/lib/vistagem/check";
-import { vaiParaCentral } from "@/lib/vistagem/central";
+import { ehPedidoDePasta, vaiParaCentral } from "@/lib/vistagem/central";
 import type { ConferenciaItem, PublicacaoStatus } from "@/lib/vistagem/types";
 import { AvatarPessoa } from "./combobox-busca";
 import { formatarDataHora } from "./publicacao-ui";
@@ -94,6 +94,7 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 function etapasDaCentral(item: ConferenciaItem, naConferencia = false): EtapaEsteira[] {
   const { publicacao } = item;
   const chegou = Boolean(publicacao.centralItemId);
+  const noOrquestra = ehPedidoDePasta(publicacao.centralItemId);
   const etapaConferencia = { chave: "conferencia", rotulo: "Conferência", curto: "Conferência", icone: SearchCheck } as const;
   const conferida: EtapaEsteira[] = naConferencia
     ? [{ ...etapaConferencia, estado: "atual", texto: "Na conferência da controladoria", quem: null, quando: null, devolvida: devolucoesDe(item) > 0 }]
@@ -114,7 +115,7 @@ function etapasDaCentral(item: ConferenciaItem, naConferencia = false): EtapaEst
         curto: "Central",
         icone: FolderPlus,
         estado: "pendente",
-        texto: "Sem pasta no VIOS: depois da conferência vira pedido na Central de Solicitações, e o robô abre a pasta e lança as tarefas",
+        texto: "Sem pasta no VIOS: depois da conferência vira pedido de abertura de pasta na Central do SharePoint, sem o robô",
         quem: null,
         quando: null,
       },
@@ -134,16 +135,16 @@ function etapasDaCentral(item: ConferenciaItem, naConferencia = false): EtapaEst
     ...conferida,
     {
       chave: "central",
-      rotulo: "Central do SharePoint",
+      rotulo: noOrquestra ? "Central do Orquestra" : "Central do SharePoint",
       curto: "Central",
       icone: FolderPlus,
       estado: publicacao.centralErro && !chegou ? "problema" : chegou ? "feita" : "atual",
       texto: chegou
-        ? publicacao.centralItemId?.startsWith("pasta:")
-          ? "Pedido criado na Central de Solicitações: o robô abre a pasta e lança as tarefas (o que não conseguir, a controladoria faz)"
-          : `Pedido de abertura de pasta criado (item ${publicacao.centralItemId}); a controladoria agenda pela Central`
+        ? noOrquestra
+          ? "Pedido criado na Central de Solicitações do Orquestra (de 01 a 15/12/2026); a controladoria abre a pasta e agenda"
+          : `Pedido de abertura de pasta criado (item ${publicacao.centralItemId}); a controladoria agenda pela Central do SharePoint`
         : publicacao.centralErro
-          ? "O pedido de abertura não foi criado: a controladoria vai tentar de novo"
+          ? "Não chegou à Central do SharePoint: a controladoria vai tentar de novo"
           : "Criando o pedido de abertura de pasta",
       quem: null,
       quando: publicacao.centralEnviadaEm,

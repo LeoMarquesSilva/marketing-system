@@ -234,12 +234,12 @@ export function camposDaCentral(
   };
 }
 
-/** Desde 01/12/2026 a abertura vira pedido na Central de Solicitações: o "item" guardado é "pasta:<id do pedido>". */
+/** As de 01 a 15/12/2026 viraram pedido na Central de Solicitações do Orquestra: o "item" guardado é "pasta:<id do pedido>". */
 export function ehPedidoDePasta(itemId: string | null | undefined): boolean {
   return Boolean(itemId?.startsWith("pasta:"));
 }
 
-/** O pedido na Central de Solicitações ou, nas antigas, o item da Central aberto no SharePoint. */
+/** O item da Central aberto no SharePoint ou, nas de 01 a 15/12/2026, o pedido na Central de Solicitações do Orquestra. */
 export function linkDoItemNaCentral(itemId: string): string {
   if (ehPedidoDePasta(itemId)) return `/operacoes-legais/pastas/solicitacoes?aberto=${encodeURIComponent(itemId.slice("pasta:".length))}`;
   return `https://bpplaw2.sharepoint.com/sites/CONTROLADORIAJURDICA/Lists/SOLICITAO%20DE%20AGENDAMENTOS%20E%20REAGENDAMENTOS/DispForm.aspx?ID=${encodeURIComponent(itemId)}`;

@@ -129,7 +129,7 @@ export const SITUACAO_DA_PUBLICACAO: Record<PublicacaoStatus, string> = {
   agendado: "Agendada no VIOS",
   checado: "Checada",
   revisar: "Em revisão no Check",
-  abertura_pasta: "Pedido de abertura em Pastas",
+  abertura_pasta: "Pedido de abertura de pasta",
 };
 
 /** Os campos que a busca da aba olha. */

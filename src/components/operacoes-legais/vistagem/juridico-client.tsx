@@ -2476,7 +2476,7 @@ export function EditorVistagem({
                 {abertura ? (
                   <div className="px-4 pb-3">
                     <Aviso tom="info" titulo="Sem pasta no VIOS">
-                      Ao enviar, as tarefas vão para a conferência da controladoria. Depois de validadas, viram um pedido na Central de Solicitações: o robô abre a pasta e lança as tarefas nela.
+                      Ao enviar, as tarefas vão para a conferência da controladoria. Depois de validadas, não vão para o robô: viram um pedido de abertura de pasta na Central do SharePoint, e a controladoria agenda depois de abrir a pasta.
                     </Aviso>
                   </div>
                 ) : null}
@@ -2984,7 +2984,7 @@ function Juridico() {
           ? "VERIFICAR RENÚNCIA da Operações Legais: foi direto ao robô, sem a Conferência."
           : "Vistagem enviada para a conferência da controladoria."
         : central.itemId
-          ? "Sem pasta no VIOS: pedido de abertura de pasta criado na Central de Solicitações."
+          ? `Sem pasta no VIOS: pedido de abertura de pasta criado na Central do SharePoint (item ${central.itemId}).`
           : "Vistagem salva. O pedido de abertura não foi criado: a controladoria vê na Conferência e o sistema tenta de novo."
     );
     setPorEscritorio((atual) => {
@@ -3091,7 +3091,7 @@ function Juridico() {
                 {
                   valor: "abertura",
                   rotulo: "Abertura de pasta",
-                  descricao: "Sem pasta no VIOS: vai para a Central de Solicitações",
+                  descricao: "Sem pasta no VIOS: vai para a Central do SharePoint",
                   contagem: aberturas,
                   icone: <IconeOpcao icone={FolderPlus} />,
                 },

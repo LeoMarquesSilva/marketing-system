@@ -26,7 +26,7 @@ export function SeloAberturaDePasta({ publicacao }: { publicacao: Pick<Publicaca
   );
 }
 
-/** O pedido na Central de Solicitações (ou, nas antigas, o item da Central do SharePoint), em nova aba. */
+/** O item da Central do SharePoint (ou, nas de 01 a 15/12/2026, o pedido na Central do Orquestra), em nova aba. */
 export function LinkItemCentral({ itemId }: { itemId: string }) {
   const pedido = ehPedidoDePasta(itemId);
   return (
@@ -34,11 +34,11 @@ export function LinkItemCentral({ itemId }: { itemId: string }) {
       href={linkDoItemNaCentral(itemId)}
       target="_blank"
       rel="noopener noreferrer"
-      title={pedido ? "Abrir o pedido na Central de Solicitações (nova aba)" : "Abrir o item na Central do SharePoint (nova aba)"}
-      aria-label={pedido ? "Abrir o pedido na Central de Solicitações (nova aba)" : `Abrir o item ${itemId} na Central do SharePoint (nova aba)`}
+      title={pedido ? "Abrir o pedido na Central de Solicitações do Orquestra (nova aba)" : "Abrir o item na Central do SharePoint (nova aba)"}
+      aria-label={pedido ? "Abrir o pedido na Central de Solicitações do Orquestra (nova aba)" : `Abrir o item ${itemId} na Central do SharePoint (nova aba)`}
       className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-[#347796] hover:text-[#285f7a] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#47cdd0]/50"
     >
-      <span className="tabular-nums">{pedido ? "Pedido na Central de Solicitações" : `Item ${itemId} na Central`}</span>
+      <span className="tabular-nums">{pedido ? "Pedido na Central do Orquestra" : `Item ${itemId} na Central do SharePoint`}</span>
       <ExternalLink className="size-3" aria-hidden />
     </a>
   );
@@ -56,7 +56,7 @@ export function SituacaoNaCentral({ publicacao }: { publicacao: Pick<PublicacaoR
   }
   return (
     <Selo tom={publicacao.centralErro ? "perigo" : "alerta"} icone={CircleAlert}>
-      {publicacao.centralErro ? "O pedido de abertura não foi criado" : "Criando o pedido de abertura"}
+      {publicacao.centralErro ? "Não chegou à Central do SharePoint" : "Enviando à Central do SharePoint"}
     </Selo>
   );
 }
@@ -69,12 +69,13 @@ function resumoDasTarefas(item: ConferenciaItem): string {
 
 const COLUNAS = "lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1fr)]";
 
-/** Onde a publicação está agora. O pedido antigo está na Central do SharePoint; o de 01/12/2026 em diante, em Pastas. */
+/** Onde a publicação está agora: o pedido fica na Central do SharePoint; o de 01 a 15/12/2026, na do Orquestra. */
 function situacaoAgora({ item, pasta }: AberturaUnida): { texto: string; tom: "sucesso" | "marca" } | null {
   const status = item?.publicacao.status ?? pasta?.publicacao?.status;
   if (!status) return null;
-  const noSharePoint = status === "abertura_pasta" && item?.publicacao.centralItemId && !ehPedidoDePasta(item.publicacao.centralItemId);
-  return { texto: noSharePoint ? "Na Central do SharePoint" : (SITUACAO_DA_PUBLICACAO[status] ?? status), tom: status === "checado" ? "sucesso" : "marca" };
+  const pedido = status === "abertura_pasta" ? item?.publicacao.centralItemId : null;
+  const central = pedido ? (ehPedidoDePasta(pedido) ? "Na Central do Orquestra" : "Na Central do SharePoint") : null;
+  return { texto: central ?? SITUACAO_DA_PUBLICACAO[status] ?? status, tom: status === "checado" ? "sucesso" : "marca" };
 }
 
 function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaUnida; onAbrir: (id: string) => void; onTentar: (id: string) => void; ocupado: boolean }) {
@@ -234,7 +235,7 @@ export function PainelAberturaDePasta({
       });
       const corpo = await resposta.json();
       if (!resposta.ok) throw new Error(corpo.error ?? "A Central do SharePoint não aceitou o pedido.");
-      onTentado(`Pedido de abertura de pasta criado na Central (item ${corpo.itemId}).`);
+      onTentado(`Pedido de abertura de pasta criado na Central do SharePoint (item ${corpo.itemId}).`);
     } catch (e) {
       onErro(e instanceof Error ? e.message : "A Central do SharePoint não aceitou o pedido.");
     } finally {
@@ -254,7 +255,7 @@ export function PainelAberturaDePasta({
             </Button>
           }
         >
-          {erroPastas} Os pedidos que foram à Central estão na lista.
+          {erroPastas} Os pedidos que foram à Central do SharePoint estão na lista.
         </Aviso>
       ) : null}
       {semAPasta.length ? (
@@ -266,7 +267,7 @@ export function PainelAberturaDePasta({
       <Painel>
         <PainelTopo
           titulo={`Abertura de pasta${carregandoPastas ? "" : ` (${linhas.length})`}`}
-          descricao={`Publicações sem pasta no VIOS: as pastas que o robô abriu pela Triagem Manual (últimos ${DIAS_PASTAS_ABERTAS} dias) e os pedidos que foram à Central depois da conferência, a mais nova primeiro.`}
+          descricao={`Publicações sem pasta no VIOS: as pastas que o robô abriu pela Triagem Manual (últimos ${DIAS_PASTAS_ABERTAS} dias) e os pedidos que foram à Central do SharePoint depois da conferência, a mais nova primeiro.`}
         >
           {carregandoPastas ? (
             <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
