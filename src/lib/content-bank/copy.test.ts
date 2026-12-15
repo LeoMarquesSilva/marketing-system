@@ -85,3 +85,33 @@ describe("autoria e ajustes", () => {
     expect(stripDashes("Prova admissível — não incontestável")).toBe("Prova admissível, não incontestável");
   });
 });
+
+describe("autoria só em conteúdo jurídico", () => {
+  const corpo = "Sociedades de assessores de investimentos foram tema de uma nova conversa.\n\nNosso sócio Dr. Wagner Armani participou do podcast.";
+  const fim = "\n\n.\n.\n.\n\nHashtags:\n\n#bismarchipires #wagnerarmani #direitoempresarial #societario #mercadodecapitais #investimentos #podcastjuridico #campinas #sp";
+
+  it('post sobre a pessoa (artigo, podcast) não leva linha "Por:"', () => {
+    const semPor = checkCaption(`${corpo}${fim}`, "artigo");
+    expect(semPor.find((check) => check.label.startsWith('Sem linha "Por:"'))?.ok).toBe(true);
+    const comPor = checkCaption(`${corpo}\n\nPor: Dr. Wagner José Penereiro Armani | BP - Societário e Contratos${fim}`, "artigo");
+    expect(comPor.find((check) => check.label.startsWith('Sem linha "Por:"'))?.ok).toBe(false);
+  });
+
+  it('mensagem de artigo ou participação não leva "Conteúdo elaborado"', () => {
+    const mensagem =
+      "🚨 Novo post publicado! 🚨\n\nJá está no ar o conteúdo sobre a participação do Dr. Wagner Armani no podcast Direito Empresarial Café com Leite.\n\nConteúdo elaborado pelo Dr. Wagner José Penereiro Armani | BP - Societário e Contratos.\n\nCurtam, comentem e compartilhem.\n\nInstagram: [INSERIR LINK]\nLinkedIn: [INSERIR LINK]";
+    expect(checkTeamMessage(mensagem, "artigo").find((check) => check.label.startsWith('Sem "Conteúdo elaborado"'))?.ok).toBe(false);
+    expect(checkTeamMessage(mensagem, "carrossel_juridico").some((check) => check.label.startsWith('Sem "Conteúdo elaborado"'))).toBe(false);
+  });
+});
+
+describe("papel da pessoa no texto", () => {
+  it("tira o nível do cargo do RH e respeita o gênero", async () => {
+    const { publicRole } = await import("./copy");
+    expect(publicRole("Sócio de Área", "M")).toBe("sócio");
+    expect(publicRole("Sócio Patrimonial", "F")).toBe("sócia");
+    expect(publicRole("Advogado Pleno", "F")).toBe("advogada");
+    expect(publicRole("Estagiário", "M")).toBe("estagiário");
+    expect(publicRole("Analista Financeiro", "M")).toBeNull();
+  });
+});

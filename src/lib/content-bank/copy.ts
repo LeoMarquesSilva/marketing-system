@@ -70,6 +70,20 @@ export function creditName(person: CreditPerson): string {
   return `${title}${person.name.trim().replace(/\s+/g, " ")}`;
 }
 
+/**
+ * Papel da pessoa para o texto do post ("Nosso sócio Dr. ..."), a partir do cargo do RH
+ * sem nível: "Sócio de Área" vira "sócio", "Advogado Pleno" vira "advogado". Outros cargos: null.
+ */
+export function publicRole(position: string | null | undefined, gender: string | null | undefined): string | null {
+  const value = (position ?? "").trim();
+  const female = (gender ?? "").trim().toUpperCase() === "F";
+  if (/^s[óo]ci[oa]/i.test(value)) return female ? "sócia" : "sócio";
+  if (/^advogad[oa]/i.test(value)) return female ? "advogada" : "advogado";
+  if (/^estagi[áa]ri[oa]/i.test(value)) return female ? "estagiária" : "estagiário";
+  if (/^coordenador/i.test(value)) return female ? "coordenadora" : "coordenador";
+  return null;
+}
+
 /** "Por: Dr. Nome | BP - Área" (dois autores: "Dr. Nome e Dra. Nome"). */
 export function creditLine(people: CreditPerson[], area: string): string {
   const names = people.map(creditName);
@@ -151,14 +165,21 @@ export function checkCaption(caption: string, type: string | null): CopyCheck[] 
       ok: tags.length >= 8 && tags.length <= 13 && tags.every((tag) => tag === tag.toLowerCase()),
       label: `${tags.length} hashtags${tags.some((tag) => tag !== tag.toLowerCase()) ? ", alguma em maiúscula" : ""} (8 a 13, minúsculas)`,
     },
-    { ok: /^\s*por:\s+\S/im.test(text), label: 'Linha "Por: … | BP - Área"' },
     { ok: /\n\.\s*\n\.\s*\n\.\s*\n/.test(text) && /hashtags:/i.test(text), label: 'Três pontos e "Hashtags:" antes das hashtags' },
     type === "carrossel_juridico"
       ? { ok: hasReadingTime, label: "Tempo de leitura (carrossel jurídico)" }
       : { ok: !hasReadingTime, label: "Sem tempo de leitura (só em carrossel jurídico)" },
     { ok: forbidden.length === 0, label: forbidden.length ? `Evitar: ${forbidden.map((f) => `"${f}"`).join(", ")}` : "Sem expressões que o guia evita" },
   ];
-  if (info?.juridico) checks.splice(4, 0, { ok: text.includes(CTA_JURIDICO), label: "CTA jurídico padrão" });
+  // "Por:" só em conteúdo de autoria (jurídico). Post sobre a pessoa (podcast, artigo,
+  // congresso, curso...) cita quem é no texto ("Nosso sócio Dr. ...") e não tem a linha.
+  const hasAuthorLine = /^\s*por:\s+\S/im.test(text);
+  if (info?.juridico) {
+    checks.splice(3, 0, { ok: hasAuthorLine, label: 'Linha "Por: … | BP - Área"' });
+    checks.splice(4, 0, { ok: text.includes(CTA_JURIDICO), label: "CTA jurídico padrão" });
+  } else if (info) {
+    checks.splice(3, 0, { ok: !hasAuthorLine, label: 'Sem linha "Por:" (só em conteúdo jurídico)' });
+  }
   return checks;
 }
 
@@ -184,6 +205,9 @@ export function checkTeamMessage(message: string, type: string | null): CopyChec
   ];
   if (info?.reel) {
     checks.splice(5, 0, { ok: !/conteúdo elaborado (por|pel[oa]s?)\b/i.test(text), label: 'Reels: "Vídeo apresentado por", não "Conteúdo elaborado"' });
+  } else if (info && !info.juridico) {
+    // Guia de mensagens: artigo, participação, congresso... não têm "Conteúdo elaborado".
+    checks.splice(5, 0, { ok: !/conteúdo elaborado (por|pel[oa]s?)\b/i.test(text), label: 'Sem "Conteúdo elaborado" (só em conteúdo jurídico)' });
   }
   return checks;
 }

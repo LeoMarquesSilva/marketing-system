@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, FileArchive, FileText, FileVideo, Loader2, Trash2, Upload } from "lucide-react";
 import { useAuth } from "@/contexts/auth-context";
 import {
@@ -33,12 +33,21 @@ export function RequestFilesField({
   canEdit,
   onFilesChange,
   onUploaded,
+  layout = "stack",
+  children,
 }: {
   requestId: string;
   canEdit: boolean;
   onFilesChange?: (files: RequestFile[]) => void;
   /** Depois de subir arquivos novos (ex.: o revisor confere a arte nova). */
   onUploaded?: () => void;
+  /**
+   * "split": a arte à esquerda e a lista + envio à direita (modal largo).
+   * "stack": tudo empilhado (padrão, detalhe do card).
+   */
+  layout?: "stack" | "split";
+  /** Conteúdo extra abaixo do envio (ex.: o campo do link da arte). */
+  children?: ReactNode;
 }) {
   const { profile } = useAuth();
   const [files, setFiles] = useState<RequestFile[]>([]);
@@ -118,10 +127,13 @@ export function RequestFilesField({
     .filter((file) => urls[file.storagePath])
     .map((file) => ({ id: file.id, url: urls[file.storagePath], name: file.fileName, kind: artSlideKind(file.contentType) }));
 
-  return (
-    <div className="space-y-3">
-      {slides.length > 0 && <ArtCarousel slides={slides} label="Arte da tarefa" className="mx-auto max-w-[420px]" />}
+  const split = layout === "split" && slides.length > 0;
+  const carousel = slides.length > 0 ? (
+    <ArtCarousel slides={slides} label="Arte da tarefa" className={split ? "w-full" : "mx-auto max-w-[420px]"} />
+  ) : null;
 
+  const controls = (
+    <div className="min-w-0 space-y-3">
       {files.length > 0 && (
         <ul className="divide-y divide-black/5 rounded-lg border border-black/10 dark:divide-white/10 dark:border-white/10" aria-label="Arquivos da arte">
           {files.map((file, index) => {
@@ -212,6 +224,15 @@ export function RequestFilesField({
       )}
 
       {error && <p role="alert" className="text-xs font-medium text-destructive">{error}</p>}
+
+      {children}
+    </div>
+  );
+
+  return (
+    <div className={split ? "grid grid-cols-[minmax(0,1fr)] gap-5 md:grid-cols-[minmax(0,340px)_minmax(0,1fr)] md:items-start" : "space-y-3"}>
+      {split ? <div className="md:sticky md:top-0">{carousel}</div> : carousel}
+      {controls}
 
       <input
         ref={input}

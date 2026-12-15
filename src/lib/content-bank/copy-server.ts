@@ -22,12 +22,14 @@ import {
   ensureLinksBlock,
   isCaptionLabel,
   postTypeInfo,
+  publicRole,
   stripDashes,
   type BankCopyState,
   type CreditPerson,
   type PostType,
 } from "./copy";
 import { GUIA_LEGENDAS, GUIA_MENSAGEM_GRUPO } from "./copy-guides";
+import { approvedCaptionsBlock } from "./copy-examples";
 import { logAiUsage } from "@/lib/ai-usage-server";
 import type { BankItemKind } from "./types";
 
@@ -147,7 +149,7 @@ const TYPES_HELP = [
   "imagem_unica_juridica: uma imagem só com conteúdo jurídico",
   "institucional: anúncio, lançamento ou recado do escritório",
   "reconhecimento: ranking, premiação, selo",
-  "artigo: artigo, livro ou produção acadêmica de alguém do escritório",
+  "artigo: artigo, livro ou produção acadêmica de alguém do escritório, inclusive podcast, entrevista ou live em que a pessoa comenta esse trabalho",
   "curso: curso, aula ou corpo docente",
   "congresso_antes / congresso_depois: congresso ou evento externo que ainda vai acontecer / que já aconteceu",
   "evento_interno: evento em que a equipe esteve (PE27, festa, workshop)",
@@ -167,9 +169,14 @@ A ARTE ANEXADA É A FONTE PRINCIPAL: leia todos os slides na ordem (a capa vem p
 ${TYPES_HELP}
 Se o Marketing já informou o tipo, use esse.
 
-2. Campo "legenda": só se pedirem; senão devolva null. Siga o GUIA DE LEGENDAS abaixo no formato do tipo. Regras que não podem falhar: a linha de autoria exatamente como fornecida; "🕑 Tempo de leitura" só em carrossel jurídico; o CTA "Ficou com alguma dúvida? Clique no link da bio e fale com nossa equipe." só em conteúdo jurídico; antes das hashtags, três linhas só com "." e a linha "Hashtags:", depois de 8 a 13 hashtags em minúsculas numa linha (#bismarchipires primeiro e #campinas #sp no fim); sem travessões; parágrafos curtos; abaixo de 2.200 caracteres. A legenda complementa a arte: não copie os slides.
+2. Campo "legenda": só se pedirem; senão devolva null. Siga o GUIA DE LEGENDAS abaixo no formato do tipo e o estilo das LEGENDAS APROVADAS PELO MARKETING (no fim). Regras que não podem falhar: a linha de autoria ("Por: ...", exatamente como fornecida) SÓ em conteúdo jurídico (carrossel jurídico, imagem única jurídica); nos outros tipos (artigo, podcast, entrevista, congresso, curso, reconhecimento, institucional, eventos, cultura) NÃO existe linha "Por:": a pessoa aparece no texto com o papel no escritório e o nome como está na arte (ex.: "Nosso sócio Dr. Wagner Armani", "nossa advogada Dra. ..."); "🕑 Tempo de leitura" só em carrossel jurídico; o CTA "Ficou com alguma dúvida? Clique no link da bio e fale com nossa equipe." só em conteúdo jurídico; antes das hashtags, três linhas só com "." e a linha "Hashtags:", depois de 8 a 13 hashtags em minúsculas numa linha (#bismarchipires primeiro e #campinas #sp no fim); sem travessões; parágrafos curtos; abaixo de 2.200 caracteres. A legenda complementa a arte: não copie os slides.
+Como escrever bem (o Marketing reescreveu legendas que saíram secas):
+- A primeira frase é o gancho e fala do TEMA (o assunto, o problema, a decisão), não começa pelo nome da pessoa nem por "Temos orgulho".
+- Desenvolva: depois de apresentar o fato e quem participa, escreva um parágrafo sobre o que o conteúdo aborda e outro sobre por que isso importa na prática (empresas, mercado, gestão). Pode falar em termos gerais do tema; não invente fatos, números, decisões ou cargos.
+- Post sobre episódio, vídeo ou live: feche com a disponibilidade ("O episódio está disponível no YouTube e Spotify.") e, em outra linha, "Confira pelos links disponíveis na bio."
+- Hashtags do tema, da área e, quando o post é sobre uma pessoa, o nome dela sem espaços (ex.: #wagnerarmani). Não use hashtag de plataforma ou formato genérico (#youtube, #spotify, #instagram, #podcast, #video).
 
-3. Campo "mensagem_grupo": só se pedirem; senão devolva null. Siga o GUIA DE MENSAGENS PARA O GRUPO abaixo: abertura do tipo, no máximo duas frases sobre o tema, crédito ("Conteúdo elaborado pelo/pela ..." em post, "Vídeo apresentado pelo/pela ..." em Reels, com o tratamento, o nome e a área exatamente como na linha de autoria, sem "Por:"), o pedido para curtir, comentar e compartilhar, e terminar EXATAMENTE com as duas linhas "Instagram: [INSERIR LINK]" e "LinkedIn: [INSERIR LINK]" (o Marketing cola os links). Sem hashtags, sem travessões, de 70 a 140 palavras.
+3. Campo "mensagem_grupo": só se pedirem; senão devolva null. Siga o GUIA DE MENSAGENS PARA O GRUPO abaixo: abertura do tipo, no máximo duas frases sobre o tema, crédito só quando o guia pede ("Conteúdo elaborado pelo/pela ..." em post jurídico, "Vídeo apresentado pelo/pela ..." em Reels, com o tratamento, o nome e a área exatamente como na linha de autoria, sem "Por:"; em artigo, podcast, participação, congresso, curso e eventos NÃO há linha de crédito: a pessoa já aparece no texto, como nos exemplos do guia), o pedido para curtir, comentar e compartilhar, e terminar EXATAMENTE com as duas linhas "Instagram: [INSERIR LINK]" e "LinkedIn: [INSERIR LINK]" (o Marketing cola os links). Sem hashtags, sem travessões, de 70 a 140 palavras.
 
 4. Campo "observacoes": só se houver algo para o Marketing conferir antes de publicar; senão, string vazia. Quando o contexto trouxer o texto do carrossel (o Word do post), compare slide a slide com a arte e aponte, citando o slide, erro de digitação, palavra trocada, frase cortada ou dado divergente (nome, número, data). Aponte também nome na arte diferente da linha de autoria ou dúvida de tempo verbal (evento que já aconteceu ou não). Seja curto e concreto.
 
@@ -177,7 +184,10 @@ Se o Marketing já informou o tipo, use esse.
 ${GUIA_LEGENDAS}
 
 === GUIA DE MENSAGENS PARA O GRUPO ===
-${GUIA_MENSAGEM_GRUPO}`;
+${GUIA_MENSAGEM_GRUPO}
+
+=== LEGENDAS APROVADAS PELO MARKETING (siga o estilo e a estrutura; os fatos de cada post vêm da arte) ===
+${approvedCaptionsBlock()}`;
 }
 
 type Instructions = { wantCaption: boolean; wantMessage: boolean; postType?: PostType; instruction?: string };
@@ -324,6 +334,13 @@ async function generateForRequest(db: SupabaseClient, input: BankCopyRequest, ac
       : { data: null };
     const lawyerName = request.nome_advogado?.trim();
     const sameAsRequester = !lawyerName || lawyerName.toLowerCase() === (author?.name ?? "").toLowerCase();
+    // Cargo do RH: post sobre a pessoa a apresenta pelo papel ("Nosso sócio ...") em vez da linha "Por:".
+    const { data: personHr } =
+      sameAsRequester && author?.id
+        ? await db.from("hr_employees").select("position, gender").eq("user_id", author.id).maybeSingle()
+        : { data: null };
+    const hr = personHr as { position: string | null; gender: string | null } | null;
+    const personRole = publicRole(hr?.position, hr?.gender);
     // Legenda já aprovada manda no crédito; sem ela, o tratamento e o nome vêm do RH.
     const credit =
       (!wantCaption && creditFromCaption(captionRow?.content)) ||
@@ -347,7 +364,8 @@ async function generateForRequest(db: SupabaseClient, input: BankCopyRequest, ac
 
     const context = [
       `Pedido no Planner: ${request.request_type}. Área: ${area}.`,
-      `Linha de autoria (use exatamente; o tratamento vem do cadastro do RH): ${credit}`,
+      `Linha de autoria (use exatamente, só em conteúdo jurídico; o tratamento vem do cadastro do RH): ${credit}`,
+      personRole ? `Papel da pessoa no escritório (para apresentá-la no texto dos outros tipos, ex.: "Nosso ${personRole}"): ${personRole}` : null,
       `Título do pedido: ${request.title}`,
       request.description?.trim() ? `Descrição do pedido: ${request.description.trim().slice(0, 1500)}` : null,
       roteiro ? `Notícia de origem (Gerador de conteúdo): ${roteiro.title}${roteiro.published_at ? ` (${String(roteiro.published_at).slice(0, 10)})` : ""}${roteiro.link ? `, ${roteiro.link}` : ""}` : null,

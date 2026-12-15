@@ -35,6 +35,8 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { KanbanColumn, type ColumnId } from "./kanban-column";
 import { KanbanCardOverlay } from "./kanban-card-overlay";
 import { CertificadosColumn } from "./certificados-column";
@@ -599,8 +601,14 @@ export function KanbanBoard({
 
       {/* Dialog: Enviar para revisão (link da arte + responsável vira revisor) */}
       <Dialog open={!!pendingMoveToRevisao} onOpenChange={(open) => !open && handleCancelMoveToRevisao()}>
-        <DialogContent className="max-w-md rounded-lg">
-          <DialogHeader>
+        {/* Altura limitada à tela: o corpo rola e os botões ficam sempre visíveis embaixo. */}
+        <DialogContent
+          className={cn(
+            "flex max-h-[min(92vh,880px)] flex-col gap-0 rounded-lg p-0",
+            pendingMoveToRevisao?.request.reel_delivery_id ? "sm:max-w-lg" : "sm:max-w-4xl"
+          )}
+        >
+          <DialogHeader className="shrink-0 border-b border-black/5 px-6 pb-4 pt-6 pr-12">
             <DialogTitle>Enviar para revisão</DialogTitle>
             <DialogDescription>
               Suba os arquivos finais da arte (ou informe um link) para o revisor acessar. Conforme a configuração do Kanban, o atribuído (designer) pode ser mantido ou trocado pelo solicitante (revisor).
@@ -608,8 +616,9 @@ export function KanbanBoard({
           </DialogHeader>
           {pendingMoveToRevisao && (
             <>
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
               {pendingMoveToRevisao.request.reel_delivery_id ? (
-                <div className="space-y-2 pt-2">
+                <div className="space-y-2">
                   <p className="text-sm font-medium text-foreground">
                     Arte da capa <span className="text-destructive">*</span>
                   </p>
@@ -623,29 +632,33 @@ export function KanbanBoard({
                   {moveError && <p className="text-xs font-medium text-destructive">{moveError}</p>}
                 </div>
               ) : (
-              <div className="space-y-2 pt-2">
+              <div className="space-y-2">
                 <p className="text-sm font-medium text-foreground">
                   Arquivos da arte <span className="text-destructive">*</span>
                 </p>
                 <RequestFilesField
                   requestId={pendingMoveToRevisao.request.id}
                   canEdit
+                  layout="split"
                   onFilesChange={(files) => setRevisaoFileCount(files.length)}
-                />
-                <label htmlFor="revisao-art-link" className="block pt-2 text-sm font-medium text-foreground">
-                  Ou link da arte
-                </label>
-                <input
-                  id="revisao-art-link"
-                  type="url"
-                  placeholder="https://..."
-                  value={revisaoArtLink}
-                  onChange={(e) => setRevisaoArtLink(e.target.value)}
-                  className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm shadow-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Envie os arquivos ou informe um link para mandar para revisão.
-                </p>
+                >
+                  <div className="space-y-1.5 pt-1">
+                    <label htmlFor="revisao-art-link" className="block text-sm font-medium text-foreground">
+                      Ou link da arte
+                    </label>
+                    <Input
+                      id="revisao-art-link"
+                      type="url"
+                      inputMode="url"
+                      placeholder="https://..."
+                      value={revisaoArtLink}
+                      onChange={(e) => setRevisaoArtLink(e.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Envie os arquivos ou informe um link para mandar para revisão.
+                    </p>
+                  </div>
+                </RequestFilesField>
                 {moveError && (
                   <p className="text-xs font-medium text-destructive">
                     {moveError}
@@ -653,7 +666,8 @@ export function KanbanBoard({
                 )}
               </div>
               )}
-              <div className="flex gap-2 justify-end pt-4">
+              </div>
+              <div className="flex shrink-0 justify-end gap-2 border-t border-black/5 px-6 py-4">
                 <Button variant="outline" onClick={handleCancelMoveToRevisao}>
                   Cancelar
                 </Button>
