@@ -37,11 +37,13 @@ interface Momento {
 
 type Fonte = { nome: string; grupos: (momento: Momento) => Promise<GrupoParado[]> };
 
-/** Etapas em que a publicação espera uma pessoa, e desde quando vale a espera. */
+/**
+ * Etapas em que a publicação espera uma pessoa, e desde quando vale a espera. A pendente de vistagem fica de fora
+ * (decisão do usuário, 15/12/2026): o resumo do SLA da vistagem, no Teams, já cobra.
+ */
 const ETAPAS: { status: string; titulo: string; desde: (linha: Linha) => string | null }[] = [
   { status: "captada", titulo: "Publicação captada, sem triagem", desde: (l) => texto(l.created_at) },
   { status: "triagem_pendente", titulo: "Sem agendamento: na Triagem Manual", desde: (l) => texto(l.created_at) },
-  { status: "juridico_vistar", titulo: "Sem agendamento: na Vistagem, sem vistar", desde: (l) => texto(l.devolvido_em) ?? texto(l.transferido_em) ?? texto(l.triagem_resolvida_em) ?? texto(l.created_at) },
   { status: "controladoria_vistar", titulo: "Sem agendamento: na Conferência, sem liberar", desde: (l) => texto(l.vistado_em) ?? texto(l.created_at) },
   { status: "revisar", titulo: "Sem agendamento: para revisar", desde: (l) => texto(l.created_at) },
 ];
@@ -66,7 +68,7 @@ const FONTES: Fonte[] = [
       const publicacoes = await ler(
         admin()
           .from("vistagem_publicacoes")
-          .select("id, numero_processo, status, area_processo, created_at, triagem_resolvida_em, vistado_em, conferido_em, devolvido_em, transferido_em, central_item_id")
+          .select("id, numero_processo, status, area_processo, created_at, vistado_em, conferido_em, central_item_id")
           .in("status", [...ETAPAS.map((etapa) => etapa.status), "pronto_para_agendar"])
           .order("created_at")
           .limit(LIMITE)
