@@ -305,9 +305,10 @@ export interface TarefaPrevista {
    * antes da fatal); "dia_util", a Ciência dos Agendamentos que cairia num dia sem expediente vai no dia útil seguinte;
    * "embargos", o Embargos de Declaração que o recurso cria conta da publicação (`datasDoEmbargos`); "recurso", o
    * Recurso Ordinário que a Sentença cria também, fora do recesso (`datasDoRecursoDoFluxo`); "recesso", a tarefa não
-   * cai de 20/12 a 06/01, que conta como feriado (`calendarioDasTarefas`).
+   * cai de 20/12 a 06/01, que conta como feriado (`calendarioDasTarefas`); "vistagem", a que o VIOS contaria do dia do
+   * lançamento fica na data vista na vistagem (`primeiroDiaNaVistagem`).
    */
-  ajustada?: "fatal" | "hoje" | "antecipada" | "adiada" | "dia_util" | "embargos" | "recurso" | "recesso";
+  ajustada?: "fatal" | "hoje" | "antecipada" | "adiada" | "dia_util" | "embargos" | "recurso" | "recesso" | "vistagem";
   /**
    * Repetida na vistagem: a 1. CIÊNCIA DOS AGENDAMENTOS, o EMBARGOS DE DECLARAÇÃO ou uma que ele cria (2. REVISAR,
    * 3. PROTOCOLAR). O robô cancela no VIOS; fica a da primeira tarefa (`repetidasNaVistagem`).

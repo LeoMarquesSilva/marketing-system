@@ -13,6 +13,7 @@ import {
   limiteRetroativo,
   pedeDataLimite,
   problemaDataRetroativa,
+  primeiroDiaNaVistagem,
   problemasDasDatasDoFluxo,
   revisorFicaNaTarefa,
   revisorObrigatorio,
@@ -251,6 +252,8 @@ function FormularioDaTarefa({
   const previstas = fluxo
     ? fluxoPrevisto({ data: dataNoVios, responsavel: form.responsavel, revisor: form.revisor || null }, fluxo, ehDiaUtil, {
         hoje,
+        // As datas da vistagem, como o cartão da Conferência e o envio ao robô.
+        diaDaVistagem: primeiroDiaNaVistagem(dados.publicacao, ehDiaUtil),
         datas: Object.values(form.fluxoDatas),
         apertada,
         cienciaPara,

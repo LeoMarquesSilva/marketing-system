@@ -223,8 +223,8 @@ function dataPelaRegra(regra: NonNullable<TarefaDoFluxo["regra"]>, dataDoPai: st
  * Sem a regra lida, só o Revisar e o Protocolar têm data (conta antiga, pela cadeia do fluxo).
  *
  * `datas`: o que o jurídico mudou (data e/ou responsáveis). A filha de uma tarefa mudada é sugerida a partir da nova
- * data, mas o VIOS a cria pela data dele (`dataVios`); o robô grava no VIOS toda data que ficou diferente e os
- * responsáveis escolhidos (`fluxoParaOVios`).
+ * data, mas o VIOS a cria pela data dele (`dataVios`); todas as datas vão ao robô, que grava a que ficou diferente, com
+ * os responsáveis escolhidos (`fluxoParaOVios`).
  *
  * Regras do Orquestra por cima do VIOS (pedidos de 07/12/2026), quando o jurídico não escolheu:
  * - a 1. CIÊNCIA DOS AGENDAMENTOS fica com uma pessoa só, sem estagiário (`cienciaPara`, de `pessoaDaCienciaDoFluxo`)
@@ -236,6 +236,10 @@ function dataPelaRegra(regra: NonNullable<TarefaDoFluxo["regra"]>, dataDoPai: st
  * - o Revisar e o Protocolar da HABILITAÇÃO PROCESSUAL ficam como o VIOS cria (`pessoasDoFluxoDaTarefaDeCima`).
  * E a regra geral do recesso (pedido de 16/12/2026): de 20/12 a 06/01 conta como feriado em toda tarefa do fluxo
  * (`calendarioDasTarefas`). O VIOS aceita tarefa nesses dias: o robô grava a data nova (`ajustada: "recesso"`).
+ *
+ * Vale a data vista na vistagem (pedido de 16/12/2026): com `diaDaVistagem`, a tarefa que o VIOS conta do dia do
+ * lançamento (INFORMAR CLIENTE: 1 dia útil) conta do dia em que a pessoa vistou, e não do dia em que a Conferência
+ * mandou (`ajustada: "vistagem"`). A que já passou vai hoje. A Ciência dos Agendamentos é sempre do dia do lançamento.
  */
 export function fluxoPrevisto(
   agendamento: Pick<AgendamentoResumo, "data" | "responsavel" | "revisor">,
@@ -243,6 +247,8 @@ export function fluxoPrevisto(
   ehDiaUtil: (iso: string) => boolean,
   opcoes: {
     hoje: string;
+    /** O dia que a vistagem usou como primeiro dia (`primeiroDiaNaVistagem`); null na própria vistagem: hoje. */
+    diaDaVistagem?: string | null;
     datas?: DataDoFluxo[] | null;
     /**
      * Prazo curto (`datasDoPrazo` com `ajustada`): o Revisar e o Protocolar da agendada vão nestas datas, não na
@@ -268,12 +274,14 @@ export function fluxoPrevisto(
     if (tarefa.papel === "protocolar") return somarDiasUteis(dataDoPai, cadeia.protocolar, util);
     return null;
   };
-  const dataDe = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number, util = ehDiaUtil) =>
-    tarefa.regra ? dataPelaRegra(tarefa.regra, dataDoPai, opcoes.hoje, util) : legado(tarefa, dataDoPai, nivel, util);
+  const dataDe = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number, util = ehDiaUtil, hoje = opcoes.hoje) =>
+    tarefa.regra ? dataPelaRegra(tarefa.regra, dataDoPai, hoje, util) : legado(tarefa, dataDoPai, nivel, util);
+  // De que dia conta a tarefa que o VIOS conta do lançamento: do dia da vistagem, menos a Ciência dos Agendamentos.
+  const inicioDe = (tarefa: TarefaDoFluxo) => (opcoes.diaDaVistagem && !ehCienciaDosAgendamentos(tarefa.nome) ? opcoes.diaDaVistagem : opcoes.hoje);
   const ehDiaDeTarefa = calendarioDasTarefas(ehDiaUtil);
   // O recesso como feriado. A conta que ainda assim cai nele (dias corridos, 0 dia) sai para o lado em que conta.
   const foraDoRecesso = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number) => {
-    const iso = dataDe(tarefa, dataDoPai, nivel, ehDiaDeTarefa);
+    const iso = dataDe(tarefa, dataDoPai, nivel, ehDiaDeTarefa, inicioDe(tarefa));
     return iso && noRecessoDeFimDeAno(iso) ? somarDiasUteis(iso, tarefa.regra?.negativo ? -1 : 1, ehDiaDeTarefa) : iso;
   };
 
@@ -314,7 +322,7 @@ export function fluxoPrevisto(
         !pedida && naoAntesDeHoje !== null && ehCienciaDosAgendamentos(tarefa.nome) && !ehDiaUtil(naoAntesDeHoje);
       const data = cienciaSemExpediente && naoAntesDeHoje ? somarDiasUteis(naoAntesDeHoje, 1, ehDiaDeTarefa) : naoAntesDeHoje;
       // A mesma conta sem a regra do recesso: se deu outra data, foi ele.
-      const antes = daVistagem ?? dataDe(tarefa, semRecessoDoPai, nivel);
+      const antes = daVistagem ?? dataDe(tarefa, semRecessoDoPai, nivel, ehDiaUtil, inicioDe(tarefa));
       const antesDeHoje = antes !== null && antes < opcoes.hoje && !pedida ? opcoes.hoje : antes;
       const semRecesso =
         antesDeHoje && !pedida && ehCienciaDosAgendamentos(tarefa.nome) && !ehDiaUtil(antesDeHoje) ? somarDiasUteis(antesDeHoje, 1, ehDiaUtil) : antesDeHoje;
@@ -329,7 +337,9 @@ export function fluxoPrevisto(
               ? (fixas?.motivo ?? "fatal")
               : legalDoRecurso && legalDoRecurso.datas.enviar !== dataVios
                 ? legalDoRecurso.motivo
-                : null;
+                : !daVistagem && tarefa.regra?.base === "atual" && inicioDe(tarefa) !== opcoes.hoje
+                  ? ("vistagem" as const)
+                  : null;
       // Ciência dos Agendamentos: uma pessoa só, sem estagiário; o robô recebe a pessoa quando a regra dele daria outra.
       const daRegraDaCiencia =
         !escolhidos && opcoes.cienciaPara && ehCienciaDosAgendamentos(tarefa.nome) && !mesmasPessoas(separarNomes(quem(tarefa)), [opcoes.cienciaPara])
@@ -419,6 +429,7 @@ export const ROTULO_AJUSTE_CURTO: Record<MotivoDoAjuste, string> = {
   embargos: "pela publicação",
   recurso: "pela publicação",
   recesso: "fora do recesso",
+  vistagem: "data da vistagem",
 };
 
 /** O mesmo, por extenso, na lista do fluxo da vistagem. */
@@ -431,6 +442,7 @@ export const ROTULO_AJUSTE: Record<MotivoDoAjuste, string> = {
   embargos: "conta da publicação (5 dias no calendário do tribunal), não da data do recurso",
   recurso: "conta da publicação (prazo legal no calendário do tribunal, fora do recesso), não da data da tarefa",
   recesso: "fora do recesso (20/12 a 06/01 conta como feriado)",
+  vistagem: "data vista na vistagem: não conta do dia do envio",
 };
 
 /**
@@ -494,14 +506,21 @@ export function dataSePassarDaFatal(dataFatal: string | null, enviar: string, eh
 }
 
 /**
- * O que o robô grava nas tarefas do fluxo depois de lançar: as datas que ficaram diferentes da que o VIOS dá e os
- * responsáveis escolhidos pelo jurídico ou postos pela regra do Orquestra (a Ciência com uma pessoa só); a Ciência e o
- * Embargos repetidos o robô cancela: não vão.
+ * O que vai ao robô das tarefas do fluxo: TODAS as datas, como a pessoa vistou e a Conferência revisou (pedido de
+ * 16/12/2026), e os responsáveis escolhidos pelo jurídico ou postos pela regra do Orquestra (a Ciência com uma pessoa
+ * só). O robô compara cada data com a que o VIOS criou e só mexe na que estiver diferente. Até então iam só as que o
+ * Orquestra achava diferentes da conta do VIOS e, sem nada mudado pelo jurídico, só as de uma lista de regras: a
+ * ATUALIZAÇÃO DA SÍNTESE, que acompanha o Embargos, ficava de fora e o VIOS a punha na data do recurso (1170657-12:
+ * 19/01/2027 na vistagem, 02/02/2027 no VIOS).
+ *
+ * Não vão: a Ciência e o Embargos repetidos (o robô cancela) e a data da Ciência dos Agendamentos que já é a do dia do
+ * lançamento (se o robô só rodar no dia seguinte, ela é a do dia em que ele rodar).
  */
 export function fluxoParaOVios(previstas: TarefaPrevista[]): DataDoFluxo[] {
   return previstas.flatMap((tarefa) => {
     if (tarefa.quando !== "criacao" || tarefa.repetida) return [];
-    const data = tarefa.data && tarefa.data !== tarefa.dataVios ? tarefa.data : null;
+    const doLancamento = ehCienciaDosAgendamentos(tarefa.nome) && tarefa.data === tarefa.dataVios;
+    const data = doLancamento ? null : tarefa.data;
     const responsaveis = tarefa.responsaveisEscolhidos?.length
       ? tarefa.responsaveisEscolhidos
       : tarefa.responsaveisDaRegra?.length
@@ -510,21 +529,6 @@ export function fluxoParaOVios(previstas: TarefaPrevista[]): DataDoFluxo[] {
     if (!data && !responsaveis) return [];
     return [{ caminho: tarefa.caminho, ...(data ? { data } : {}), ...(responsaveis ? { responsaveis } : {}) }];
   });
-}
-
-/**
- * A data ou as pessoas saíram de uma regra do Orquestra por cima do VIOS, que vale mesmo quando o jurídico não mudou
- * nada no fluxo: a Ciência dos Agendamentos no dia útil e com uma pessoa só; o Embargos de Declaração e o Recurso
- * Ordinário (com o Revisar e o Protocolar deles) pela publicação; o Revisar e o Protocolar da Habilitação; e toda tarefa que cairia no recesso.
- */
-export function mudadaPelaRegraDoOrquestra(tarefa: TarefaPrevista): boolean {
-  return (
-    tarefa.ajustada === "dia_util" ||
-    tarefa.ajustada === "embargos" ||
-    tarefa.ajustada === "recurso" ||
-    tarefa.ajustada === "recesso" ||
-    Boolean(tarefa.responsaveisDaRegra?.length)
-  );
 }
 
 /**

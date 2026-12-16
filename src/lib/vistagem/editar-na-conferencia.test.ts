@@ -243,14 +243,22 @@ describe("a alteração chega ao robô", () => {
       data: "12/11/2026",
       responsavel: "Carla Dias",
       revisor: "Ana Souza",
-      fluxo_datas: [{ caminho: ["3. PROTOCOLAR"], data: "18/11/2026", responsaveis: ["Bia Lima"] }],
+      // A mudada e a que ninguém mudou: vão todas as datas.
+      fluxo_datas: [
+        { caminho: ["2. REVISAR"], data: "13/11/2026" },
+        { caminho: ["3. PROTOCOLAR"], data: "18/11/2026", responsaveis: ["Bia Lima"] },
+      ],
     });
     expect(tarefa().envio_status).toBe("pendente");
   });
 
-  it("sem ajuste, a fila continua igual", async () => {
+  it("sem ajuste, a fila leva as datas da vistagem, e não só as mudadas", async () => {
     await validarVistagem("p1", "u1");
-    expect(naFila()).toMatchObject({ data: "17/11/2026", responsavel: "Ana Souza", revisor: "Bia Lima", fluxo_datas: [] });
+    expect(naFila()).toMatchObject({ data: "17/11/2026", responsavel: "Ana Souza", revisor: "Bia Lima" });
+    expect(naFila()?.fluxo_datas).toEqual([
+      { caminho: ["2. REVISAR"], data: "18/11/2026" },
+      { caminho: ["3. PROTOCOLAR"], data: "19/11/2026" },
+    ]);
   });
 
   it("prazo curto: o Enviar escolhido à mão não é trocado pelo de hoje", async () => {

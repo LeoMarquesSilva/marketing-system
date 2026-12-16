@@ -12,7 +12,6 @@ import {
   fluxoDoPrazo,
   fluxoParaOVios,
   fluxoPrevisto,
-  mudadaPelaRegraDoOrquestra,
   prazoDosEmbargos,
   prazoApertado,
   prazoMarcadoCurto,
@@ -68,6 +67,8 @@ const ARVORE = new Map<number, TipoNaArvore>([
 // Feriados: Consciência Negra (20/11/2026), Sexta-feira Santa (26/03/2027) e Tiradentes (21/04/2027).
 const ehDiaUtil = criarCalendario(["2026-11-20", "2027-03-26", "2027-04-21"]);
 const pessoas = { responsavel: "Vanessa Lanza Sellani", revisor: "Fernanda Voltarelli Arnoni" };
+/** Das que vão ao robô, só as que o VIOS criaria diferente: é nelas que o robô mexe. */
+const diferentesDoVios = (previstas: ReturnType<typeof fluxoPrevisto>) => fluxoParaOVios(previstas.filter((tarefa) => tarefa.data !== tarefa.dataVios));
 const datas = (lista: { nome: string; data: string | null; nivel: number }[]) => lista.map((tarefa) => [tarefa.nivel, tarefa.nome, tarefa.data]);
 
 describe("fluxo previsto (regras do VIOS)", () => {
@@ -107,7 +108,7 @@ describe("fluxo previsto (regras do VIOS)", () => {
     ]);
   });
 
-  it("data mudada pelo jurídico: as filhas acompanham, e o robô recebe o que difere do VIOS", () => {
+  it("data mudada pelo jurídico: as filhas acompanham, e o robô recebe todas as datas", () => {
     const previstas = fluxoPrevisto({ ...pessoas, data: "2027-04-22" }, montarFluxo("202", ARVORE), ehDiaUtil, {
       hoje: "2026-11-04",
       datas: [{ caminho: ["CONTESTAÇÃO"], data: "2027-03-24" }],
@@ -120,11 +121,17 @@ describe("fluxo previsto (regras do VIOS)", () => {
       dataVios: "2027-04-08",
       editada: false,
     });
-    expect(fluxoParaOVios(previstas)).toEqual([
+    expect(diferentesDoVios(previstas)).toEqual([
       { caminho: ["CONTESTAÇÃO"], data: "2027-03-24" },
       { caminho: ["CONTESTAÇÃO", "2. REVISAR"], data: "2027-04-02" },
       { caminho: ["CONTESTAÇÃO", "3. PROTOCOLAR"], data: "2027-04-13" },
     ]);
+    // As que o VIOS criaria iguais vão também; só a Ciência, do dia do lançamento, fica com o VIOS.
+    const doRobo = new Map(fluxoParaOVios(previstas).map((item) => [item.caminho.join(">"), item.data]));
+    for (const tarefa of previstas) {
+      const ciencia = tarefa.nome === "1. CIÊNCIA DOS AGENDAMENTOS";
+      expect(doRobo.get(tarefa.caminho.join(">"))).toBe(ciencia ? undefined : tarefa.data);
+    }
   });
 
   it("responsáveis escolhidos pelo jurídico ficam no lugar da regra do robô e vão para o robô, com ou sem data", () => {
@@ -146,8 +153,8 @@ describe("fluxo previsto (regras do VIOS)", () => {
     const protocolar = previstas.find((tarefa) => tarefa.caminho.join(">") === "3. PROTOCOLAR");
     expect(protocolar?.responsaveisEscolhidos).toBeUndefined();
     expect(protocolar?.responsaveis).toMatch(/^Vanessa Lanza Sellani \+ /);
-    expect(fluxoParaOVios(previstas)).toEqual([
-      { caminho: ["2. REVISAR"], responsaveis: ["Leticia Zamarion Julio"] },
+    expect(fluxoParaOVios(previstas).filter((item) => item.responsaveis)).toEqual([
+      { caminho: ["2. REVISAR"], data: "2026-11-18", responsaveis: ["Leticia Zamarion Julio"] },
       { caminho: ["EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR"], data: "2026-11-16", responsaveis: ["Leticia Zamarion Julio", "Samuel Willian Silva"] },
     ]);
     // A Ciência repetida o robô cancela: o responsável escolhido nela não vai.
@@ -155,7 +162,7 @@ describe("fluxo previsto (regras do VIOS)", () => {
       hoje: "2026-11-06",
       datas: [{ caminho: ["EMBARGOS DE DECLARAÇÃO", "1. CIÊNCIA DOS AGENDAMENTOS"], responsaveis: ["Leticia Zamarion Julio"] }],
     }).map((tarefa) => (tarefa.caminho.length === 2 && tarefa.nome.startsWith("1. CIÊNCIA") ? { ...tarefa, repetida: true } : tarefa));
-    expect(fluxoParaOVios(comCiencia)).toEqual([]);
+    expect(fluxoParaOVios(comCiencia).some((item) => item.caminho.join().includes("CIÊNCIA"))).toBe(false);
   });
 
   it("sem as regras lidas, só o Revisar e o Protocolar têm data (conta antiga)", () => {
@@ -166,7 +173,11 @@ describe("fluxo previsto (regras do VIOS)", () => {
       [1, "INFORMAR CLIENTE + INTERESSE RECURSAL + GUIA", null],
       [1, "3. PROTOCOLAR", "2026-11-11"],
     ]);
-    expect(fluxoParaOVios(previstas)).toEqual([]);
+    // Sem data calculada não há o que mandar: fica a do VIOS.
+    expect(fluxoParaOVios(previstas)).toEqual([
+      { caminho: ["2. REVISAR"], data: "2026-11-10" },
+      { caminho: ["3. PROTOCOLAR"], data: "2026-11-11" },
+    ]);
   });
 
   it("em árvore: as tarefas que o Embargos cria ficam embaixo dele, mesmo fora da ordem das datas", () => {
@@ -191,7 +202,8 @@ describe("fluxo previsto (regras do VIOS)", () => {
     expect(previstas.find((tarefa) => tarefa.nome === "2. REVISAR")).toMatchObject({ data: "2026-11-09", dataVios: "2026-11-09" });
     expect(previstas.find((tarefa) => tarefa.nome === "2. REVISAR")?.ajustada).toBeUndefined();
     expect(previstas.find((tarefa) => tarefa.nome === "3. PROTOCOLAR")).toMatchObject({ data: "2026-11-09", dataVios: "2026-11-12", ajustada: "fatal", editada: false });
-    expect(fluxoParaOVios(previstas)).toEqual([{ caminho: ["3. PROTOCOLAR"], data: "2026-11-09" }]);
+    expect(diferentesDoVios(previstas)).toEqual([{ caminho: ["3. PROTOCOLAR"], data: "2026-11-09" }]);
+    expect(fluxoParaOVios(previstas)).toContainEqual({ caminho: ["2. REVISAR"], data: "2026-11-09" });
     // A data escolhida pelo jurídico continua valendo.
     const escolhida = fluxoPrevisto({ ...pessoas, data: "2026-11-06" }, montarFluxo("487", ARVORE), ehDiaUtil, {
       hoje: "2026-11-06",
@@ -218,7 +230,7 @@ describe("fluxo previsto (regras do VIOS)", () => {
       hoje: "2026-11-06",
       datas: [{ caminho: ["EMBARGOS DE DECLARAÇÃO", "1. CIÊNCIA DOS AGENDAMENTOS"], data: "2026-11-09" }],
     }).map((tarefa) => (tarefa.nivel === 2 && tarefa.nome.startsWith("1. CI") ? { ...tarefa, repetida: true } : tarefa));
-    expect(fluxoParaOVios(previstas)).toEqual([]);
+    expect(fluxoParaOVios(previstas).some((item) => item.caminho.join().includes("CIÊNCIA"))).toBe(false);
   });
 
   it("sem fluxo não cria nada; os caminhos aceitos incluem o fluxo dentro do fluxo", () => {
@@ -386,7 +398,8 @@ describe("regra da insolvência no fluxo e no robô (pedido de 11/11/2026)", () 
     expect(doFluxo(previstas, "2. REVISAR")).toMatchObject({ data: "2026-11-16", dataVios: "2026-11-16" });
     expect(doFluxo(previstas, "2. REVISAR")?.ajustada).toBeUndefined();
     expect(doFluxo(previstas, "3. PROTOCOLAR")).toMatchObject({ data: "2026-11-19", dataVios: "2026-11-17", ajustada: "antecipada", editada: false });
-    expect(fluxoParaOVios(previstas)).toEqual([{ caminho: ["3. PROTOCOLAR"], data: "2026-11-19" }]);
+    expect(diferentesDoVios(previstas)).toEqual([{ caminho: ["3. PROTOCOLAR"], data: "2026-11-19" }]);
+    expect(fluxoParaOVios(previstas)).toContainEqual({ caminho: ["2. REVISAR"], data: "2026-11-16" });
   });
 
   it("no Cível nada muda: Enviar 17/11, Revisar 18/11, Protocolar 19/11, como o VIOS cria", () => {
@@ -395,12 +408,13 @@ describe("regra da insolvência no fluxo e no robô (pedido de 11/11/2026)", () 
     expect(prazoApertado({ ...prazo, data: "2026-11-17" }, civel, ehDiaUtil, "2026-11-11")).toBeNull();
   });
 
-  it("vistada antes da regra (Enviar 17/11): o Protocolar do VIOS já é o 19/11 e o robô não grava nada", () => {
+  it("vistada antes da regra (Enviar 17/11): o Protocolar do VIOS já é o 19/11 e o robô não tem o que mudar", () => {
     const ajuste = prazoApertado({ ...prazo, data: "2026-11-17" }, naInsolvencia, ehDiaUtil, "2026-11-11");
     const previstas = fluxoPrevisto({ ...pessoas, data: "2026-11-17" }, naInsolvencia, ehDiaUtil, { hoje: "2026-11-11", apertada: ajuste });
     expect(doFluxo(previstas, "3. PROTOCOLAR")).toMatchObject({ data: "2026-11-19", dataVios: "2026-11-19" });
     expect(doFluxo(previstas, "3. PROTOCOLAR")?.ajustada).toBeUndefined();
-    expect(fluxoParaOVios(previstas)).toEqual([]);
+    expect(diferentesDoVios(previstas)).toEqual([]);
+    expect(fluxoParaOVios(previstas)).toContainEqual({ caminho: ["3. PROTOCOLAR"], data: "2026-11-19" });
   });
 
   it("sem tempo para antecipar (vistada em 17/11), aperta como o prazo curto", () => {
@@ -480,7 +494,8 @@ describe("prazo curto na insolvência (pedido de 18/11/2026, 4008806-15: 'puland
     expect(doFluxo(previstas, "2. REVISAR")?.ajustada).toBeUndefined();
     // Pela conta do VIOS, o Protocolar cairia depois da fatal (26/11): vai 1 dia útil antes dela.
     expect(doFluxo(previstas, "3. PROTOCOLAR")).toMatchObject({ data: "2026-11-24", dataVios: "2026-11-26", ajustada: "adiada" });
-    expect(fluxoParaOVios(previstas)).toEqual([{ caminho: ["3. PROTOCOLAR"], data: "2026-11-24" }]);
+    expect(diferentesDoVios(previstas)).toEqual([{ caminho: ["3. PROTOCOLAR"], data: "2026-11-24" }]);
+    expect(fluxoParaOVios(previstas)).toContainEqual({ caminho: ["2. REVISAR"], data: "2026-11-23" });
   });
 
   it("os EMBARGOS DE DECLARAÇÃO da insolvência (o caso mais comum, 5 dias) também", () => {
@@ -608,8 +623,7 @@ describe("regras do Orquestra no fluxo (pedidos de 07/12/2026)", () => {
     expect(porCaminho(previstas, "2. REVISAR")).toMatchObject({ data: "2027-01-25" });
     expect(porCaminho(previstas, "2. REVISAR")?.ajustada).toBeUndefined();
     // O robô grava as três datas do Embargos no VIOS, mesmo sem o jurídico mexer no fluxo.
-    const paraOVios = fluxoParaOVios(previstas.filter(mudadaPelaRegraDoOrquestra));
-    expect(paraOVios).toEqual([
+    expect(diferentesDoVios(previstas)).toEqual([
       { caminho: ["EMBARGOS DE DECLARAÇÃO"], data: "2026-12-08" },
       { caminho: ["EMBARGOS DE DECLARAÇÃO", "2. REVISAR"], data: "2026-12-09" },
       { caminho: ["EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR"], data: "2026-12-10" },
@@ -683,7 +697,7 @@ describe("regras do Orquestra no fluxo (pedidos de 07/12/2026)", () => {
   it("Ciência do fluxo lançada no domingo vai na segunda (1001226-48 e 5001724-94, validadas em 06/12)", () => {
     const previstas = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, { hoje: "2026-12-06" });
     expect(porCaminho(previstas, "1. CIÊNCIA DOS AGENDAMENTOS")).toMatchObject({ data: "2026-12-07", dataVios: "2026-12-06", ajustada: "dia_util" });
-    expect(previstas.filter(mudadaPelaRegraDoOrquestra).map((tarefa) => tarefa.caminho.join(" > "))).toContain("1. CIÊNCIA DOS AGENDAMENTOS");
+    expect(fluxoParaOVios(previstas)).toContainEqual({ caminho: ["1. CIÊNCIA DOS AGENDAMENTOS"], data: "2026-12-07" });
     // A escolhida pelo jurídico, mesmo num sábado, vale como está.
     const escolhida = fluxoPrevisto(AGENDAMENTO, agravo, escritorio, {
       hoje: "2026-12-04",
@@ -725,7 +739,7 @@ describe("pedidos de 11/12/2026: Recurso Ordinário fora do recesso e Habilitaç
     expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR")?.data).toBe("2026-12-17");
     // Nenhuma tarefa no recesso, e o robô grava as três datas do Recurso Ordinário sem o jurídico mexer.
     expect(previstas.filter((tarefa) => tarefa.data && tarefa.data >= "2026-12-20" && tarefa.data <= "2027-01-06")).toEqual([]);
-    expect(fluxoParaOVios(previstas.filter(mudadaPelaRegraDoOrquestra))).toEqual([
+    expect(diferentesDoVios(previstas)).toEqual([
       { caminho: ["RECURSO ORDINÁRIO"], data: "2027-01-20" },
       { caminho: ["RECURSO ORDINÁRIO", "2. REVISAR"], data: "2027-01-21" },
       { caminho: ["RECURSO ORDINÁRIO", "3. PROTOCOLAR"], data: "2027-01-22" },
@@ -785,10 +799,10 @@ describe("pedidos de 11/12/2026: Recurso Ordinário fora do recesso e Habilitaç
       expect(porCaminho(previstas, "CONTESTAÇÃO", "2. REVISAR")?.responsaveisDaRegra).toBeUndefined();
       expect(porCaminho(previstas, "CONTESTAÇÃO", "3. PROTOCOLAR")?.responsaveis).toBe(`Lorena Lourenço Miranda + ${SAMUEL}`);
       // Vão ao robô (senão ele poria a regra dele: a Vanessa no Revisar e a Lorena no Protocolar).
-      const paraOVios = fluxoParaOVios(previstas.filter(mudadaPelaRegraDoOrquestra));
-      expect(paraOVios).toContainEqual({ caminho: ["HABILITAÇÃO PROCESSUAL", "2. REVISAR"], responsaveis: ["Lorena Lourenço Miranda"] });
-      expect(paraOVios).toContainEqual({ caminho: ["HABILITAÇÃO PROCESSUAL", "3. PROTOCOLAR"], responsaveis: [MANOELA, SAMUEL] });
-      expect(paraOVios.some((item) => item.caminho[0] === "CONTESTAÇÃO")).toBe(false);
+      const comPessoa = fluxoParaOVios(previstas).filter((item) => item.responsaveis);
+      expect(comPessoa).toContainEqual(expect.objectContaining({ caminho: ["HABILITAÇÃO PROCESSUAL", "2. REVISAR"], responsaveis: ["Lorena Lourenço Miranda"] }));
+      expect(comPessoa).toContainEqual(expect.objectContaining({ caminho: ["HABILITAÇÃO PROCESSUAL", "3. PROTOCOLAR"], responsaveis: [MANOELA, SAMUEL] }));
+      expect(comPessoa.some((item) => item.caminho[0] === "CONTESTAÇÃO")).toBe(false);
     });
 
     it("o que a Maria escolheu é o padrão agora; outra escolha do jurídico vale mais", () => {

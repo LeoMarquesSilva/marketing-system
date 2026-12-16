@@ -43,7 +43,10 @@ function conferirItem(
   /** A vistagem inteira prevista para o dia em que o robô rodou (as repetidas e a Ciência dependem das outras tarefas). */
   const previstaPara = (dia: string) => {
     if (!base || !ehDiaUtil) return null;
-    const pronta = previsoes.get(dia) ?? comFluxoPrevisto(item.agendamentos, areaDoItem(item), base, dia, ehDiaUtil);
+    // Sem o dia da vistagem: desde 16/12/2026 todas as datas vão ao robô, e valem as enviadas. A previsão só serve às
+    // lançadas antes disso, que o VIOS contou do dia do lançamento.
+    const area = { ...areaDoItem(item), vistado_em: null, revistado_em: null };
+    const pronta = previsoes.get(dia) ?? comFluxoPrevisto(item.agendamentos, area, base, dia, ehDiaUtil);
     previsoes.set(dia, pronta);
     return pronta;
   };

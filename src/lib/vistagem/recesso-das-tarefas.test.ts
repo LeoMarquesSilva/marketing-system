@@ -4,7 +4,7 @@ import { tarefasDaAbertura } from "./capa-abertura";
 import { dataDaCienciaNaVistagem, dataDaCienciaNoEnvio } from "./ciencia-agendamentos";
 import { criarCalendario, dataDaTarefaSemPrazo, datasDoPrazo, depoisDoRecesso } from "./dias-uteis";
 import { esperadasDoFluxo } from "./fluxo-no-check";
-import { dataSePassarDaFatal, fluxoParaOVios, fluxoPrevisto, mudadaPelaRegraDoOrquestra, prazoApertado } from "./fluxo-previsto";
+import { dataSePassarDaFatal, fluxoParaOVios, fluxoPrevisto, prazoApertado } from "./fluxo-previsto";
 import { montarFluxo, type BaseDaData, type RegraDePrazo, type TipoNaArvore } from "./fluxo-vios";
 import type { DataDoFluxo, TarefaPrevista } from "./types";
 
@@ -54,14 +54,15 @@ describe("regra geral do recesso nas tarefas do fluxo", () => {
   ])("audiência lançada em %s", (hoje, esperadas) => {
     const previstas = lancada(hoje);
     expect([dia(previstas, HAB), dia(previstas, HAB, "2. REVISAR"), dia(previstas, HAB, "3. PROTOCOLAR"), dia(previstas, "INFORMAR CLIENTE"), dia(previstas, "1. CIÊNCIA DOS AGENDAMENTOS")]).toEqual(esperadas);
-    // Toda data diferente da do VIOS vai ao robô, mesmo sem o jurídico mudar nada no fluxo.
-    for (const tarefa of previstas) expect(mudadaPelaRegraDoOrquestra(tarefa)).toBe(tarefa.data !== tarefa.dataVios);
+    // Toda data vai ao robô, mesmo sem o jurídico mudar nada no fluxo; a da Ciência, só quando não é a do lançamento.
+    const doRobo = new Map(fluxoParaOVios(previstas).map((item) => [item.caminho.join(), item.data]));
+    for (const { nome, caminho, data, dataVios } of previstas) expect(doRobo.get(caminho.join())).toBe(nome.includes("CIÊNCIA DOS") && data === dataVios ? undefined : data);
   });
 
   it("0014458-18: o VIOS daria 21/12 e o robô grava 07/01; nada mais muda", () => {
     const previstas = lancada("2026-12-16");
     expect(previstas.find((t) => t.caminho.join() === `${HAB},3. PROTOCOLAR`)).toMatchObject({ dataVios: "2026-12-21", data: "2027-01-07", ajustada: "recesso" });
-    expect(fluxoParaOVios(previstas)).toEqual([{ caminho: [HAB, "3. PROTOCOLAR"], data: "2027-01-07" }]);
+    expect(fluxoParaOVios(previstas.filter((t) => t.data !== t.dataVios))).toEqual([{ caminho: [HAB, "3. PROTOCOLAR"], data: "2027-01-07" }]);
   });
 
   it("a conta para trás sai antes do recesso, e as filhas não passam da audiência", () => {

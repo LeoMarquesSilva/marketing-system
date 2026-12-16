@@ -7,6 +7,7 @@ import {
   nomesDasPessoas,
   pessoasDaArea,
   primeiroDiaDaTarefa,
+  primeiroDiaNaVistagem,
   problemaDataRetroativa,
   problemasDasDatasDoFluxo,
   dataPadraoDaTarefa,
@@ -67,7 +68,6 @@ import {
   fluxoDoPrazo,
   fluxoParaOVios,
   fluxoPrevisto,
-  mudadaPelaRegraDoOrquestra,
   dataSePassarDaFatal,
   prazoApertado,
   prazoDosEmbargos,
@@ -1977,14 +1977,10 @@ async function comunicacoesEquivalentes(publicacao: PublicacaoComArea): Promise<
 }
 
 /**
- * Datas do fluxo que o robô grava no VIOS depois de lançar: as que o jurídico mudou, as das filhas delas (que o
- * VIOS cria pela data dele) e, no prazo curto a partir de hoje, o Revisar e o Protocolar apertados antes da fatal
- * (`enviar`: o Enviar vai hoje, não no passado). Vão junto os responsáveis que o jurídico escolheu. Sem a árvore
- * do VIOS, vai só o que o jurídico mudou.
- *
- * Mesmo sem nada mudado pelo jurídico, vão as regras do Orquestra por cima do VIOS (`mudadaPelaRegraDoOrquestra`):
- * a Ciência dos Agendamentos do fluxo com uma pessoa só, sem estagiário, e no dia útil; o Embargos de Declaração que o
- * recurso cria pela publicação, com o Revisar e o Protocolar dele.
+ * Datas do fluxo que vão ao robô: todas, como a pessoa vistou e a Conferência revisou (`fluxoParaOVios`), tenha o
+ * jurídico mudado alguma ou não. No prazo curto a partir de hoje, o Revisar e o Protocolar vão apertados antes da fatal
+ * (`enviar`: o Enviar vai hoje, não no passado). Vão junto os responsáveis que o jurídico escolheu ou que uma regra do
+ * Orquestra pôs. Sem a árvore do VIOS, vai só o que o jurídico mudou.
  */
 async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: AgendamentoRow[]): Promise<Map<string, { datas: DataDoFluxo[]; enviar: string | null }>> {
   const mapa = new Map(itens.map((item) => [item.id, { datas: item.fluxo_datas ?? [], enviar: null as string | null }]));
@@ -2003,6 +1999,7 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
     const hoje = hojeEmSaoPaulo();
     const catalogo = catalogoDaPublicacao(catalogos, publicacao);
     const embargos = prazoDosEmbargos(daPublicacao, catalogo?.area);
+    const diaDaVistagem = primeiroDiaNaVistagem({ vistadoEm: publicacao.vistado_em, revistadoEm: publicacao.revistado_em }, ehDiaUtil);
     const ordenados = [...itens].sort((a, b) => a.ordem - b.ordem);
     const cienciaPara = pessoaDaCienciaDoFluxo(
       ordenados.map((item) => ({
@@ -2028,15 +2025,13 @@ async function datasDoFluxoParaOVios(publicacao: PublicacaoComArea, itens: Agend
       const fixos = responsaveisFixosDoFluxo(fluxoDaTarefa);
       const previstas = fluxoPrevisto(apertada ? { ...item, data: apertada.enviar } : item, fluxoDaTarefa, ehDiaUtil, {
         hoje,
+        diaDaVistagem,
         datas: item.fluxo_datas,
         apertada,
         cienciaPara: cienciaPara(ordenados.indexOf(item)),
         embargos,
       });
-      // Sem nada mudado nem prazo apertado, vão só as regras do Orquestra e os fixos da área.
-      const mudou = Boolean(apertada || item.fluxo_datas?.length);
-      const datas = comResponsaveisFixosNoFluxo(fluxoParaOVios(mudou ? previstas : previstas.filter(mudadaPelaRegraDoOrquestra)), fixos);
-      if (mudou || datas.length) mapa.set(item.id, { datas, enviar: apertada?.enviar ?? null });
+      mapa.set(item.id, { datas: comResponsaveisFixosNoFluxo(fluxoParaOVios(previstas), fixos), enviar: apertada?.enviar ?? null });
     }
   } catch (erro) {
     console.error("[vistagem] datas do fluxo para o robô", erro instanceof Error ? erro.message : erro);

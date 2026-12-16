@@ -2,6 +2,7 @@ import { CONTAGENS_PRAZO, DIAS_PRAZO, DIAS_PRAZO_TRABALHISTA, calendarioDasTaref
 import { papelNoFluxo, type CadeiaDoPrazo } from "./fluxo-vios";
 import { pedeDiasCorridos } from "./etiquetas";
 import { textoDaRepeticao } from "./repeticao-mensal";
+import { diaEmSaoPaulo } from "./resumo-sla";
 import type { DataDoFluxo } from "./types";
 
 /**
@@ -452,6 +453,21 @@ export function horaEmSaoPaulo(agora: Date = new Date()): number {
  */
 export function primeiroDiaDaTarefa(hoje: string, hora: number, ehDiaUtil: (iso: string) => boolean): string {
   return hora >= HORA_LIMITE_DO_DIA ? somarDiasUteis(hoje, 1, ehDiaUtil) : hoje;
+}
+
+/**
+ * O primeiro dia que a vistagem usou para as datas (`primeiroDiaDaTarefa` na hora em que a pessoa vistou): é dele que
+ * contam as tarefas do fluxo que o VIOS contaria do dia do lançamento. Com a publicação vistada de novo, vale a última.
+ * Null sem vistagem.
+ */
+export function primeiroDiaNaVistagem(
+  publicacao: { vistadoEm?: string | null; revistadoEm?: string | null },
+  ehDiaUtil: (iso: string) => boolean
+): string | null {
+  const vistada = publicacao.revistadoEm ?? publicacao.vistadoEm;
+  if (!vistada) return null;
+  const quando = new Date(vistada);
+  return primeiroDiaDaTarefa(diaEmSaoPaulo(quando), horaEmSaoPaulo(quando), ehDiaUtil);
 }
 
 /** O aviso de quando já passou das 18h: as datas vão a partir do dia útil seguinte. */

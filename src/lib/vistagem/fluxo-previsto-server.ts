@@ -1,6 +1,6 @@
 import "server-only";
 
-import { areaDoCatalogo, chaveNome, contagemPadraoDaArea, separarNomes } from "./agendamento";
+import { areaDoCatalogo, chaveNome, contagemPadraoDaArea, primeiroDiaNaVistagem, separarNomes } from "./agendamento";
 import { dataDaCienciaNoEnvio, pessoaDaCienciaDoFluxo, quemRecebeCienciaPorNome, repetidasNaVistagem } from "./ciencia-agendamentos";
 import { lerConfiguracoes } from "./configuracoes-server";
 import { calendarioDoPrazoNoTribunal, expedienteDoTribunal, type DiaDoTribunal } from "./dias-dos-tribunais";
@@ -26,6 +26,9 @@ export type AreaDaPublicacao = {
   djen_orgao?: string | null;
   /** Advogado responsável da pasta: fica com a Ciência quando ninguém das tarefas pode (`pessoaDaCiencia`). */
   advogado_responsavel?: string | null;
+  /** Quando foi vistada e vistada de novo: valem as datas do fluxo daquele dia (`primeiroDiaNaVistagem`). */
+  vistado_em?: string | null;
+  revistado_em?: string | null;
 };
 
 /** Área que decide a árvore do fluxo de um item da conferência, e o tribunal e o órgão que decidem o prazo. */
@@ -37,6 +40,8 @@ export function areaDoItem(item: ConferenciaItem): AreaDaPublicacao {
     tribunal: item.publicacao.tribunal,
     djen_orgao: item.publicacao.djenOrgao,
     advogado_responsavel: item.publicacao.advogadoResponsavel,
+    vistado_em: item.publicacao.vistadoEm,
+    revistado_em: item.publicacao.revistadoEm,
   };
 }
 
@@ -225,6 +230,7 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
   });
   const numeroDaVistagem = new Map(daVistagem.map((agendamento) => [agendamento.id, agendamento.tarefaId]));
   const embargos = prazoDosEmbargos(daPublicacao, catalogo?.area);
+  const diaDaVistagem = primeiroDiaNaVistagem({ vistadoEm: publicacao.vistado_em, revistadoEm: publicacao.revistado_em }, ehDiaUtil);
   const ordenados = [...agendamentos].sort((a, b) => a.ordem - b.ordem);
   const cienciaPara = pessoaDaCienciaDoFluxo(
     ordenados.map((agendamento) => ({
@@ -255,6 +261,7 @@ export function comFluxoPrevisto<T extends TarefaParaPrever>(
       enviarHoje: apertada && apertada.enviar !== agendamento.data ? apertada.enviar : cienciaVai !== agendamento.data ? cienciaVai : null,
       fluxoPrevisto: fluxoPrevisto(apertada ? { ...agendamento, data: apertada.enviar } : agendamento, fluxoDaTarefa, ehDiaUtil, {
         hoje,
+        diaDaVistagem,
         datas: agendamento.fluxoDatas,
         apertada,
         cienciaPara: cienciaPara(ordenados.findIndex((item) => item.id === agendamento.id)),
