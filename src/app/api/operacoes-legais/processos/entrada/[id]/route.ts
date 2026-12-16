@@ -34,6 +34,7 @@ function escolhasDoCorpo(corpo: Record<string, unknown>): EscolhasDaLinha {
     acao: textoOuNulo(corpo.tipoAcao),
     responsavel: textoOuNulo(corpo.responsavel),
     revisor: textoOuNulo(corpo.revisor),
+    conferidoNoVios: corpo.conferidoNoVios === true,
     aprovar: Array.isArray(corpo.aprovar) ? corpo.aprovar.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 300) : [],
     vinculo: (() => {
       const vinculo = corpo.vinculo && typeof corpo.vinculo === "object" && !Array.isArray(corpo.vinculo) ? (corpo.vinculo as Record<string, unknown>) : null;
@@ -55,7 +56,7 @@ const ids = (valor: unknown): string[] | null =>
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   return comAcesso(async () => {
-    // Antes de mostrar, traz o andamento do robô (abertura e agendamentos) da Central de Solicitações.
+    // Antes de mostrar, traz o andamento do robô (abertura e agendamentos) direto da fila dele.
     await acompanharEnviosDaEntrada(id).catch((erro: unknown) => console.error("[processos] envios da entrada:", erro instanceof Error ? erro.message : erro));
     return { entrada: await detalharEntrada(id) };
   });
@@ -69,11 +70,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
  * - ler { itens? }: leitura de entrada pela IA (campos e prazos em curso);
  * - area { itens, area? }: confirma a área (a sugerida ou a escolhida);
  * - item { item, situacao?, pendencia?, polo? };
- * - enviar { itens, acao? }: manda ao robô de agendamento (abertura da pasta + prazos aceitos), linha a linha;
+ * - enviar { itens, acao? }: manda direto ao robô (abertura da pasta + prazos aceitos), linha a linha;
  * - responsaveis-ler: o advogado responsável e o revisor de cada área (o definido e o sugerido) e o grupo do cliente;
  * - grupo { grupo }: o grupo do cliente no VIOS (da entrada e dos processos dela sem pasta);
  * - responsaveis { area, responsavel, revisor }: define os dois de uma vez para os processos da área sem pasta;
- * - conferencia { item, cliente?, tipoAcao?, responsavel?, revisor?, capa? }: a capa que a pasta teria, sem gravar nada;
+ * - conferencia { item, cliente?, tipoAcao?, responsavel?, revisor?, capa?, esperarDataJud? }: a capa que a pasta teria,
+ *   sem gravar nada (esperarDataJud: espera o DataJud até ele responder, para a Matéria e o sistema do tribunal);
  * - conferir { item, ... }: grava o pré-cadastro, marca a linha como conferida e manda ao robô.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -127,7 +129,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const item = typeof corpo.item === "string" && UUID.test(corpo.item) ? corpo.item : null;
         if (!item) throw new ProcessosError("Linha inválida.", 400);
         return corpo.acao === "conferencia"
-          ? { conferencia: await conferenciaDaLinha(item, escolhasDoCorpo(corpo), ator) }
+          ? { conferencia: await conferenciaDaLinha(item, escolhasDoCorpo(corpo), ator, { esperarDataJud: corpo.esperarDataJud === true }) }
           : { envio: await conferirEMandarAoRobo(item, escolhasDoCorpo(corpo), ator) };
       }
       case "enviar": {
@@ -137,7 +139,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         for (const item of itens) {
           if (Date.now() - inicio > 240_000) break;
           try {
-            const envio = await enviarItemAoRobo(item, ator, { acao: typeof corpo.tipoAcao === "string" ? corpo.tipoAcao : null });
+            const envio = await enviarItemAoRobo(item, ator, { acao: typeof corpo.tipoAcao === "string" ? corpo.tipoAcao : null, emLote: true });
             resultados.push({ item, situacao: envio.situacao, erro: envio.erro ?? null });
           } catch (erro) {
             resultados.push({ item, situacao: "erro", erro: erro instanceof Error ? erro.message : String(erro) });

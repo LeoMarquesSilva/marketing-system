@@ -28,6 +28,7 @@ import {
   Send,
   ShieldAlert,
   Tags,
+  TriangleAlert,
   Undo2,
   Workflow,
   X,
@@ -61,7 +62,7 @@ import { LeitorPublicacao } from "./leitor-publicacao";
 import { IconeArea, IconeTribunal, LogoGrupo } from "./marcas";
 import { descricaoDoTribunal } from "@/lib/vistagem/tribunais";
 import { camposDaConferencia, combinaCampos } from "@/lib/vistagem/busca";
-import { camposDaAbertura, unirAberturas } from "@/lib/vistagem/pastas-abertas";
+import { camposDaAbertura, combinaComOFiltro, unirAberturas, type FiltroAbertura } from "@/lib/vistagem/pastas-abertas";
 import { SITUACOES_NO_ROBO, situacaoNoRobo, type SituacaoNoRobo } from "@/lib/vistagem/situacao-robo";
 import { ReguaDatas } from "./regua-datas";
 import { SeloResultadoIa, SugestaoNaConferencia } from "./sugestao-ia-ui";
@@ -93,7 +94,6 @@ import {
 type Aba = "conferir" | "enviadas" | "aberturas" | "inconsistencias";
 
 /** Aba "Abertura de pasta": tudo, o que o robô já abriu ou só o que foi pedido à Central. */
-type FiltroAbertura = "" | "aberta" | "central";
 
 /** Depois de validar, a fila de "A conferir" só é pedida de novo se a última carga tiver mais que isto. */
 const RECARREGAR_FILA_MS = 5 * 60_000;
@@ -1133,13 +1133,15 @@ function Conferencia() {
   const aberturas = useMemo(() => dados?.aberturas ?? [], [dados]);
   const aberturasSemItem = aberturas.filter((item) => !item.publicacao.centralItemId).length;
   // Uma lista só (pedido de 14/12/2026): os pedidos que foram à Central e as pastas que o robô abriu pela Triagem Manual.
-  const { pastas: pastasAbertas, erro: erroPastas, carregar: carregarPastas } = usePastasAbertas(aba === "aberturas");
-  const unidas = useMemo(() => unirAberturas(aberturas, pastasAbertas ?? []), [aberturas, pastasAbertas]);
+  // Desde 16/12/2026, também as que a Entrada de clientes (módulo Processos) mandou direto ao robô.
+  const { pastas: pastasAbertas, entradas: pastasDaEntrada, erro: erroPastas, carregar: carregarPastas } = usePastasAbertas(aba === "aberturas");
+  const unidas = useMemo(() => unirAberturas(aberturas, pastasAbertas ?? [], pastasDaEntrada), [aberturas, pastasAbertas, pastasDaEntrada]);
   const unidasNaBusca = useMemo(() => unidas.filter((linha) => combinaCampos(camposDaAbertura(linha), busca)), [unidas, busca]);
   const unidasVisiveis = useMemo(
-    () => unidasNaBusca.filter((linha) => !filtroAbertura || (filtroAbertura === "aberta" ? Boolean(linha.pasta) : !linha.pasta)),
+    () => unidasNaBusca.filter((linha) => combinaComOFiltro(linha, filtroAbertura)),
     [unidasNaBusca, filtroAbertura]
   );
+  const quantasNoFiltro = (filtro: FiltroAbertura) => unidasNaBusca.filter((linha) => combinaComOFiltro(linha, filtro)).length;
   const comDetalhe = useMemo(() => unidasVisiveis.flatMap((linha) => (linha.item ? [linha.item] : [])), [unidasVisiveis]);
   // Setas do detalhe da abertura: andam na ordem da lista (só as que têm as tarefas da vistagem para mostrar).
   const indiceAbertura = aberturaAberta ? comDetalhe.findIndex((item) => item.publicacao.id === aberturaAberta) : -1;
@@ -1427,8 +1429,10 @@ function Conferencia() {
               onChange={(valor) => setFiltroAbertura(valor as FiltroAbertura)}
               todos={{ rotulo: "Todas", contagem: unidasNaBusca.length, icone: <IconeOpcao icone={Layers} /> }}
               opcoes={[
-                { valor: "aberta", rotulo: "Aberta pelo robô", contagem: unidasNaBusca.filter((linha) => linha.pasta).length, icone: <IconeOpcao icone={FolderCheck} /> },
-                { valor: "central", rotulo: "Pedida à Central do SharePoint", contagem: unidasNaBusca.filter((linha) => !linha.pasta).length, icone: <IconeOpcao icone={FolderPlus} /> },
+                { valor: "aberta", rotulo: "Aberta pelo robô", contagem: quantasNoFiltro("aberta"), icone: <IconeOpcao icone={FolderCheck} /> },
+                { valor: "central", rotulo: "Pedida à Central do SharePoint", contagem: quantasNoFiltro("central"), icone: <IconeOpcao icone={FolderPlus} /> },
+                { valor: "entrada", rotulo: "Da Entrada de clientes", contagem: quantasNoFiltro("entrada"), icone: <IconeOpcao icone={Inbox} /> },
+                { valor: "erro", rotulo: "Parada com erro no robô", contagem: quantasNoFiltro("erro"), icone: <IconeOpcao icone={TriangleAlert} /> },
               ]}
             />
           </>

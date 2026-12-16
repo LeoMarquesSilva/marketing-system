@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { ChevronRight, CircleAlert, ExternalLink, FolderPlus, LoaderCircle, RotateCcw, SearchX, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { authFetch } from "@/lib/auth-fetch";
@@ -12,7 +13,7 @@ import type { ConferenciaItem, PublicacaoResumo } from "@/lib/vistagem/types";
 import { cn } from "@/lib/utils";
 import { BotaoHistorico } from "./historico-publicacao";
 import { IconeTribunal, LogoGrupo, SeloArea } from "./marcas";
-import { PastaNoVios } from "./pastas-abertas";
+import { PastaDaEntrada, PastaNoVios } from "./pastas-abertas";
 import { formatarData, formatarDataHora } from "./publicacao-ui";
 import { Aviso, CabecalhoLista, Painel, PainelTopo, Selo, Vazio } from "./ui";
 
@@ -70,7 +71,8 @@ function resumoDasTarefas(item: ConferenciaItem): string {
 const COLUNAS = "lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1fr)]";
 
 /** Onde a publicação está agora: o pedido fica na Central do SharePoint; o de 01 a 15/12/2026, na do Orquestra. */
-function situacaoAgora({ item, pasta }: AberturaUnida): { texto: string; tom: "sucesso" | "marca" } | null {
+function situacaoAgora({ item, pasta, entrada }: AberturaUnida): { texto: string; tom: "sucesso" | "marca" } | null {
+  if (entrada) return { texto: "Entrada de clientes", tom: "marca" };
   const status = item?.publicacao.status ?? pasta?.publicacao?.status;
   if (!status) return null;
   const pedido = status === "abertura_pasta" ? item?.publicacao.centralItemId : null;
@@ -79,13 +81,13 @@ function situacaoAgora({ item, pasta }: AberturaUnida): { texto: string; tom: "s
 }
 
 function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaUnida; onAbrir: (id: string) => void; onTentar: (id: string) => void; ocupado: boolean }) {
-  const { item, pasta } = linha;
+  const { item, pasta, entrada } = linha;
   const publicacao = item?.publicacao ?? null;
   const daPasta = pasta?.publicacao ?? null;
-  const processo = publicacao?.numeroProcesso ?? publicacao?.numeroProcessoOriginal ?? pasta?.processo ?? "";
-  const cliente = publicacao?.grupoCliente ?? publicacao?.cliente ?? pasta?.cliente ?? null;
+  const processo = publicacao?.numeroProcesso ?? publicacao?.numeroProcessoOriginal ?? pasta?.processo ?? entrada?.processo ?? "";
+  const cliente = publicacao?.grupoCliente ?? publicacao?.cliente ?? pasta?.cliente ?? entrada?.cliente ?? null;
   const tribunal = publicacao?.tribunal ?? daPasta?.tribunal ?? null;
-  const area = publicacao?.escritorioResponsavel ?? daPasta?.escritorio ?? null;
+  const area = publicacao?.escritorioResponsavel ?? daPasta?.escritorio ?? entrada?.area ?? null;
   const dataPublicacao = publicacao?.dataPublicacao ?? daPasta?.dataPublicacao ?? null;
   const naoChegou = Boolean(publicacao && !publicacao.centralItemId);
   const agora = situacaoAgora(linha);
@@ -153,11 +155,17 @@ function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaU
             ) : null}
           </div>
           {item ? <p className="text-xs text-muted-foreground">{resumoDasTarefas(item)}</p> : null}
+          {entrada ? (
+            <p className="text-xs text-muted-foreground">
+              {entrada.entrada.nome} · linha <span className="tabular-nums">{entrada.entrada.linha}</span>
+            </p>
+          ) : null}
         </div>
       </div>
 
       <div className="relative z-10 min-w-0 space-y-2 lg:pointer-events-none lg:[&_[title]]:pointer-events-auto lg:[&_a]:pointer-events-auto">
         {pasta ? <PastaNoVios pasta={pasta} /> : null}
+        {entrada ? <PastaDaEntrada entrada={entrada} /> : null}
         {publicacao ? (
           <div className="space-y-1">
             <SituacaoNaCentral publicacao={publicacao} />
@@ -179,6 +187,11 @@ function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaU
             </Selo>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
+            {entrada ? (
+              <Button asChild type="button" variant="outline" size="sm">
+                <Link href={`/operacoes-legais/processos/entrada/${entrada.entrada.id}`}>{entrada.situacao === "erro" ? "Corrigir na Entrada" : "Abrir a Entrada"}</Link>
+              </Button>
+            ) : null}
             {publicacao || daPasta ? <BotaoHistorico publicacaoId={linha.id} processo={processo} /> : null}
             {naoChegou ? (
               <Button type="button" variant="outline" size="sm" onClick={() => onTentar(linha.id)} disabled={ocupado}>
@@ -198,7 +211,8 @@ function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaU
  * Publicações sem pasta no VIOS, numa lista só (pedido de 14/12/2026): as pastas que o robô abriu pela Triagem Manual
  * (antes, uma aba de lá) e as que a controladoria validou na conferência sem pasta, que viram pedido de abertura na
  * Central. Nas da conferência, a linha abre as tarefas com a árvore do fluxo, datas e responsáveis; o que não chegou à
- * Central pode ser tentado de novo.
+ * Central pode ser tentado de novo. Desde 16/12/2026, também as linhas da Entrada de clientes (módulo Processos), que
+ * vão direto ao robô: a linha diz se a pasta abriu, o que foi agendado ou o erro, com o atalho para corrigir lá.
  */
 export function PainelAberturaDePasta({
   linhas,
@@ -267,7 +281,7 @@ export function PainelAberturaDePasta({
       <Painel>
         <PainelTopo
           titulo={`Abertura de pasta${carregandoPastas ? "" : ` (${linhas.length})`}`}
-          descricao={`Publicações sem pasta no VIOS: as pastas que o robô abriu pela Triagem Manual (últimos ${DIAS_PASTAS_ABERTAS} dias) e os pedidos que foram à Central do SharePoint depois da conferência, a mais nova primeiro.`}
+          descricao={`Publicações sem pasta no VIOS: as pastas que o robô abriu pela Triagem Manual (últimos ${DIAS_PASTAS_ABERTAS} dias), os pedidos que foram à Central do SharePoint depois da conferência e as pastas pedidas na Entrada de clientes, a mais nova primeiro.`}
         >
           {carregandoPastas ? (
             <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

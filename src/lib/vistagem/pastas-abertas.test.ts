@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { cadastroDaPasta, camposDaAbertura, camposDaPastaAberta, dataIso, pastaAberta, unirAberturas, type LinhaPastaAberta, type PublicacaoDaPastaAberta } from "./pastas-abertas";
+import { cadastroDaPasta, camposDaAbertura, camposDaPastaAberta, combinaComOFiltro, dataIso, pastaAberta, unirAberturas, type LinhaPastaAberta, type PublicacaoDaPastaAberta } from "./pastas-abertas";
+import type { AberturaDaEntrada } from "@/lib/processos/entrada-robo";
 import type { ConferenciaItem } from "./types";
 
 /** A abertura do 4169469-68 (18/11/2026), como a fila do SAMA devolve. */
@@ -125,5 +126,36 @@ describe("aba Abertura de pasta: a Central e as pastas do robô numa lista só (
   it("a busca olha os dois lados", () => {
     const campos = camposDaAbertura(unirAberturas([item(publicacao.id)], [pasta])[0]);
     expect(campos).toEqual(expect.arrayContaining(["Ana Souza", "CONTESTAÇÃO", "61594", "Giovanna Pereira de Souza"]));
+  });
+
+  it("a linha da Entrada de clientes entra na lista, com o filtro dela (16/12/2026)", () => {
+    const daEntrada = (id: string, mais: Partial<AberturaDaEntrada> = {}): AberturaDaEntrada => ({
+      id,
+      processo: "1113394-22.2024.8.26.0100",
+      area: "Cível",
+      cliente: "CLIENTE X",
+      entrada: { id: "e1", nome: "Carteira 2026", linha: 12 },
+      situacao: "feito",
+      erro: null,
+      ci: "61900",
+      pastaJaExistia: false,
+      pedidaPor: "Pessoa Exemplo",
+      enviadaEm: "2026-12-16T13:00:00Z",
+      tarefas: [],
+      avisos: [],
+      ...mais,
+    });
+    const unidas = unirAberturas([item("central", { centralEnviadaEm: "2026-11-10T12:00:00Z" })], [pasta], [
+      daEntrada("aberta"),
+      daEntrada("parada", { situacao: "erro", erro: "faltou a Matéria", ci: null, enviadaEm: "2026-12-15T13:00:00Z" }),
+      daEntrada("ja-tinha", { pastaJaExistia: true, enviadaEm: "2026-12-14T13:00:00Z" }),
+    ]);
+    const noFiltro = (filtro: Parameters<typeof combinaComOFiltro>[1]) => unidas.filter((unida) => combinaComOFiltro(unida, filtro)).map((unida) => unida.id);
+    expect(noFiltro("")).toEqual(["aberta", "parada", "ja-tinha", publicacao.id, "central"]);
+    expect(noFiltro("entrada")).toEqual(["aberta", "parada", "ja-tinha"]);
+    expect(noFiltro("aberta")).toEqual(["aberta", publicacao.id]);
+    expect(noFiltro("central")).toEqual(["central"]);
+    expect(noFiltro("erro")).toEqual(["parada"]);
+    expect(camposDaAbertura(unidas[0])).toEqual(expect.arrayContaining(["61900", "Carteira 2026", "Pessoa Exemplo"]));
   });
 });

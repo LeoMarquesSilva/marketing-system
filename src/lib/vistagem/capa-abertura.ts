@@ -335,6 +335,10 @@ export function separarVara(orgao: string | null | undefined, cidade?: string | 
   if (!limpo) return { vara: null, tipo: null };
   // 01/12/2026: o TJMT escreve a câmara por extenso ("Terceira Câmara de Direito Privado") → 3ª.
   const texto = ordinalPorExtenso(limpo);
+  // 16/12/2026: "Foro de Campinas - 2ª Vara da Fazenda Pública" e "Vila Velha - Comarca da Capital - 2ª Vara Cível": o
+  // que vem antes do traço é o foro ou a comarca (vai no campo Cidade); a vara é o último trecho.
+  const depoisDoForo = texto.match(/^.+\s-\s+(\d{1,3}\s*(?:[ªº°]\s*|a\s+)(?:Vara|Juizado)\b.*)$/i);
+  if (depoisDoForo) return separarVara(depoisDoForo[1], cidade);
   const juizo = texto.match(/^([A-Z]{2,5})(\d{1,2})\s*-\s*\S/);
   if (juizo) return { vara: `${Number(juizo[2])}ª`, tipo: juizo[1] };
   // 01/12/2026: o Núcleo 4.0 de Execuções Fiscais do TJSP vem como "Unidade 3 - Núcleo 4.0 Execuções Fiscais Estaduais":
@@ -360,6 +364,12 @@ const TIPO_DE_VARA_DO_VIOS: { orgao: RegExp; tipo: string }[] = [
   },
   // 01/12/2026: "Núcleo 4.0 Execuções Fiscais Estaduais" (TJSP) é, na lista do VIOS, o nome abaixo.
   { orgao: /^NUCLEO (?:DE JUSTICA )?4 0 (?:DE )?EXECUC(?:OES|AO) FISCA(?:IS|L) ESTADUA/, tipo: "NUCLEO DE JUSTICA 4.0 - EXECUCOES FISCAIS ESTADUAIS" },
+  // 16/12/2026 (pastas da entrada de clientes paradas em "tipoVara"): o anexo do juizado (UNIP, UNISA), a regional do RJ
+  // e a cível federal da capital não estão na lista; o nome genérico está.
+  { orgao: /^JUIZADO ESPECIAL CIVEL E CRIMINAL ANEXO/, tipo: "Juizado Especial Cível e Criminal" },
+  { orgao: /^JUIZADO ESPECIAL CIVEL ANEXO/, tipo: "Juizado Especial Cível" },
+  { orgao: /^VARA CIVEL DA REGIONAL D/, tipo: "Vara Cível" },
+  { orgao: /^VARA CIVEL FEDERAL(?: DE SAO PAULO)?$/, tipo: "Vara Federal" },
 ];
 
 const UNIDADES_POR_EXTENSO: Record<string, number> = { PRIMEIR: 1, SEGUND: 2, TERCEIR: 3, QUART: 4, QUINT: 5, SEXT: 6, SETIM: 7, OITAV: 8, NON: 9 };
@@ -398,13 +408,79 @@ function tipoDeVaraDoVios(tipo: string, cidade: string | null | undefined): stri
   return resto.length ? resto.join(" ") : tipo;
 }
 
+/**
+ * A vara e o tipo conferidos na lista do VIOS (16/12/2026, pastas da entrada de clientes paradas em "tipoVara"). Na
+ * ordem: o nome exato; com o número na frente ("1ª" e "Vara Judicial" → "1ª VARA JUDICIAL", que no VIOS só existe
+ * numerada); e o nome genérico, sem o foro, o número e a cidade ("Vila Velha - Comarca da Capital - 2ª Vara Cível" → 2ª
+ * e "Vara Cível"). `fora`: o nome não está na lista; volta como veio, para a pessoa escolher.
+ */
+export function varaNaLista(
+  vara: string | null,
+  tipo: string | null,
+  cidade: string | null,
+  tipos: readonly string[]
+): { vara: string | null; tipo: string | null; fora: boolean } {
+  if (!tipo) return { vara, tipo, fora: false };
+  const achar = (nome: string | null) => (nome ? (tipos.find((item) => sem(item) === sem(nome)) ?? null) : null);
+  const separada = separarVara(tipo, cidade);
+  const numero = vara ?? separada.vara;
+  const achado = achar(tipo) ?? achar(numero && separada.tipo ? `${numero} ${separada.tipo}` : null);
+  if (achado) return { vara: vara ?? (sem(achado) === sem(tipo) ? null : numero), tipo: achado, fora: false };
+  const generico = achar(separada.tipo);
+  return generico ? { vara: numero, tipo: generico, fora: false } : { vara, tipo, fora: true };
+}
+
 /** Cidade pelo nome do órgão ("… da Comarca de Campinas", "Vara do Trabalho de Carapicuíba", "EXE3 - Jundiaí"). */
 export function cidadeDoOrgao(orgao: string | null | undefined): string | null {
   const texto = orgao?.trim() ?? "";
+  // 16/12/2026: "Foro de Campinas - 2ª Vara da Fazenda Pública" dava a cidade "Fazenda Pública".
+  const doForo = texto.match(/^Foro\s+(?:de|do|da)\s+([A-ZÀ-Ý][\p{L}' ]+?)\s+-\s+\S/u);
+  if (doForo) return doForo[1].trim();
   const achado =
     texto.match(/(?:Comarca|Foro(?: Regional| Distrital)?|Vara do Trabalho|Vara Federal|Varas?)\s+(?:de|do|da)\s+([A-ZÀ-Ý][\p{L}' ]+?)\s*$/u) ??
     texto.match(/\s-\s([A-ZÀ-Ý][\p{L}' ]+)$/u);
-  return achado ? achado[1].trim() : null;
+  const cidade = achado ? achado[1].trim() : null;
+  return cidade && !NAO_E_CIDADE.test(sem(cidade)) ? cidade : null;
+}
+
+/** A especialidade da vara ("Vara da Fazenda Pública", "Vara de Família") não é a cidade dela. */
+const NAO_E_CIDADE = /^(FAZENDA|FAMILIA|INFANCIA|EXECUC|FALENCIA|RECUPERAC|REGISTROS? PUBLIC|ACIDENTES|PRECATORIA|VIOLENCIA|ORFAOS|SUCESSOES|RELACOES|DIREITO|COMPETENCIA|JUIZADO)/;
+
+/**
+ * Os foros regionais da capital de SP que o VIOS lista como cidade, com o nome de lá (lista do cadastro lida em
+ * 14/12/2026). Os outros (Santana, Jabaquara, Itaquera, Ipiranga, Butantã, Nossa Senhora do Ó) o VIOS não tem: a pasta
+ * vai como São Paulo. Santo Amaro é a exceção que o VIOS tem como cidade, com o próprio nome.
+ */
+const FORO_REGIONAL_DO_VIOS: Record<string, string> = {
+  LAPA: "FORO REGIONAL IV - LAPA",
+  "SAO MIGUEL PAULISTA": "FORO REGIONAL V - SAO MIGUEL PAULISTA",
+  "PENHA DE FRANCA": "FORO REGIONAL VI - PENHA DE FRANCA",
+  PENHA: "FORO REGIONAL VI - PENHA DE FRANCA",
+  TATUAPE: "FORO REGIONAL VIII - TATUAPE",
+  "VILA PRUDENTE": "FORO REGIONAL IX - VILA PRUDENTE",
+  PINHEIROS: "FORO REGIONAL XI - PINHEIROS",
+};
+const FORO_REGIONAL_SEM_CIDADE = new Set(["SANTANA", "JABAQUARA", "ITAQUERA", "IPIRANGA", "BUTANTA", "NOSSA SENHORA DO O"]);
+
+/**
+ * A cidade como a lista do VIOS escreve (16/12/2026: quatro pastas paradas em "Lapa", duas no Foro Central Cível e uma
+ * em "Comarca de Amparo"). O que não precisa mudar volta como veio; a cidade que não pode ser (subseção da Justiça
+ * Federal num processo do TJSP) vira a capital, no foro da capital, ou fica vazia para a pessoa escolher.
+ */
+export function cidadeDoVios(cidade: string | null | undefined, cnj: Cnj | null): string | null {
+  const texto = cidade?.trim().replace(/^Comarca\s+(?:de|do|da)\s+(?=\S)/i, "").replace(/\.$/, "").trim();
+  if (!texto) return null;
+  const chave = sem(texto);
+  if (cnj?.tribunal === "TJSP") {
+    const regional = chave.replace(/^FORO REGIONAL (?:[IVX]+ )?(?:(?:DE|DO|DA) )?/, "");
+    if (FORO_REGIONAL_DO_VIOS[regional]) return FORO_REGIONAL_DO_VIOS[regional];
+    if (regional === "SANTO AMARO") return "Santo Amaro";
+    if (FORO_REGIONAL_SEM_CIDADE.has(regional)) return "São Paulo";
+    if (chave.startsWith("SUBSECAO JUDICIARIA")) return cnj.digitos.slice(16) === "0100" ? "São Paulo" : null;
+  }
+  // No RJ, a cidade "CAPITAL" do VIOS não tem o TJRJ entre os órgãos; a "Rio de Janeiro" tem.
+  if (cnj?.tribunal === "TJRJ" && /^(?:COMARCA DA )?CAPITAL$/.test(chave)) return "Rio de Janeiro";
+  return texto;
 }
 
 /** "Estado de São Paulo", "Estado do Rio de Janeiro", "Estado da Bahia". */
@@ -631,6 +707,8 @@ export interface ListasDoVios {
   clientes?: ClienteDoVios[];
   acoes?: string[];
   etiquetas?: string[];
+  /** Os tipos de órgão julgador do cadastro do VIOS. Só quem passa esta lista tem a vara conferida nela. */
+  tiposVara?: readonly string[];
 }
 
 /** Os nomes de uma lista do VIOS (vazio quando a lista não veio). */
@@ -761,11 +839,15 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
   const orgao = esaj?.orgaoJulgador ?? esaj?.vara ?? djen?.orgao ?? null;
   const fonteOrgao: FonteDaCapa = esaj?.orgaoJulgador || esaj?.vara ? "esaj" : "djen";
   const sede = cnj?.uf ? SEDE_FORA_DA_CAPITAL[cnj.tribunal ?? ""] ?? CAPITAL[cnj.uf] ?? null : null;
-  const cidade = segundoGrau ? sede : cidadeDoOrgao(esaj?.foro ?? djen?.orgao) ?? cidadeDoOrgao(orgao);
+  const cidade = segundoGrau ? sede : cidadeDoVios(cidadeDoOrgao(esaj?.foro ?? djen?.orgao) ?? cidadeDoOrgao(orgao), cnj);
+  // A cidade escolhida à mão manda no órgão: com o Foro Central Cível escolhido, o órgão é o foro (16/12/2026).
+  const cidadeQueVale = extras.ajustes?.cidade?.valor ? cidadeDoVios(extras.ajustes.cidade.valor, cnj) : cidade;
 
   // Na capital de SP o VIOS trata cada foro como cidade ("FORO CENTRAL CIVEL.") e o órgão é o próprio foro, não o TJSP
-  // (30/11/2026, 4235479-85 parado em "Comarcas / Tribunais").
-  const orgaoDoForo = cnj?.tribunal === "TJSP" && !segundoGrau && /^foro\b/i.test(cidade ?? "") ? cidade : null;
+  // (30/11/2026, 4235479-85 parado em "Comarcas / Tribunais"). Nos regionais e nos do interior o órgão é
+  // o TJSP, como nas pastas que o VIOS já tem.
+  const orgaoDoForo =
+    cnj?.tribunal === "TJSP" && !segundoGrau && /^foro\b/i.test(cidadeQueVale ?? "") && !/^foro (?:regional|d[eo])\b/i.test(cidadeQueVale ?? "") ? cidadeQueVale : null;
   const orgaoConferido = cnj?.tribunal === "TJSP" && !orgaoDoForo;
   por(
     "orgao",
@@ -840,7 +922,7 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
     materia ? `pelo assunto: ${assuntos[0]}` : assuntos.length ? `assunto sem matéria igual no VIOS: ${assuntos[0]}` : undefined
   );
 
-  return CHAVES_DA_CAPA.map((chave) => {
+  const campos = CHAVES_DA_CAPA.map((chave): CampoDaCapa => {
     const definicao: DefinicaoDoCampo = CAMPOS_DA_CAPA[chave];
     const fonte = preenchido[chave] ?? { valor: null, fonte: "falta" as const };
     const valor = fonte.valor?.trim() ? fonte.valor.trim() : null;
@@ -858,7 +940,8 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
     };
     const ajuste = chave === "area" && areaAntesDoDepartamento ? undefined : extras.ajustes?.[chave];
     if (!ajuste) return base;
-    const editado = conferirNaLista(definicao, ajuste.valor?.trim() ? ajuste.valor.trim() : null, listas);
+    const escolhido = ajuste.valor?.trim() ? ajuste.valor.trim() : null;
+    const editado = conferirNaLista(definicao, chave === "cidade" && escolhido ? (cidadeDoVios(escolhido, cnj) ?? escolhido) : escolhido, listas);
     // A marca de fora da lista é do valor editado, não do que as fontes tinham.
     const semMarca: CampoDaCapa = { ...base };
     delete semMarca.foraDaLista;
@@ -872,6 +955,19 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
       editado: { por: ajuste.porNome, em: ajuste.em },
       ...(editado.fora.length ? { foraDaLista: editado.fora } : {}),
     };
+  });
+  return listas.tiposVara?.length ? comAVaraDaLista(campos, listas.tiposVara) : campos;
+}
+
+/** A vara e o tipo de vara da capa como a lista do VIOS escreve; o tipo que não está lá fica marcado. */
+function comAVaraDaLista(campos: CampoDaCapa[], tipos: readonly string[]): CampoDaCapa[] {
+  const valor = (chave: ChaveDaCapa) => campos.find((campo) => campo.chave === chave)?.valor ?? null;
+  const tipo = valor("tipoVara");
+  const naLista = varaNaLista(valor("vara"), tipo, valor("cidade"), tipos);
+  return campos.map((campo) => {
+    if (campo.chave === "vara" && naLista.vara !== campo.valor) return { ...campo, valor: naLista.vara };
+    if (campo.chave !== "tipoVara" || !tipo) return campo;
+    return { ...campo, valor: naLista.tipo, ...(naLista.fora ? { conferir: true, foraDaLista: [tipo] } : {}) };
   });
 }
 
@@ -935,6 +1031,46 @@ export function capaParaOVios(campos: CampoDaCapa[]): CapaDoVios {
     CHAVES_DA_CAPA.filter((chave) => chave !== "etiqueta" && chave !== "materias").map((chave) => [chave, valor(chave)])
   ) as Omit<CapaDoVios, "etiquetas" | "materias" | "clienteCpfCnpj" | "partes" | "vinculo">;
   return { ...texto, etiquetas: emLista(valor("etiqueta")), materias: emLista(valor("materias")) };
+}
+
+/** "SP", "sp" ou "São Paulo" → "SP" (o VIOS lista a sigla); o que não é estado, null. */
+export function ufDoVios(valor: string | null | undefined): string | null {
+  const chave = sem(valor);
+  if (!chave) return null;
+  if ((UFS as readonly string[]).includes(chave)) return chave;
+  if (chave === "DISTRITO FEDERAL") return "DF";
+  return Object.entries(ESTADO_DA_UF).find(([, nome]) => sem(nome).replace(/^D[EOA] /, "") === chave)?.[0] ?? null;
+}
+
+/**
+ * Um valor que veio de outro cadastro (não do tribunal nem da lista), como o VIOS escreve: a UF pela sigla e os campos
+ * de lista só com o que está nela. O que não está na lista fica de fora (null), para a pessoa escolher.
+ */
+export function valorNaListaDoVios(chave: ChaveDaCapa, valor: string | null | undefined, listas: Partial<ListasDoVios>): string | null {
+  const texto = valor?.trim();
+  if (!texto) return null;
+  if (chave === "uf") return ufDoVios(texto);
+  const definicao: DefinicaoDoCampo = CAMPOS_DA_CAPA[chave];
+  if (definicao.opcoes) return definicao.opcoes.find((opcao) => sem(opcao) === sem(texto)) ?? null;
+  if (!definicao.lista || definicao.aceitaForaDaLista) return texto;
+  const { valor: conferido, fora } = conferirNaLista(definicao, texto, listas);
+  if (!fora.length) return conferido;
+  const chaves = new Set(fora.map(sem));
+  return emLista(conferido).filter((item) => !chaves.has(sem(item))).join("; ") || null;
+}
+
+/**
+ * O que, na capa, o robô não acharia no VIOS (16/12/2026: 21 pastas da entrada de clientes pararam em "não achou nas
+ * listas do VIOS"): o campo de lista fechada com um valor que não está nela. O cliente, a ação e a etiqueta ficam de
+ * fora: a nossa cópia só tem os que já têm pasta, e o VIOS pode ter mais.
+ */
+export function foraDasListasDoVios(campos: CampoDaCapa[]): { chave: ChaveDaCapa; campo: string; valor: string }[] {
+  return campos.flatMap((campo) => {
+    if (!campo.valor) return [];
+    const definicao: DefinicaoDoCampo = CAMPOS_DA_CAPA[campo.chave];
+    const fora = definicao.opcoes ? (definicao.opcoes.includes(campo.valor) ? [] : [campo.valor]) : definicao.aceitaForaDaLista ? [] : (campo.foraDaLista ?? []);
+    return fora.length ? [{ chave: campo.chave, campo: campo.campo, valor: fora.join("; ") }] : [];
+  });
 }
 
 /** O que impede mandar a capa ao robô: obrigatórios vazios e formatos que o VIOS não aceita. */

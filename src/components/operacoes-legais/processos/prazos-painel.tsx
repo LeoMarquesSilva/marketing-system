@@ -61,7 +61,7 @@ const ENVIO: Record<string, { rotulo: string; tom: TomSelo }> = {
   fila: { rotulo: "Na fila do robô", tom: "alerta" },
   feito: { rotulo: "Agendado no VIOS", tom: "sucesso" },
   erro: { rotulo: "Erro no envio", tom: "perigo" },
-  pendente: { rotulo: "Com o cadastro (Central)", tom: "marca" },
+  pendente: { rotulo: "Não foi ao robô", tom: "alerta" },
 };
 
 export function dataBr(iso: string | null | undefined): string {

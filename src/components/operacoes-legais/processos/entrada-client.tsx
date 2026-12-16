@@ -108,7 +108,7 @@ const ENVIO: Record<string, { rotulo: string; tom: TomSelo }> = {
   fila: { rotulo: "Na fila do robô", tom: "alerta" },
   feito: { rotulo: "Pasta aberta", tom: "sucesso" },
   erro: { rotulo: "Erro no envio", tom: "perigo" },
-  pendente: { rotulo: "Com o cadastro (Central)", tom: "marca" },
+  pendente: { rotulo: "Não foi ao robô", tom: "alerta" },
 };
 const COR: Record<string, string> = { Vermelho: "bg-red-500", Preto: "bg-[#10293a]", Azul: "bg-blue-500", Verde: "bg-emerald-500", Amarelo: "bg-amber-400", Laranja: "bg-orange-500", Roxo: "bg-purple-500" };
 
@@ -540,7 +540,16 @@ function Entrada({ id }: { id: string }) {
     setErro("");
     setFeito("");
     try {
-      const { resultado } = await processosApi.post<{ resultado: { item: string; situacao: string; erro: string | null }[] }>(`/entrada/${id}`, { acao: "enviar", itens: [...selecao], tipoAcao: tipoAcao || null });
+      // Muitas linhas não cabem numa chamada: o servidor para no tempo dele e a tela manda o que sobrou.
+      const resultado: { item: string; situacao: string; erro: string | null }[] = [];
+      let faltam = [...selecao];
+      while (faltam.length) {
+        const rodada = await processosApi.post<{ resultado: typeof resultado }>(`/entrada/${id}`, { acao: "enviar", itens: faltam, tipoAcao: tipoAcao || null });
+        if (!rodada.resultado.length) break;
+        resultado.push(...rodada.resultado);
+        const feitas = new Set(resultado.map((linha) => linha.item));
+        faltam = faltam.filter((item) => !feitas.has(item));
+      }
       const erros = resultado.filter((linha) => linha.situacao === "erro");
       const ok = resultado.length - erros.length;
       setFeito(`${ok} linha${ok === 1 ? "" : "s"} mandada${ok === 1 ? "" : "s"} ao robô de agendamento (abertura da pasta + prazos aceitos).`);
@@ -583,7 +592,8 @@ function Entrada({ id }: { id: string }) {
   const sugeridos = validos.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "sugerido").length, 0);
   const aceitos = validos.reduce((soma, item) => soma + item.prazos.filter((prazo) => prazo.situacao === "aceito").length, 0);
   const vencidos = validos.filter((item) => prazosAbertos(item.prazos).some((prazo) => prazo.calculo?.faixa === "vencido" || prazo.calculo?.faixa === "ate_5_dias")).length;
-  const enviados = validos.filter((item) => item.envio).length;
+  const noRobo = (situacao: string) => validos.filter((item) => item.envio?.situacao === situacao).length;
+  const [feitasPeloRobo, naFilaDoRobo, voltaramDoRobo] = [noRobo("feito"), noRobo("fila"), noRobo("erro") + noRobo("pendente")];
   const cores = [...new Set(itens.map((item) => item.cor).filter(Boolean))];
   const listas = [...new Set(itens.map(listaDaLinha))];
   const comPasta = validos.filter((item) => item.pastaVios).length;
@@ -630,8 +640,8 @@ function Entrada({ id }: { id: string }) {
         <Indicador icone={Sparkles} rotulo="Lidos pela IA" valor={`${lidos}/${comAutos}`} tom={comAutos && lidos === comAutos ? "sucesso" : "neutro"}>
           {falhasDeLeitura ? `${falhasDeLeitura} sem leitura (PDF digitalizado ou erro) · ` : ""}lê sozinho quando os autos chegam
         </Indicador>
-        <Indicador icone={Bot} rotulo="Robô de agendamento" valor={enviados}>
-          pastas e prazos enviados
+        <Indicador icone={Bot} rotulo="Robô de agendamento" valor={feitasPeloRobo} tom={voltaramDoRobo ? "alerta" : "neutro"}>
+          {feitasPeloRobo === 1 ? "linha feita" : "linhas feitas"} · {naFilaDoRobo} na fila · {voltaramDoRobo} com erro para corrigir
         </Indicador>
       </Indicadores>
 
@@ -1221,7 +1231,7 @@ function DialogoEnvio({
       ocupado={ocupado}
       icone={Send}
       titulo={`Mandar ${itens.length} linha${itens.length === 1 ? "" : "s"} ao robô de agendamento`}
-      descricao="Para cada processo, um pedido na Central de Solicitações com a abertura da pasta (área, cliente, ação) e os prazos aceitos como tarefas de Prazo, com a fatal e o fluxo. Não vem de publicação: nada é vinculado a publicação."
+      descricao="Cada linha vai direto ao robô: ele abre a pasta no VIOS (área, cliente, ação e a capa do tribunal) e agenda os prazos aceitos como tarefas de Prazo, com a fatal e o fluxo. A linha com campo vazio ou fora da lista do VIOS não vai: fica com erro, dizendo o que preencher. Não vem de publicação: nada é vinculado a publicação."
       rodape={
         <>
           <Button variant="ghost" onClick={onFechar} disabled={ocupado}>

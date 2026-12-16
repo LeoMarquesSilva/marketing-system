@@ -200,6 +200,6 @@ export function textoDoMotivo(motivo: MotivoDoPrazo): string[] {
  * Observação da tarefa no VIOS: de onde veio o prazo (não há publicação), o motivo e a conta. Até 4000 caracteres, como
  * o editor da vistagem aceita.
  */
-export function observacaoDaTarefa(cabecalho: string, motivo: MotivoDoPrazo, calculo: Pick<PrazoCalculado, "explicacao">): string {
-  return [cabecalho, ...textoDoMotivo(motivo), ...calculo.explicacao].join("\n").slice(0, 4000);
+export function observacaoDaTarefa(cabecalho: string | null, motivo: MotivoDoPrazo, calculo: Pick<PrazoCalculado, "explicacao">): string {
+  return [...(cabecalho ? [cabecalho] : []), ...textoDoMotivo(motivo), ...calculo.explicacao].join("\n").slice(0, 4000);
 }

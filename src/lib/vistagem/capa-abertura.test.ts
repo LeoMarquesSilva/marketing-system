@@ -1,9 +1,13 @@
-import { describe, expect, it } from "vitest";
+import {
+  describe,
+  expect,
+  it } from "vitest";
 import {
   acaoDoVios,
   capaDoDjen,
   capaParaOVios,
   cidadeDoOrgao,
+  cidadeDoVios,
   documentoDoClienteEntre,
   lerCapaDoEsaj,
   faseDoVios,
@@ -19,11 +23,15 @@ import {
   separarVara,
   sistemaDoTribunal,
   urlDoEsaj,
+  varaNaLista,
   valorEmReais,
   type AjustesDaCapa,
   type CampoDaCapa,
   type ChaveDaCapa,
   type ComunicacaoDjen,
+  foraDasListasDoVios,
+  ufDoVios,
+  valorNaListaDoVios,
 } from "./capa-abertura";
 
 // Agravo 2266041-23.2026.8.26.0000: chegou sem pasta em 09/11/2026 e virou a CI 61365 pela Central (gabarito).
@@ -158,6 +166,44 @@ describe("regras", () => {
     expect(cidadeDoOrgao("EXE3 - Jundiaí")).toBe("Jundiaí");
   });
 
+  it("16/12/2026: foro ou comarca na frente da vara, e a especialidade que não é cidade", () => {
+    expect(separarVara("Foro de Campinas - 2ª Vara da Fazenda Pública", "Campinas")).toEqual({ vara: "2ª", tipo: "Vara da Fazenda Pública" });
+    expect(cidadeDoOrgao("Foro de Campinas - 2ª Vara da Fazenda Pública")).toBe("Campinas");
+    expect(cidadeDoOrgao("2ª Vara da Fazenda Pública")).toBeNull();
+    expect(cidadeDoOrgao("1ª Vara da Família e Sucessões")).toBeNull();
+    expect(separarVara("Vila Velha - Comarca da Capital - 2ª Vara Cível", "Vila Velha")).toEqual({ vara: "2ª", tipo: "Vara Cível" });
+    expect(separarVara("Juizado Especial Cível Anexo UNIP")).toEqual({ vara: null, tipo: "Juizado Especial Cível" });
+    expect(separarVara("4ª Vara Cível da Regional da Barra da Tijuca")).toEqual({ vara: "4ª", tipo: "Vara Cível" });
+    expect(separarVara("13ª Vara Cível Federal de São Paulo")).toEqual({ vara: "13ª", tipo: "Vara Federal" });
+  });
+
+  it("16/12/2026: a cidade como a lista do VIOS escreve", () => {
+    const tjsp = (foro: string) => lerCnj(`1000000-00.2024.8.26.${foro}`);
+    expect(cidadeDoVios("Lapa", tjsp("0004"))).toBe("FORO REGIONAL IV - LAPA");
+    expect(cidadeDoVios("Foro Regional de Vila Prudente", tjsp("0009"))).toBe("FORO REGIONAL IX - VILA PRUDENTE");
+    expect(cidadeDoVios("FORO REGIONAL VIII - TATUAPE", tjsp("0008"))).toBe("FORO REGIONAL VIII - TATUAPE");
+    // Santo Amaro existe no VIOS com o próprio nome; Santana e Jabaquara não existem e vão como São Paulo.
+    expect(cidadeDoVios("Santo Amaro", tjsp("0002"))).toBe("Santo Amaro");
+    expect(cidadeDoVios("Santana", tjsp("0001"))).toBe("São Paulo");
+    expect(cidadeDoVios("Foro Central Cível", tjsp("0100"))).toBe("Foro Central Cível");
+    expect(cidadeDoVios("Comarca de Amparo", tjsp("0022"))).toBe("Amparo");
+    expect(cidadeDoVios("SUBSECAO JUDICIARIA DE SAO PAULO (VARAS CIVEIS)", tjsp("0100"))).toBe("São Paulo");
+    expect(cidadeDoVios("CAPITAL", lerCnj("0809315-32.2024.8.19.0209"))).toBe("Rio de Janeiro");
+    // Fora de SP, um lugar com o mesmo nome fica como está (Lapa, no Paraná).
+    expect(cidadeDoVios("Lapa", lerCnj("0001000-00.2024.8.16.0103"))).toBe("Lapa");
+    expect(cidadeDoVios("  ", tjsp("0100"))).toBeNull();
+  });
+
+  it("16/12/2026: a vara pelo nome que está na lista do VIOS", () => {
+    const tipos = ["Vara Cível", "1ª VARA JUDICIAL", "2ª VARA JUDICIAL", "2º JUIZADO ESPECIAL CIVEL", "Juizado Especial Cível"];
+    expect(varaNaLista("1ª", "Vara Judicial", "Nova Prata", tipos)).toEqual({ vara: "1ª", tipo: "1ª VARA JUDICIAL", fora: false });
+    expect(varaNaLista("10ª", "10ª VARA CIVEL", "Fortaleza", tipos)).toEqual({ vara: "10ª", tipo: "Vara Cível", fora: false });
+    expect(varaNaLista("18ª", "Vara Cível de Curitiba", "Curitiba", tipos)).toEqual({ vara: "18ª", tipo: "Vara Cível", fora: false });
+    expect(varaNaLista(null, "Vila Velha - Comarca da Capital - 2ª Vara Cível", "Vila Velha", tipos)).toEqual({ vara: "2ª", tipo: "Vara Cível", fora: false });
+    expect(varaNaLista(null, "2º JUIZADO ESPECIAL CIVEL", "Rio de Janeiro", tipos)).toEqual({ vara: null, tipo: "2º JUIZADO ESPECIAL CIVEL", fora: false });
+    expect(varaNaLista(null, "SPF COORDENADORIA", "São Paulo", tipos)).toEqual({ vara: null, tipo: "SPF COORDENADORIA", fora: true });
+  });
+
   it("CPF/CNPJ do cliente: o único com o nome; com homônimos, o que tem mais pastas (AXPR, 18/11/2026)", () => {
     const matriz = { id: "61490a05", cpf_cnpj: "36.243.599/0001-31" };
     const filial = { id: "deacbb81", cpf_cnpj: "36.243.599/0002-12" };
@@ -237,6 +283,24 @@ describe("montarCapa", () => {
     expect(valorDe(montarCapa({ ...base, numero: "4051524-09.2026.8.26.0114", esaj: null, djen: campinas }, { listas }), "orgao")?.valor).toBe(
       "Tribunal de Justiça do Estado de São Paulo"
     );
+  });
+
+  it("16/12/2026: a cidade escolhida à mão manda no órgão, e os foros regionais ficam com o TJSP", () => {
+    const em = (cidade: string): AjustesDaCapa => ({ cidade: { valor: cidade, por: null, porNome: "Teste", em: "2026-12-16T12:00:00Z" } });
+    const djen = { ...capaDoDjen(DJEN_AGRAVO), orgao: "16ª Vara Cível" };
+    const dados = { ...base, numero: "1064126-96.2024.8.26.0100", esaj: null, djen };
+    const central = montarCapa(dados, { listas, ajustes: em("FORO CENTRAL CIVEL") });
+    expect(valorDe(central, "orgao")?.valor).toBe("FORO CENTRAL CIVEL");
+    const lapa = montarCapa(dados, { listas, ajustes: em("Lapa") });
+    expect(valorDe(lapa, "cidade")?.valor).toBe("FORO REGIONAL IV - LAPA");
+    expect(valorDe(lapa, "orgao")?.valor).toBe("Tribunal de Justiça do Estado de São Paulo");
+  });
+
+  it("16/12/2026: sem a lista de varas (Triagem), nada muda; com ela, o que está fora fica marcado", () => {
+    const djen = { ...capaDoDjen(DJEN_AGRAVO), orgao: "SPF Coordenadoria de Feitos" };
+    const dados = { ...base, numero: "1064126-96.2024.8.26.0100", esaj: null, djen };
+    expect(valorDe(montarCapa(dados, { listas }), "tipoVara")?.foraDaLista).toBeUndefined();
+    expect(valorDe(montarCapa(dados, { listas: { ...listas, tiposVara: ["Vara Cível"] } }), "tipoVara")?.foraDaLista).toEqual(["SPF Coordenadoria de Feitos"]);
   });
 
   it("bate com a capa que a Central abriu no VIOS (CI 61365)", () => {
@@ -400,5 +464,32 @@ describe("capa para o robô", () => {
     expect(rotuloDoCampoDoRobo("etiquetas")).toBe("Etiquetas");
     expect(rotuloDoCampoDoRobo("fase")).toBe("Fase");
     expect(rotuloDoCampoDoRobo("outro")).toBe("outro");
+  });
+});
+
+describe("valores de outro cadastro na lista do VIOS (Entrada de clientes, 16/12/2026)", () => {
+  const listas = { usuarios: [], materias: ["Cobrança", "Duplicata"], sistemas: ["E-saj", "E-PROC"] };
+
+  it("a UF pela sigla, mesmo escrita por extenso", () => {
+    expect([ufDoVios("SP"), ufDoVios("sp"), ufDoVios("São Paulo"), ufDoVios("Distrito Federal"), ufDoVios("Rio Grande do Sul"), ufDoVios("Paraíba")]).toEqual(["SP", "SP", "SP", "DF", "RS", "PB"]);
+    expect(ufDoVios("Cível")).toBeNull();
+    expect(ufDoVios(null)).toBeNull();
+  });
+
+  it("o que não está na lista fica de fora, para a pessoa escolher", () => {
+    expect(valorNaListaDoVios("uf", "São Paulo", listas)).toBe("SP");
+    expect(valorNaListaDoVios("materias", "Cível", listas)).toBeNull();
+    expect(valorNaListaDoVios("materias", "cobrança; Cível", listas)).toBe("Cobrança");
+    expect(valorNaListaDoVios("sistema", "TJSP", listas)).toBeNull();
+    expect(valorNaListaDoVios("sistema", "E-SAJ", listas)).toBe("E-saj");
+  });
+
+  it("a capa diz os campos que o robô não acharia", () => {
+    const em = { por: null, porNome: null, em: "2026-12-16T12:00:00Z" };
+    const campos = montarCapa(
+      { numero: "1113394-22.2024.8.26.0100", area: "Cível", grupo: null, cliente: "CLIENTE X", demandaRisco: false, par: null, djen: null, esaj: null, datajud: null },
+      { listas, ajustes: { uf: { valor: "São Paulo", ...em }, materias: { valor: "Cível", ...em }, sistema: { valor: "E-saj", ...em } } }
+    );
+    expect(foraDasListasDoVios(campos).map(({ chave, valor }) => [chave, valor])).toEqual([["uf", "São Paulo"], ["materias", "Cível"]]);
   });
 });

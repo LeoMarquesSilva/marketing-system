@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { CircleAlert, FolderInput, LoaderCircle, RefreshCw, Send, UsersRound } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CircleAlert, FolderInput, LoaderCircle, RefreshCw, RotateCcw, Send, TriangleAlert, UsersRound, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { ConferenciaDaLinha, EnvioDaLinha, ResponsaveisDaArea } from "@/lib/processos/entrada-server";
-import type { CampoDaCapa, ChaveDaCapa } from "@/lib/vistagem/capa-abertura";
+import { SEM_VALOR_NA_CAPA, foraDaListaDoCampo, opcoesDoCampo, podeTerGravado, type EnvioDaLinha, type ListasDaConferencia } from "@/lib/processos/entrada-robo";
+import type { ConferenciaDaLinha, ResponsaveisDaArea } from "@/lib/processos/entrada-server";
+import { CAMPOS_DA_CAPA, type CampoDaCapa, type ChaveDaCapa, type DefinicaoDoCampo } from "@/lib/vistagem/capa-abertura";
 import { cn } from "@/lib/utils";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
@@ -19,7 +20,7 @@ import { mensagemDeErro, processosApi } from "./processos-api";
  * robô de abertura de pasta e agendamento.
  */
 
-const opcoesDe = (nomes: string[], atual?: string | null): OpcaoSeletor[] =>
+const opcoesDe = (nomes: readonly string[], atual?: string | null): OpcaoSeletor[] =>
   [...new Set([...(atual ? [atual] : []), ...nomes])].map((nome) => ({ valor: nome, rotulo: nome }));
 
 /** 11144477735 → 111.444.777-35; 14 dígitos → CNPJ com máscara. */
@@ -291,6 +292,10 @@ export function DialogoConferencia({
   const [revisor, setRevisor] = useState("");
   const [capa, setCapa] = useState<Partial<Record<ChaveDaCapa, string>>>({});
   const [aprovar, setAprovar] = useState<Set<string>>(new Set());
+  const [conferidoNoVios, setConferidoNoVios] = useState(false);
+  // A Matéria e o sistema do tribunal vêm do DataJud, que demora: a tela pede por trás e preenche quando chegar.
+  const [dataJud, setDataJud] = useState<"" | "buscando" | "semResposta">("");
+  const linhaAberta = useRef<string | null>(null);
   // O vínculo com o processo principal: ligado quando a leitura sugere um; a pessoa confirma, troca ou desliga.
   const [vincular, setVincular] = useState<boolean | null>(null);
   const [principal, setPrincipal] = useState("");
@@ -304,9 +309,10 @@ export function DialogoConferencia({
       revisor: revisor || null,
       capa: Object.fromEntries(Object.entries(extra).filter(([, valor]) => valor?.trim())),
       aprovar: [...aprovar],
+      conferidoNoVios,
       vinculo: vincular && principal.trim() && tipoVinculo ? { principal: principal.trim(), tipo: tipoVinculo, subtipo: conferencia?.vinculo?.subtipo ?? null } : null,
     }),
-    [acao, aprovar, capa, cliente, conferencia?.vinculo?.subtipo, principal, responsavel, revisor, tipoVinculo, vincular]
+    [acao, aprovar, capa, cliente, conferidoNoVios, conferencia?.vinculo?.subtipo, principal, responsavel, revisor, tipoVinculo, vincular]
   );
 
   const ler = useCallback(
@@ -316,6 +322,7 @@ export function DialogoConferencia({
       setErro("");
       try {
         const { conferencia: lida } = await processosApi.post<{ conferencia: ConferenciaDaLinha }>(`/entrada/${entradaId}`, { acao: "conferencia", item: itemId, ...corpo });
+        if (linhaAberta.current !== itemId) return;
         setConferencia(lida);
         setCliente((atual) => atual || lida.cliente || lida.clienteSugerido || "");
         setAcao((atual) => atual || lida.acao || "");
@@ -330,10 +337,24 @@ export function DialogoConferencia({
         setTipoVinculo((atual) => atual || lida.vinculo?.tipo || "incidente");
         // Os campos que a IA leu vêm marcados para aprovar; o resto (acordos, pagamentos, partes) a pessoa escolhe.
         setAprovar((atual) => (atual.size ? atual : new Set(lida.sugestoes.filter((sugestao) => sugestao.tipo === "campo").map((sugestao) => sugestao.id))));
+        if (!lida.pastaCi && semODataJud(lida.campos)) {
+          setDataJud("buscando");
+          void processosApi
+            .post<{ conferencia: ConferenciaDaLinha }>(`/entrada/${entradaId}`, { acao: "conferencia", item: itemId, ...corpo, esperarDataJud: true })
+            .then(({ conferencia: completa }) => {
+              if (linhaAberta.current !== itemId) return;
+              setConferencia(completa);
+              setCapa((atual) => ({ ...completa.doCadastro, ...atual }));
+              setDataJud(semODataJud(completa.campos) ? "semResposta" : "");
+            })
+            .catch(() => {
+              if (linhaAberta.current === itemId) setDataJud("semResposta");
+            });
+        }
       } catch (falha) {
-        setErro(mensagemDeErro(falha));
+        if (linhaAberta.current === itemId) setErro(mensagemDeErro(falha));
       } finally {
-        setCarregando(false);
+        if (linhaAberta.current === itemId) setCarregando(false);
       }
     },
     [entradaId, itemId]
@@ -347,21 +368,29 @@ export function DialogoConferencia({
     setRevisor("");
     setCapa({});
     setAprovar(new Set());
+    setConferidoNoVios(false);
+    setDataJud("");
+    linhaAberta.current = itemId;
     if (itemId) void ler({});
   }, [itemId, ler]);
 
   const temPasta = Boolean(conferencia?.pastaCi);
   const campos = useMemo(() => (conferencia?.campos ?? []).filter((campo) => !NO_TOPO.has(campo.chave)), [conferencia]);
-  const faltando = campos.filter((campo) => campo.obrigatorio && !campo.valor && !capa[campo.chave]?.trim());
+  const faltando = campos.filter((campo) => campo.obrigatorio && !valorQueVai(campo, capa[campo.chave]));
+  // O robô procura pelo nome exato na lista do VIOS: o que não está nela pararia a abertura inteira.
+  const foraDaLista = conferencia ? campos.filter((campo) => foraDaListaDoCampo(campo.chave, valorQueVai(campo, capa[campo.chave]), conferencia.opcoes).length) : [];
   const aceitos = (conferencia?.prazos ?? []).filter((prazo) => prazo.situacao === "aceito" && !prazo.enviado);
   const aDecidir = (conferencia?.prazos ?? []).filter((prazo) => prazo.situacao === "sugerido");
   const jaFoi = conferencia?.envio && ["fila", "feito"].includes(conferencia.envio.situacao);
+  const parouNoMeio = podeTerGravado(conferencia?.envio ?? null);
   const falta = [
     !cliente ? "o cliente" : null,
     !acao ? "a ação" : null,
     !responsavel ? "o advogado responsável" : null,
     !revisor ? "o revisor" : null,
-    !temPasta && faltando.length ? `${faltando.length} campo(s) da capa` : null,
+    !temPasta && faltando.length ? `preencher ${faltando.map((campo) => campo.campo).join(", ")}` : null,
+    !temPasta && foraDaLista.length ? `escolher na lista do VIOS ${foraDaLista.map((campo) => campo.campo).join(", ")}` : null,
+    parouNoMeio && !conferidoNoVios ? "conferir no VIOS o que o robô já tinha gravado" : null,
   ].filter(Boolean) as string[];
 
   async function mandar() {
@@ -369,14 +398,18 @@ export function DialogoConferencia({
     setEnviando(true);
     setErro("");
     try {
-      const { envio } = await processosApi.post<{ envio: EnvioDaLinha }>(`/entrada/${entradaId}`, { acao: "conferir", item: itemId, ...escolhas() });
+      const { envio } = await processosApi.post<{ envio: EnvioDaLinha }>(`/entrada/${entradaId}`, {
+        acao: "conferir",
+        item: itemId,
+        ...escolhas(),
+        // O que a tela mostrou do DataJud vai junto: no envio ele pode não responder a tempo e a Matéria faltaria.
+        capa: { ...Object.fromEntries(campos.filter((campo) => campo.fonte === "datajud" && campo.valor).map((campo) => [campo.chave, campo.valor])), ...escolhas().capa },
+      });
       const linha = conferencia ? `Linha ${conferencia.linha}` : "Linha";
       onEnviado(
         envio.situacao === "fila"
           ? `${linha}: conferida e na fila do robô (${temPasta ? `tarefas na pasta CI ${conferencia?.pastaCi}` : "abertura da pasta"}${aceitos.length ? ` e ${aceitos.length} prazo(s)` : ""}).`
-          : envio.situacao === "feito"
-            ? `${linha}: conferida. A pasta já existia e não havia prazo para agendar.`
-            : `${linha}: conferida, mas o robô não aceitou ainda: ${envio.erro ?? "veja a linha"}.`
+          : `${linha}: conferida. A pasta já existia e não havia prazo para agendar.`
       );
       onFechar();
     } catch (falha) {
@@ -423,6 +456,17 @@ export function DialogoConferencia({
       ) : (
         <div className="space-y-5 text-sm">
           {erro ? <Aviso tom="erro">{erro}</Aviso> : null}
+          {!jaFoi && conferencia.envio?.erro ? (
+            <Aviso tom="alerta" titulo="A linha já foi ao robô e voltou">
+              {conferencia.envio.erro}
+              {parouNoMeio ? (
+                <label className="mt-2 flex items-start gap-2 font-medium">
+                  <input type="checkbox" className="mt-0.5 size-4 accent-[#3e84a8]" checked={conferidoNoVios} onChange={(evento) => setConferidoNoVios(evento.target.checked)} />
+                  <span>O robô parou no meio. Conferi no VIOS e o que vou mandar não está gravado lá.</span>
+                </label>
+              ) : null}
+            </Aviso>
+          ) : null}
           {jaFoi ? <Aviso tom="sucesso">Esta linha já foi ao robô ({conferencia.envio?.situacao === "feito" ? "feito" : "na fila"}).</Aviso> : null}
 
           <section className="space-y-3">
@@ -601,6 +645,13 @@ export function DialogoConferencia({
                   {carregando ? <LoaderCircle className="animate-spin" /> : <RefreshCw />} Montar de novo com as escolhas
                 </Button>
               </div>
+              {dataJud === "buscando" ? (
+                <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden /> Buscando a Matéria e o sistema do tribunal no DataJud (até 1 minuto). Se preferir, escolha já na lista.
+                </p>
+              ) : dataJud === "semResposta" ? (
+                <p className="text-xs text-muted-foreground">O DataJud não trouxe a Matéria ou o sistema do tribunal deste processo: escolha na lista do VIOS.</p>
+              ) : null}
               {GRUPOS.map((grupo) => (
                 <div key={grupo.id}>
                   <p className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{grupo.titulo}</p>
@@ -608,7 +659,20 @@ export function DialogoConferencia({
                     {campos
                       .filter((campo) => campo.grupo === grupo.id)
                       .map((campo) => (
-                        <CampoDaConferencia key={campo.chave} campo={campo} valor={capa[campo.chave] ?? ""} onMudar={(valor) => setCapa((atual) => ({ ...atual, [campo.chave]: valor }))} />
+                        <CampoDaConferencia
+                          key={campo.chave}
+                          campo={campo}
+                          escolhido={capa[campo.chave]}
+                          listas={conferencia.opcoes}
+                          onMudar={(valor) =>
+                            setCapa((atual) => {
+                              const proxima = { ...atual };
+                              if (valor === undefined) delete proxima[campo.chave];
+                              else proxima[campo.chave] = valor;
+                              return proxima;
+                            })
+                          }
+                        />
                       ))}
                   </dl>
                 </div>
@@ -621,24 +685,137 @@ export function DialogoConferencia({
   );
 }
 
-function CampoDaConferencia({ campo, valor, onMudar }: { campo: CampoDaCapa; valor: string; onMudar: (valor: string) => void }) {
+/** Falta um dos campos que, fora do e-SAJ, só o DataJud traz. */
+const semODataJud = (campos: CampoDaCapa[]) => campos.some((campo) => (campo.chave === "materias" || campo.chave === "sistema") && !campo.valor);
+
+/** O valor que vai ao robô: o que a pessoa pôs ou, com o campo de texto apagado, o que veio. */
+function valorQueVai(campo: CampoDaCapa, escolhido: string | undefined): string | null {
+  if (escolhido === undefined) return campo.valor;
+  if (escolhido === SEM_VALOR_NA_CAPA) return null;
+  if (escolhido.trim()) return escolhido.trim();
+  return campo.valor;
+}
+
+/**
+ * Um campo da capa: o valor que veio do tribunal ou do cadastro, com um clique para trocar. Campo de lista do VIOS só se
+ * escolhe na lista (16/12/2026: "São Paulo" digitado em UF e "Cível" em Matéria paravam o robô).
+ */
+function CampoDaConferencia({
+  campo,
+  escolhido,
+  listas,
+  onMudar,
+}: {
+  campo: CampoDaCapa;
+  /** O que a pessoa pôs por cima (undefined: vale o da capa). */
+  escolhido: string | undefined;
+  listas: ListasDaConferencia;
+  onMudar: (valor: string | undefined) => void;
+}) {
+  const definicao: DefinicaoDoCampo = CAMPOS_DA_CAPA[campo.chave];
+  const opcoes = opcoesDoCampo(campo.chave, listas);
   const vazio = campo.obrigatorio && !campo.valor;
+  const fora = foraDaListaDoCampo(campo.chave, valorQueVai(campo, escolhido), listas);
+  const editando = vazio || escolhido !== undefined || fora.length > 0;
+  const valor = escolhido ?? campo.valor ?? "";
+  const pendente = fora.length > 0 || (vazio && !valor.trim());
+
+  let controle: ReactNode;
+  if (opcoes && definicao.multiplo) {
+    controle = <VariosDaLista valor={valor} opcoes={opcoes} rotulo={campo.campo} onMudar={onMudar} />;
+  } else if (opcoes) {
+    const deixarVazio: OpcaoSeletor[] = definicao.obrigatorio ? [] : [{ valor: SEM_VALOR_NA_CAPA, rotulo: "Deixar vazio" }];
+    controle = (
+      <SeletorBusca
+        valor={valor}
+        onChange={(novo) => onMudar(novo || undefined)}
+        opcoes={[...deixarVazio, ...opcoesDe(opcoes, campo.chave === "vara" ? valor : null)]}
+        rotulo={campo.campo}
+        placeholder="Escolha na lista do VIOS…"
+        buscaPlaceholder="Buscar na lista do VIOS…"
+      />
+    );
+  } else {
+    controle = (
+      <Input
+        className="h-8 text-sm"
+        value={escolhido ?? ""}
+        onChange={(evento) => onMudar(evento.target.value)}
+        placeholder={vazio ? "Obrigatório: preencha" : (campo.valor ?? "")}
+        aria-label={campo.campo}
+        aria-invalid={(vazio && !valor.trim()) || undefined}
+      />
+    );
+  }
+
   return (
     <div className="min-w-0">
       <dt className="flex items-center gap-1 text-xs text-muted-foreground">
         {campo.campo}
         {campo.obrigatorio ? <span className="text-red-600">*</span> : null}
-        {campo.conferir && campo.valor ? <span className="size-1.5 rounded-full bg-amber-500" title="Conferir" /> : null}
+        {campo.conferir && campo.valor && !editando ? <span className="size-1.5 rounded-full bg-amber-500" title="Conferir" /> : null}
+        {escolhido !== undefined && campo.valor ? (
+          <button type="button" className="ml-auto inline-flex items-center gap-0.5 font-medium text-[#347796] hover:underline" onClick={() => onMudar(undefined)} title={`Voltar para: ${campo.valor}`}>
+            <RotateCcw className="size-3" aria-hidden /> Desfazer
+          </button>
+        ) : null}
       </dt>
-      <dd className={cn("truncate text-[#10293a]", !campo.valor && "text-muted-foreground")} title={campo.nota ?? undefined}>
-        {vazio || valor ? (
-          <Input className="h-8 text-sm" value={valor} onChange={(evento) => onMudar(evento.target.value)} placeholder={vazio ? "Obrigatório: preencha" : (campo.valor ?? "")} aria-label={campo.campo} />
+      <dd className={cn("text-[#10293a]", !editando && "truncate", !campo.valor && !editando && "text-muted-foreground")} title={editando ? undefined : (campo.nota ?? undefined)}>
+        {editando ? (
+          controle
         ) : (
-          <button type="button" className="max-w-full truncate text-left hover:underline" onClick={() => onMudar(campo.valor ?? "")} title={`${campo.nota ? `${campo.nota}. ` : ""}Clique para editar`}>
+          <button type="button" className="max-w-full truncate text-left hover:underline" onClick={() => onMudar(campo.valor ?? "")} title={`${campo.nota ? `${campo.nota}. ` : ""}Clique para trocar`}>
             {campo.valor ?? "—"}
           </button>
         )}
+        {pendente && fora.length ? (
+          <p className="mt-0.5 flex items-start gap-1 text-xs text-red-700">
+            <TriangleAlert className="mt-px size-3 shrink-0" aria-hidden />
+            <span>
+              {fora.join("; ")}: não está na lista do VIOS. Escolha {definicao.obrigatorio ? "um da lista" : "um da lista ou deixe vazio"}.
+            </span>
+          </p>
+        ) : editando && campo.nota && !campo.valor ? (
+          <p className="mt-0.5 text-xs text-muted-foreground">{campo.nota}</p>
+        ) : null}
       </dd>
+    </div>
+  );
+}
+
+/** Vários valores da lista do VIOS ("a; b"): cada um com o x para tirar, e a busca acrescenta. */
+function VariosDaLista({ valor, opcoes, rotulo, onMudar }: { valor: string; opcoes: readonly string[]; rotulo: string; onMudar: (valor: string) => void }) {
+  // Tirar o último deixa o campo vazio de propósito (não volta o que veio do tribunal).
+  const gravar = (novos: string[]) => onMudar(novos.join("; ") || SEM_VALOR_NA_CAPA);
+  const itens = (valor === SEM_VALOR_NA_CAPA ? "" : valor)
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const escolhidos = new Set(itens);
+  return (
+    <div className="space-y-1">
+      {itens.length ? (
+        <ul className="flex flex-wrap gap-1">
+          {itens.map((item) => (
+            <li key={item} className="inline-flex max-w-full items-center gap-0.5 rounded-full bg-[#e8f8f8] py-0.5 pl-2 pr-0.5 text-xs font-medium text-[#285f7a] ring-1 ring-inset ring-[#47cdd0]/30">
+              <span className="truncate">{item}</span>
+              <button type="button" aria-label={`Tirar ${item}`} className="grid size-5 shrink-0 place-items-center rounded-full hover:bg-[#47cdd0]/20" onClick={() => gravar(itens.filter((outro) => outro !== item))}>
+                <X className="size-3" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <SeletorBusca
+        valor=""
+        onChange={(novo) => {
+          if (novo && !escolhidos.has(novo)) gravar([...itens, novo]);
+        }}
+        opcoes={opcoesDe(opcoes.filter((opcao) => !escolhidos.has(opcao)))}
+        rotulo={rotulo}
+        placeholder={itens.length ? "Acrescentar…" : "Escolha na lista do VIOS…"}
+        buscaPlaceholder="Buscar na lista do VIOS…"
+      />
     </div>
   );
 }

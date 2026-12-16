@@ -1,3 +1,4 @@
+import type { AberturaDaEntrada } from "@/lib/processos/entrada-robo";
 import { camposDaConferencia } from "./busca";
 import type { ConferenciaItem, PublicacaoStatus } from "./types";
 
@@ -139,34 +140,59 @@ export function camposDaPastaAberta(pasta: PastaAberta): string[] {
   );
 }
 
-/** Uma linha da aba "Abertura de pasta": o pedido que foi à Central, a pasta que o robô abriu ou, na mesma publicação, os dois. */
+/**
+ * Uma linha da aba "Abertura de pasta": o pedido que foi à Central, a pasta que o robô abriu ou, na mesma publicação, os
+ * dois. Desde 16/12/2026, também a linha da Entrada de clientes (módulo Processos), que vai direto ao robô e não tem
+ * publicação.
+ */
 export interface AberturaUnida {
-  /** Id da publicação; sem ela, o do pedido na fila do robô. */
+  /** Id da publicação; sem ela, o do pedido na fila do robô ou o da linha da Entrada de clientes. */
   id: string;
   item: ConferenciaItem | null;
   pasta: PastaAberta | null;
+  entrada: AberturaDaEntrada | null;
   /** Quando a pasta foi aberta ou, sem ela, quando o pedido foi à Central (ou foi vistada). Ordena a lista. */
   em: string;
 }
 
-/** Os pedidos da Central e as pastas abertas pelo robô numa lista só, uma linha por publicação, a mais nova primeiro. */
-export function unirAberturas(itens: ConferenciaItem[], pastas: PastaAberta[]): AberturaUnida[] {
+/**
+ * Os pedidos da Central, as pastas abertas pelo robô e as da Entrada de clientes numa lista só, uma linha por publicação
+ * (ou por linha da entrada), a mais nova primeiro.
+ */
+export function unirAberturas(itens: ConferenciaItem[], pastas: PastaAberta[], entradas: AberturaDaEntrada[] = []): AberturaUnida[] {
   const porPublicacao = new Map<string, AberturaUnida>();
   for (const item of itens) {
     const { id, centralEnviadaEm, vistadoEm } = item.publicacao;
-    porPublicacao.set(id, { id, item, pasta: null, em: centralEnviadaEm ?? vistadoEm ?? "" });
+    porPublicacao.set(id, { id, item, pasta: null, entrada: null, em: centralEnviadaEm ?? vistadoEm ?? "" });
   }
   // As pastas vêm da mais nova para a mais velha: se a publicação tiver duas, fica a última aberta.
   for (const pasta of pastas) {
     const id = pasta.publicacao?.id ?? pasta.id;
     const linha = porPublicacao.get(id);
     if (linha?.pasta) continue;
-    porPublicacao.set(id, { id, item: linha?.item ?? null, pasta, em: pasta.abertaEm });
+    porPublicacao.set(id, { id, item: linha?.item ?? null, pasta, entrada: null, em: pasta.abertaEm });
   }
-  return [...porPublicacao.values()].sort((a, b) => Date.parse(b.em || "1970-01-01") - Date.parse(a.em || "1970-01-01"));
+  const daEntrada = entradas.map((entrada): AberturaUnida => ({ id: entrada.id, item: null, pasta: null, entrada, em: entrada.enviadaEm }));
+  return [...porPublicacao.values(), ...daEntrada].sort((a, b) => Date.parse(b.em || "1970-01-01") - Date.parse(a.em || "1970-01-01"));
+}
+
+/** Filtro "Pasta" da aba: pelo que aconteceu com ela ou por onde foi pedida. */
+export type FiltroAbertura = "" | "aberta" | "central" | "entrada" | "erro";
+
+export function combinaComOFiltro(linha: AberturaUnida, filtro: FiltroAbertura): boolean {
+  if (filtro === "aberta") return Boolean(linha.pasta || (linha.entrada?.situacao === "feito" && !linha.entrada.pastaJaExistia));
+  if (filtro === "central") return Boolean(linha.item && !linha.pasta);
+  if (filtro === "entrada") return Boolean(linha.entrada);
+  if (filtro === "erro") return linha.entrada?.situacao === "erro";
+  return true;
 }
 
 /** Os campos que a busca da lista unida olha. */
 export function camposDaAbertura(linha: AberturaUnida): string[] {
-  return [...(linha.item ? camposDaConferencia(linha.item) : []), ...(linha.pasta ? camposDaPastaAberta(linha.pasta) : [])];
+  const { entrada } = linha;
+  return [
+    ...(linha.item ? camposDaConferencia(linha.item) : []),
+    ...(linha.pasta ? camposDaPastaAberta(linha.pasta) : []),
+    ...(entrada ? [entrada.processo, entrada.ci, entrada.cliente, entrada.pedidaPor, entrada.area, entrada.entrada.nome, ...entrada.tarefas.map((tarefa) => tarefa.ci)] : []),
+  ].filter((campo): campo is string => Boolean(campo));
 }

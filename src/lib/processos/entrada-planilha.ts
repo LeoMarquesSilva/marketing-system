@@ -118,7 +118,7 @@ const ROTULO_SITUACAO_LINHA: Record<string, string> = { a_conferir: "A conferir"
 function textoDoEnvio(envio: Record<string, unknown> | null): string {
   if (!envio) return "";
   const situacao = String(envio.situacao ?? "");
-  const rotulo = { fila: "Na fila do robô", feito: "Feito", erro: "Erro", pendente: "Com o cadastro (Central)" }[situacao] ?? situacao;
+  const rotulo = { fila: "Na fila do robô", feito: "Feito", erro: "Erro", pendente: "Não foi ao robô" }[situacao] ?? situacao;
   return [rotulo, envio.pastaCi ? `CI ${envio.pastaCi}` : null, envio.erro ? String(envio.erro) : null].filter(Boolean).join(" · ");
 }
 

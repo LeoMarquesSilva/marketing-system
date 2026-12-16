@@ -2,7 +2,6 @@ import "server-only";
 
 import {
   CAMPOS_DA_CAPA,
-  TAREFA_DA_PASTA_NOVA,
   capaParaOVios,
   ciDaPastaAberta,
   ehChaveDaCapa,
@@ -10,7 +9,6 @@ import {
   montarCapa,
   problemasParaOVios,
   resumoDaCapa,
-  tarefasDaAbertura,
   type AjustesDaCapa,
   type CapaDoDataJud,
   type DefinicaoDoCampo,
@@ -19,17 +17,15 @@ import {
 } from "@/lib/vistagem/capa-abertura";
 import { capaDosDados, capaNoDataJud, ESPERA_DATAJUD_ROBO_MS, grupoDoCliente, listasDaCapa, type CapaSemListas } from "@/lib/vistagem/capa-abertura-server";
 import { lerConfiguracoes } from "@/lib/vistagem/configuracoes-server";
-import { criarCalendario } from "@/lib/vistagem/dias-uteis";
 import { agendamentosDaTela } from "@/lib/vistagem/entrada-da-tela";
-import { carregarFeriados } from "@/lib/vistagem/feriados";
 import { publicacaoDoPedido, validarTarefasDaPublicacao, vistagemDoPedido, type ProcessoDoPedido } from "@/lib/vistagem/juridico-server";
-import { aberturasDoPedido, enfileirarAberturaDePasta, envioSimulado, sama, tipoDeTarefaPorNome } from "@/lib/vistagem/sama";
-import { hojeEmSaoPaulo } from "@/lib/vistagem/server";
-import { buscarPastasPorCnj, documentoDoCliente } from "@/lib/vistagem/sioe";
+import { aberturasDoPedido, envioSimulado, sama } from "@/lib/vistagem/sama";
+import { buscarPastasPorCnj } from "@/lib/vistagem/sioe";
 import { ESCRITORIOS, pastaAtiva, type PastaSioe } from "@/lib/vistagem/triagem";
 import { paraDataVios } from "@/lib/vistagem/agendamento";
 import type { VistagemDetalhe } from "@/lib/vistagem/types";
-import { andamentoNoRobo, cabecalhoDoPedido, cnjDoPedido, departamentoDoPedido, descricaoDasTarefas, lerPedido, linhaDasTarefas, type LinhaDoRobo } from "./pedido";
+import { andamentoNoRobo, cabecalhoDoPedido, cnjDoPedido, departamentoDoPedido, descricaoDasTarefas, lerPedido, type LinhaDoRobo } from "./pedido";
+import { enfileirarAberturaComTarefas, enfileirarTarefasNaPasta } from "./fila-robo-server";
 import { resumoDaTarefa } from "./check";
 import { ehDoSolicitante } from "./regras";
 import { db, falhou, PastasError } from "./server";
@@ -43,7 +39,7 @@ async function registrar(id: string, por: string | null, acao: string, detalhe: 
 }
 
 /** A pasta do processo no SIOE (a ativa, se houver mais de uma). Sem resposta do SIOE, null (o robô confere no VIOS). */
-async function pastaDoCnj(digitos: string): Promise<PastaSioe | null> {
+export async function pastaDoCnj(digitos: string): Promise<PastaSioe | null> {
   const pastas = (await buscarPastasPorCnj([digitos]).catch(() => new Map<string, PastaSioe[]>())).get(digitos) ?? [];
   return pastas.find(pastaAtiva) ?? pastas[0] ?? null;
 }
@@ -115,18 +111,25 @@ export async function listasDoPedido(): Promise<ListasDoPedido> {
 
 /* ------------------------------------------------------------------ gravação */
 
-/** Lê o pedido da tela e valida as tarefas como a vistagem valida (lista do VIOS, fluxo, feriados, revisor…). */
+/** As tarefas validadas como a vistagem valida (lista do VIOS, fluxo, feriados, revisor…), sem publicação. */
+export async function tarefasValidadas(
+  dados: { processo: string; escritorio: string; dataReferencia: string | null },
+  pasta: PastaSioe | null,
+  entrada: unknown
+): Promise<TarefaDoPedido[]> {
+  const agendamentos = agendamentosDaTela(entrada);
+  if (!agendamentos.length) return [];
+  const { itensParaGravar } = await validarTarefasDaPublicacao(publicacaoDoPedido(processoDoPedido(dados, pasta)), { agendamentos }, { esocial: false });
+  return itensParaGravar as TarefaDoPedido[];
+}
+
+/** Lê o pedido da tela e valida as tarefas. */
 async function pedidoValidado(corpo: Record<string, unknown>) {
   const { dados, erros } = lerPedido(corpo.dados);
   if (Object.keys(erros).length) throw new PastasError("Confira os campos destacados.", 400, erros as Record<string, string>);
   const cnj = lerCnj(dados.processo)!;
   const pasta = await pastaDoCnj(cnj.digitos);
-  const agendamentos = agendamentosDaTela(corpo.agendamentos);
-  let tarefas: TarefaDoPedido[] = [];
-  if (agendamentos.length) {
-    const { itensParaGravar } = await validarTarefasDaPublicacao(publicacaoDoPedido(processoDoPedido(dados, pasta)), { agendamentos }, { esocial: false });
-    tarefas = itensParaGravar as TarefaDoPedido[];
-  }
+  const tarefas = await tarefasValidadas(dados, pasta, corpo.agendamentos);
   // A primeira tarefa de Prazo (ou a primeira) aparece na lista como o "Enviar" do pedido.
   const principal = tarefas.find((tarefa) => tarefa.etiqueta === "PRAZO") ?? tarefas[0] ?? null;
   const colunas: Linha = {
@@ -289,6 +292,7 @@ export async function mandarAoRobo(
     : {};
   const agora = new Date().toISOString();
   const simularTarefas = envioSimulado();
+  const entrega = { id, cnj: cnjDoPedido(cnj.digitos) ?? cnj.digitos, escritorio, solicitante, autor, tarefas, ...textos };
 
   // Já tem pasta: só as tarefas (ou nada a fazer, se o pedido era só abrir).
   if (pastaCi) {
@@ -298,14 +302,10 @@ export async function mandarAoRobo(
       await registrar(id, null, "O processo já tinha pasta no VIOS", `CI ${pastaCi}: nada a abrir; confira e marque Cumprido`);
       return robo;
     }
-    const linhaTarefas = linhaDasTarefas({ id, cnj: cnjDoPedido(cnj.digitos) ?? cnj.digitos, pastaCi, escritorio, solicitante, ...textos }, tarefas, { simular: simularTarefas });
-    const { data, error } = await sama()
-      .from("vios_agendamentos")
-      .insert({ ...linhaTarefas, status: "pendente", operacao: "criar", grupo: `pastas:${id}`, origem_sistema: "orquestrai-pastas" })
-      .select("id")
-      .single();
-    if (error || !data) throw new PastasError(`A fila do robô recusou as tarefas: ${error?.message ?? "sem retorno"}`, 502);
-    const robo: RoboDoPedido = { situacao: "fila", enviadoEm: agora, simulado: simularTarefas, pastaJaExistia: true, tarefasIds: [String(data.id)] };
+    const tarefasId = await enfileirarTarefasNaPasta({ ...entrega, grupo: `pastas:${id}` }, pastaCi).catch((erro: unknown) => {
+      throw new PastasError(`A fila do robô recusou as tarefas: ${erro instanceof Error ? erro.message : String(erro)}`, 502);
+    });
+    const robo: RoboDoPedido = { situacao: "fila", enviadoEm: agora, simulado: simularTarefas, pastaJaExistia: true, tarefasIds: [tarefasId] };
     await gravarRobo(id, robo, { status: "robo", pasta_ci: pastaCi });
     await registrar(id, autor, "Mandado ao robô", `O processo já tem pasta (CI ${pastaCi}): só as ${tarefas.length} tarefa(s)`);
     return robo;
@@ -328,40 +328,18 @@ export async function mandarAoRobo(
     if (anterior?.situacao !== "capa") await registrar(id, null, "Capa incompleta para o robô", `Falta: ${robo.faltando!.join(", ")}`);
     return robo;
   }
-  const [tipo, feriados, clienteCpfCnpj] = await Promise.all([
-    tipoDeTarefaPorNome(TAREFA_DA_PASTA_NOVA),
-    carregarFeriados().catch(() => [] as string[]),
-    paraOVios.cliente ? documentoDoCliente(paraOVios.cliente).catch(() => null) : Promise.resolve(null),
-  ]);
-  const hoje = hojeEmSaoPaulo();
   // Cada envio é um grupo novo na fila (um reenvio depois de erro não esbarra na chave do anterior).
-  const grupo = `pastas:${id}:${Date.now()}`;
-  const aberturaId = await enfileirarAberturaDePasta({
-    pedidoId: id,
-    capa: { ...paraOVios, ...(clienteCpfCnpj ? { clienteCpfCnpj } : {}), ...(partes?.length ? { partes } : {}), ...(vinculo ? { vinculo } : {}) },
-    autor,
-    data: paraDataVios(hoje),
-    simular: false,
-    tarefas: tarefasDaAbertura(tipo, hoje, criarCalendario(feriados)).map((tarefa) => ({
-      ...tarefa,
-      observacao: `Pasta aberta pelo robô a partir do ${cabecalhoDoPedido(solicitante).toLowerCase()}. Conferir e completar o cadastro: partes, valor da causa e monitoramento.`,
-    })),
-    grupo,
-  });
-  let tarefasIds: string[] = [];
-  if (tarefas.length) {
-    const linhaTarefas = linhaDasTarefas({ id, cnj: cnjDoPedido(cnj.digitos) ?? cnj.digitos, pastaCi: null, escritorio, solicitante, ...textos }, tarefas, { simular: simularTarefas });
-    const { data, error } = await sama()
-      .from("vios_agendamentos")
-      .insert({ ...linhaTarefas, status: "pendente", operacao: "criar", depende_de: aberturaId, grupo, chave_idempotencia: `${grupo}:t`, origem_sistema: "orquestrai-pastas" })
-      .select("id")
-      .single();
-    if (error || !data) {
-      console.error("[pastas] tarefas na fila do robô:", error?.message);
-      throw new PastasError(`A abertura foi para a fila, mas as tarefas não (${error?.message ?? "sem retorno"}): lance-as no VIOS depois da pasta.`, 502);
+  const { aberturaId, tarefasIds, erroDasTarefas } = await enfileirarAberturaComTarefas(
+    { ...entrega, grupo: `pastas:${id}:${Date.now()}` },
+    {
+      origem: { pedidoId: id },
+      capa: paraOVios,
+      partes,
+      vinculo,
+      observacaoDoCadastro: `Pasta aberta pelo robô a partir do ${cabecalhoDoPedido(solicitante).toLowerCase()}. Conferir e completar o cadastro: partes, valor da causa e monitoramento.`,
     }
-    tarefasIds = [String(data.id)];
-  }
+  );
+  if (erroDasTarefas) throw new PastasError(`A abertura foi para a fila, mas as tarefas não (${erroDasTarefas}): lance-as no VIOS depois da pasta.`, 502);
   const robo: RoboDoPedido = { situacao: "fila", enviadoEm: agora, simulado: simularTarefas && tarefas.length > 0, aberturaId, tarefasIds };
   await gravarRobo(id, robo, { status: "robo" });
   await registrar(id, autor, "Mandado ao robô", `Abrir a pasta${tarefas.length ? ` e lançar ${tarefas.length} tarefa(s)` : ""}`);
