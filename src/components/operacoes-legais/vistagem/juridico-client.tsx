@@ -90,6 +90,7 @@ import {
 import {
   CONTAGENS_PRAZO,
   ROTULO_CONTAGEM,
+  calendarioDasTarefas,
   criarCalendario,
   criarNomeDoDia,
   dataDaTarefaSemPrazo,
@@ -1478,7 +1479,7 @@ export function EditorVistagem({
         tarefa: tarefa.nome,
         responsavel: detalhe?.esocial?.responsavelSugerido ?? "",
         // No VIOS, a Inserir E-social vai para o dia útil seguinte à vistagem.
-        data: detalhe ? somarDiasUteis(detalhe.hoje, 1, ehDiaUtil) : "",
+        data: detalhe ? somarDiasUteis(detalhe.hoje, 1, calendarioDasTarefas(ehDiaUtil)) : "",
         observacao: `Inserir no eSocial: ${valor}.`,
         esocial: true,
       }),

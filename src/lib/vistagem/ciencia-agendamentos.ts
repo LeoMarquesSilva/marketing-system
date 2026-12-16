@@ -1,5 +1,5 @@
 import { HORA_LIMITE_DO_DIA, RESPONSAVEL_FIXO_DA_AREA, chaveDoCaminho, chaveNome, escritorioDaArea, renunciaComDataFixa } from "./agendamento";
-import { somarDiasUteis } from "./dias-uteis";
+import { calendarioDasTarefas, somarDiasUteis } from "./dias-uteis";
 import type { FluxoDaTarefa, TarefaDoFluxo } from "./fluxo-vios";
 
 /**
@@ -35,7 +35,8 @@ export function ehCienciaDosAgendamentos(nome: string | null | undefined): boole
  * (pedido de 13/11/2026). Sem isso, a Conferência via a data da vistagem, já passada, e ajustava à mão pelo lápis.
  */
 export function dataDaCienciaNaVistagem(hoje: string, hora: number, ehDiaUtil: (iso: string) => boolean): string {
-  return hora >= HORA_LIMITE_DO_DIA || !ehDiaUtil(hoje) ? somarDiasUteis(hoje, 1, ehDiaUtil) : hoje;
+  const ehDiaDeTarefa = calendarioDasTarefas(ehDiaUtil);
+  return hora >= HORA_LIMITE_DO_DIA || !ehDiaDeTarefa(hoje) ? somarDiasUteis(hoje, 1, ehDiaDeTarefa) : hoje;
 }
 
 /**
@@ -47,7 +48,8 @@ export function dataDaCienciaNaVistagem(hoje: string, hora: number, ehDiaUtil: (
 export function dataDaCienciaNoEnvio(tarefa: string, data: string, hoje: string, ehDiaUtil: (iso: string) => boolean): string {
   if (!ehCienciaDosAgendamentos(tarefa)) return data;
   const dia = data < hoje ? hoje : data;
-  return ehDiaUtil(dia) ? dia : somarDiasUteis(dia, 1, ehDiaUtil);
+  const ehDiaDeTarefa = calendarioDasTarefas(ehDiaUtil);
+  return ehDiaDeTarefa(dia) ? dia : somarDiasUteis(dia, 1, ehDiaDeTarefa);
 }
 
 /** CIÊNCIA NF não pede Ciência dos Agendamentos (nem conta como primeira tarefa para escolher o responsável). */

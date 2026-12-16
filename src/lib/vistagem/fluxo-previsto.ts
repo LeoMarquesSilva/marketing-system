@@ -1,6 +1,6 @@
 import { chaveDoCaminho, chaveNome, mesmasPessoas, responsavelFixoDaArea, separarNomes, temResponsavelFixoNaArea } from "./agendamento";
 import { ehCienciaDosAgendamentos, ehEmbargosDeDeclaracao } from "./ciencia-agendamentos";
-import { datasDoPrazo, fatalPorContagem, somarDiasCorridos, somarDiasUteis, type ContagemPrazo, type DatasDoPrazo } from "./dias-uteis";
+import { calendarioDasTarefas, datasDoPrazo, depoisDoRecesso, fatalPorContagem, noRecessoDeFimDeAno, somarDiasCorridos, somarDiasUteis, type ContagemPrazo, type DatasDoPrazo } from "./dias-uteis";
 import { fatalDosEmbargos, prazoLegalDaTarefa } from "./prazo-legal";
 import {
   ANTECIPACAO_INSOLVENCIA,
@@ -234,6 +234,8 @@ function dataPelaRegra(regra: NonNullable<TarefaDoFluxo["regra"]>, dataDoPai: st
  * E pedidos de 11/12/2026:
  * - o RECURSO ORDINÁRIO que a SENTENÇA cria também conta da publicação, fora do recesso (`datasDoRecursoDoFluxo`);
  * - o Revisar e o Protocolar da HABILITAÇÃO PROCESSUAL ficam como o VIOS cria (`pessoasDoFluxoDaTarefaDeCima`).
+ * E a regra geral do recesso (pedido de 16/12/2026): de 20/12 a 06/01 conta como feriado em toda tarefa do fluxo
+ * (`calendarioDasTarefas`). O VIOS aceita tarefa nesses dias: o robô grava a data nova (`ajustada: "recesso"`).
  */
 export function fluxoPrevisto(
   agendamento: Pick<AgendamentoResumo, "data" | "responsavel" | "revisor">,
@@ -260,14 +262,20 @@ export function fluxoPrevisto(
   const escolhas = new Map((opcoes.datas ?? []).map((item) => [chaveDoCaminho(item.caminho), item]));
   const quem = (tarefa: TarefaDoFluxo) => quemFicaNoFluxo(tarefa.papel, tarefa.responsabilidade ?? null, agendamento);
   // Conta antiga (sem a regra lida): só o Revisar e o Protocolar da agendada, pela cadeia do fluxo.
-  const legado = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number) => {
+  const legado = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number, util: (iso: string) => boolean) => {
     if (nivel > 1 || !dataDoPai || !cadeia) return null;
-    if (tarefa.papel === "revisor") return cadeia.revisar === null ? null : somarDiasUteis(dataDoPai, cadeia.revisar, ehDiaUtil);
-    if (tarefa.papel === "protocolar") return somarDiasUteis(dataDoPai, cadeia.protocolar, ehDiaUtil);
+    if (tarefa.papel === "revisor") return cadeia.revisar === null ? null : somarDiasUteis(dataDoPai, cadeia.revisar, util);
+    if (tarefa.papel === "protocolar") return somarDiasUteis(dataDoPai, cadeia.protocolar, util);
     return null;
   };
-  const dataDe = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number) =>
-    tarefa.regra ? dataPelaRegra(tarefa.regra, dataDoPai, opcoes.hoje, ehDiaUtil) : legado(tarefa, dataDoPai, nivel);
+  const dataDe = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number, util = ehDiaUtil) =>
+    tarefa.regra ? dataPelaRegra(tarefa.regra, dataDoPai, opcoes.hoje, util) : legado(tarefa, dataDoPai, nivel, util);
+  const ehDiaDeTarefa = calendarioDasTarefas(ehDiaUtil);
+  // O recesso como feriado. A conta que ainda assim cai nele (dias corridos, 0 dia) sai para o lado em que conta.
+  const foraDoRecesso = (tarefa: TarefaDoFluxo, dataDoPai: string | null, nivel: number) => {
+    const iso = dataDe(tarefa, dataDoPai, nivel, ehDiaDeTarefa);
+    return iso && noRecessoDeFimDeAno(iso) ? somarDiasUteis(iso, tarefa.regra?.negativo ? -1 : 1, ehDiaDeTarefa) : iso;
+  };
 
   const previstas: TarefaPrevista[] = [];
   const visitar = (
@@ -279,7 +287,9 @@ export function fluxoPrevisto(
     /** Revisar e Protocolar fora da conta do VIOS: os da agendada (`apertada`) ou os do recurso pela publicação. */
     fixas: DatasFixasDoFluxo | null,
     /** A tarefa do fluxo que cria estas (null no 1º nível: é a agendada). */
-    pai: TarefaDoFluxo | null
+    pai: TarefaDoFluxo | null,
+    /** `finalDoPai` sem a regra do recesso, para saber o que ela mudou. */
+    semRecessoDoPai: string | null
   ) => {
     for (const tarefa of tarefas) {
       const caminho = [...caminhoDoPai, tarefa.nome];
@@ -293,24 +303,33 @@ export function fluxoPrevisto(
       // dele, contada da publicação.
       const legalDoRecurso =
         !pedida && nivel === 1 && opcoes.embargos ? datasDoRecursoDoFluxo(tarefa, opcoes.embargos, ehDiaUtil, opcoes.hoje) : null;
-      const calculada = pedida ?? fixa ?? legalDoRecurso?.datas.enviar ?? dataDe(tarefa, finalDoPai, nivel);
+      const daVistagem = pedida ?? fixa ?? legalDoRecurso?.datas.enviar ?? null;
+      const calculada = daVistagem ?? foraDoRecesso(tarefa, finalDoPai, nivel);
       // Nada antes de hoje: a regra do VIOS pode dar uma data passada (ex.: Enviar Custas 5 dias corridos antes de um
       // Enviar que já é hoje); vai para hoje, e o robô grava no VIOS. A escolhida pelo jurídico vale como está.
       const passada = !pedida && calculada !== null && calculada < opcoes.hoje;
-      const naoAntesDeHoje = passada ? opcoes.hoje : calculada;
+      const naoAntesDeHoje = passada ? (daVistagem ? opcoes.hoje : depoisDoRecesso(opcoes.hoje, ehDiaUtil)) : calculada;
       // A Ciência dos Agendamentos é do dia do lançamento: num dia sem expediente, vai no dia útil seguinte.
       const cienciaSemExpediente =
         !pedida && naoAntesDeHoje !== null && ehCienciaDosAgendamentos(tarefa.nome) && !ehDiaUtil(naoAntesDeHoje);
-      const data = cienciaSemExpediente && naoAntesDeHoje ? somarDiasUteis(naoAntesDeHoje, 1, ehDiaUtil) : naoAntesDeHoje;
-      const ajustada = cienciaSemExpediente
-        ? ("dia_util" as const)
-        : passada
-          ? ("hoje" as const)
-          : fixa && fixa !== dataVios
-            ? (fixas?.motivo ?? "fatal")
-            : legalDoRecurso && legalDoRecurso.datas.enviar !== dataVios
-              ? legalDoRecurso.motivo
-              : null;
+      const data = cienciaSemExpediente && naoAntesDeHoje ? somarDiasUteis(naoAntesDeHoje, 1, ehDiaDeTarefa) : naoAntesDeHoje;
+      // A mesma conta sem a regra do recesso: se deu outra data, foi ele.
+      const antes = daVistagem ?? dataDe(tarefa, semRecessoDoPai, nivel);
+      const antesDeHoje = antes !== null && antes < opcoes.hoje && !pedida ? opcoes.hoje : antes;
+      const semRecesso =
+        antesDeHoje && !pedida && ehCienciaDosAgendamentos(tarefa.nome) && !ehDiaUtil(antesDeHoje) ? somarDiasUteis(antesDeHoje, 1, ehDiaUtil) : antesDeHoje;
+      const peloRecesso = !daVistagem && data !== semRecesso;
+      const ajustada = peloRecesso
+        ? ("recesso" as const)
+        : cienciaSemExpediente
+          ? ("dia_util" as const)
+          : passada
+            ? ("hoje" as const)
+            : fixa && fixa !== dataVios
+              ? (fixas?.motivo ?? "fatal")
+              : legalDoRecurso && legalDoRecurso.datas.enviar !== dataVios
+                ? legalDoRecurso.motivo
+                : null;
       // Ciência dos Agendamentos: uma pessoa só, sem estagiário; o robô recebe a pessoa quando a regra dele daria outra.
       const daRegraDaCiencia =
         !escolhidos && opcoes.cienciaPara && ehCienciaDosAgendamentos(tarefa.nome) && !mesmasPessoas(separarNomes(quem(tarefa)), [opcoes.cienciaPara])
@@ -337,10 +356,13 @@ export function fluxoPrevisto(
       const fixasDasFilhas = legalDoRecurso
         ? { revisar: legalDoRecurso.datas.revisar, protocolar: legalDoRecurso.datas.protocolar, motivo: legalDoRecurso.motivo }
         : null;
-      visitar(tarefa.filhas, caminho, dataVios, data, nivel + 1, fixasDasFilhas, tarefa);
+      // Pelo recesso, a conta para trás pode passar de hoje (Contestação da audiência de 21/01): as filhas seguem a conta,
+      // não o dia de hoje, senão o Protocolar cairia no dia da audiência.
+      const baseDasFilhas = peloRecesso && passada ? calculada : data;
+      visitar(tarefa.filhas, caminho, dataVios, baseDasFilhas, nivel + 1, fixasDasFilhas, tarefa, semRecesso);
     }
   };
-  visitar(fluxo.criacao, [], agendamento.data || null, agendamento.data || null, 1, opcoes.apertada ?? null, null);
+  visitar(fluxo.criacao, [], agendamento.data || null, agendamento.data || null, 1, opcoes.apertada ?? null, null, agendamento.data || null);
   for (const tarefa of fluxo.conclusao) {
     previstas.push({
       nome: tarefa.nome,
@@ -396,6 +418,7 @@ export const ROTULO_AJUSTE_CURTO: Record<MotivoDoAjuste, string> = {
   dia_util: "dia útil seguinte",
   embargos: "pela publicação",
   recurso: "pela publicação",
+  recesso: "fora do recesso",
 };
 
 /** O mesmo, por extenso, na lista do fluxo da vistagem. */
@@ -407,6 +430,7 @@ export const ROTULO_AJUSTE: Record<MotivoDoAjuste, string> = {
   dia_util: "o VIOS daria num dia sem expediente: vai no dia útil seguinte",
   embargos: "conta da publicação (5 dias no calendário do tribunal), não da data do recurso",
   recurso: "conta da publicação (prazo legal no calendário do tribunal, fora do recesso), não da data da tarefa",
+  recesso: "fora do recesso (20/12 a 06/01 conta como feriado)",
 };
 
 /**
@@ -450,8 +474,14 @@ export function prazoApertado(
   const motivo = cadeia?.antecipada ? "antecipada" : cadeia?.adiada ? "adiada" : null;
   if (!motivo) return null;
   const enviar = agendamento.data || datas.enviar;
-  const protocolar = somarDiasUteis(agendamento.dataFatal, -1, ehDiaUtil);
-  return protocolar >= enviar ? { enviar, revisar: null, protocolar, motivo } : null;
+  const protocolar = vesperaDaFatal(agendamento.dataFatal, enviar, ehDiaUtil);
+  return protocolar ? { enviar, revisar: null, protocolar, motivo } : null;
+}
+
+/** O dia útil antes da fatal: fora do recesso ou, se esse já ficou antes do Enviar, o do recesso. Null sem nenhum. */
+function vesperaDaFatal(dataFatal: string, enviar: string, ehDiaUtil: (iso: string) => boolean): string | null {
+  const vesperas = [calendarioDasTarefas(ehDiaUtil), ehDiaUtil].map((util) => somarDiasUteis(dataFatal, -1, util));
+  return vesperas.find((vespera) => vespera >= enviar) ?? null;
 }
 
 /**
@@ -460,8 +490,7 @@ export function prazoApertado(
  */
 export function dataSePassarDaFatal(dataFatal: string | null, enviar: string, ehDiaUtil: (iso: string) => boolean): string | null {
   if (!dataFatal) return null;
-  const vespera = somarDiasUteis(dataFatal, -1, ehDiaUtil);
-  return vespera >= enviar ? vespera : dataFatal;
+  return vesperaDaFatal(dataFatal, enviar, ehDiaUtil) ?? dataFatal;
 }
 
 /**
@@ -486,13 +515,14 @@ export function fluxoParaOVios(previstas: TarefaPrevista[]): DataDoFluxo[] {
 /**
  * A data ou as pessoas saíram de uma regra do Orquestra por cima do VIOS, que vale mesmo quando o jurídico não mudou
  * nada no fluxo: a Ciência dos Agendamentos no dia útil e com uma pessoa só; o Embargos de Declaração e o Recurso
- * Ordinário (com o Revisar e o Protocolar deles) pela publicação; o Revisar e o Protocolar da Habilitação.
+ * Ordinário (com o Revisar e o Protocolar deles) pela publicação; o Revisar e o Protocolar da Habilitação; e toda tarefa que cairia no recesso.
  */
 export function mudadaPelaRegraDoOrquestra(tarefa: TarefaPrevista): boolean {
   return (
     tarefa.ajustada === "dia_util" ||
     tarefa.ajustada === "embargos" ||
     tarefa.ajustada === "recurso" ||
+    tarefa.ajustada === "recesso" ||
     Boolean(tarefa.responsaveisDaRegra?.length)
   );
 }

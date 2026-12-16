@@ -1,4 +1,4 @@
-import { CONTAGENS_PRAZO, DIAS_PRAZO, DIAS_PRAZO_TRABALHISTA, datasDoPrazo, somarDiasUteis, type ContagemPrazo } from "./dias-uteis";
+import { CONTAGENS_PRAZO, DIAS_PRAZO, DIAS_PRAZO_TRABALHISTA, calendarioDasTarefas, datasDoPrazo, somarDiasUteis, type ContagemPrazo } from "./dias-uteis";
 import { papelNoFluxo, type CadeiaDoPrazo } from "./fluxo-vios";
 import { pedeDiasCorridos } from "./etiquetas";
 import { textoDaRepeticao } from "./repeticao-mensal";
@@ -568,6 +568,7 @@ export function responsavelFicaComOVios(tarefa: string | null | undefined, respo
  * VERIFICAR RENÚNCIA vai para 2 dias úteis depois (`renunciaComDataFixa`). Os outros tipos começam vazios (null).
  * Recebe o nome como está no VIOS e a área da publicação. `hoje` é o dia de trabalho da vistagem: às 18h ou depois, o
  * dia útil seguinte (`primeiroDiaDaTarefa`, pedido de 03/12/2026). A CIÊNCIA NF vistada às 19h de 02/12 vai para 04/12.
+ * O recesso de fim de ano conta como feriado (`calendarioDasTarefas`).
  */
 export function dataPadraoDaTarefa(
   nomeDaTarefa: string | null | undefined,
@@ -575,8 +576,9 @@ export function dataPadraoDaTarefa(
   ehDiaUtil: (iso: string) => boolean,
   area: string | null = null
 ): string | null {
-  if (renunciaComDataFixa(nomeDaTarefa, area)) return somarDiasUteis(hoje, DIAS_DA_RENUNCIA, ehDiaUtil);
-  return chaveNome(nomeDaTarefa) === "CIENCIA NF" ? somarDiasUteis(hoje, 1, ehDiaUtil) : null;
+  const ehDiaDeTarefa = calendarioDasTarefas(ehDiaUtil);
+  if (renunciaComDataFixa(nomeDaTarefa, area)) return somarDiasUteis(hoje, DIAS_DA_RENUNCIA, ehDiaDeTarefa);
+  return chaveNome(nomeDaTarefa) === "CIENCIA NF" ? somarDiasUteis(hoje, 1, ehDiaDeTarefa) : null;
 }
 
 /**
@@ -922,7 +924,7 @@ export function comInformarAntesDoEnviar(
   if (!dataValida(enviar) || (contexto.caminhosDaTarefa && !contexto.caminhosDaTarefa(tarefaId).has(chave))) return fluxo;
   const atual = fluxo.find((item) => chaveDoCaminho(item.caminho) === chave);
   if (atual?.data) return fluxo;
-  const ehDia = contexto.ehDiaDoVios ?? contexto.ehDiaUtil;
+  const ehDia = calendarioDasTarefas(contexto.ehDiaDoVios ?? contexto.ehDiaUtil);
   let data = somarDiasUteis(enviar, -DIAS_UTEIS_INFORMAR_ANTES_DO_ENVIAR, ehDia);
   const minimo = [contexto.hoje, contexto.depoisDoHorario].filter((d): d is string => Boolean(d)).sort().at(-1);
   if (minimo && data < minimo) data = ehDia(minimo) ? minimo : somarDiasUteis(minimo, 1, ehDia);

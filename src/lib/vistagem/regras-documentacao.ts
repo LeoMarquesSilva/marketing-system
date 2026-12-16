@@ -294,7 +294,14 @@ export const REGRAS_DA_ESTEIRA: EtapaDocumentada[] = [
         id: "recesso",
         titulo: "Recesso forense",
         quando: "a data fatal cair entre 20/12 e 20/01",
-        entao: "em dias úteis, esses dias não contam para a fatal (CPC 220 e CLT 775-A); em dias corridos, contam, e a fatal que cai no recesso vai para 21/01. Enviar, Revisar e Protocolar seguem o expediente.",
+        entao: "em dias úteis, esses dias não contam para a fatal (CPC 220 e CLT 775-A); em dias corridos, contam, e a fatal que cai no recesso vai para 21/01.",
+        origem: "codigo",
+      },
+      {
+        id: "recesso-tarefas",
+        titulo: "Tarefas no recesso",
+        quando: "uma data de tarefa que o sistema calcula cair entre 20/12 e 06/01",
+        entao: "esses dias contam como feriado: a conta para a frente vai para 07/01 em diante, e a conta para trás, para antes de 20/12. Vale para Enviar, Revisar, Protocolar, as tarefas do fluxo e a Ciência. A data escolhida à mão vale como está.",
         origem: "codigo",
       },
       {

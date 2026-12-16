@@ -79,7 +79,8 @@ export function esperadasDoFluxo(previstas: TarefaPrevista[], enviadas: DataDoFl
       return {
         nome: tarefa.nome,
         caminho: tarefa.caminho,
-        data: enviada?.data ?? tarefa.data,
+        // Lançada antes da regra do recesso (16/12/2026): a data dela não foi ao robô, e o esperado é a conta do VIOS.
+        data: enviada?.data ?? (tarefa.ajustada === "recesso" ? tarefa.dataVios : tarefa.data),
         dataPedida: Boolean(enviada?.data) || tarefa.editada,
         responsaveis: enviada?.responsaveis?.length ? enviada.responsaveis : pessoasEsperadas(tarefa.responsaveis),
         responsaveisPedidos: Boolean(enviada?.responsaveis?.length || tarefa.responsaveisEscolhidos?.length) || papel !== "responsavel",

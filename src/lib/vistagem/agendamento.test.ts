@@ -1036,7 +1036,7 @@ describe("COMPROVAR PAGAMENTO recorrente, todo mês (pedido de 24/11/2026)", () 
     if (!resultado.ok) return;
     expect(resultado.itens.map((item) => [item.dataFatal, item.data, item.origemPrazo, item.observacao])).toEqual([
       ["2026-11-30", "2026-11-25", "calendario", "Parcela do acordo\nRepetição mensal: 1 de 4."],
-      ["2026-12-30", "2026-12-25", "repeticao", "Parcela do acordo\nRepetição mensal: 2 de 4."],
+      ["2026-12-30", "2026-12-16", "repeticao", "Parcela do acordo\nRepetição mensal: 2 de 4."],
       ["2027-01-29", "2027-01-26", "repeticao", "Parcela do acordo\nRepetição mensal: 3 de 4."],
       ["2027-02-26", "2027-02-23", "repeticao", "Parcela do acordo\nRepetição mensal: 4 de 4."],
     ]);
@@ -1053,7 +1053,7 @@ describe("COMPROVAR PAGAMENTO recorrente, todo mês (pedido de 24/11/2026)", () 
     expect(resultado.itens[0].fluxoDatas).toHaveLength(3);
     expect(resultado.itens[1].fluxoDatas).toEqual([
       { caminho: ["COMPROVAR PAGAMENTO", "2. REVISAR"], responsaveis: ["Revisor Exemplo"] },
-      { caminho: [INFORMAR_DA_PARCELA], data: "2026-12-18" },
+      { caminho: [INFORMAR_DA_PARCELA], data: "2026-12-09" },
     ]);
   });
 
@@ -1062,7 +1062,7 @@ describe("COMPROVAR PAGAMENTO recorrente, todo mês (pedido de 24/11/2026)", () 
     const informar = (item: { fluxoDatas: { caminho: string[]; data?: string }[] }) => item.fluxoDatas.find((d) => d.caminho[0] === INFORMAR_DA_PARCELA)?.data;
     expect(resultado.ok && resultado.itens.map((item) => [item.data, informar(item)])).toEqual([
       ["2026-11-25", "2026-11-18"],
-      ["2026-12-25", "2026-12-18"],
+      ["2026-12-16", "2026-12-09"],
       ["2027-01-26", "2027-01-19"],
       ["2027-02-23", "2027-02-16"],
     ]);
@@ -1074,7 +1074,7 @@ describe("COMPROVAR PAGAMENTO recorrente, todo mês (pedido de 24/11/2026)", () 
       contexto
     );
     expect(escolhida.ok && escolhida.itens[0].fluxoDatas).toEqual([{ caminho: [INFORMAR_DA_PARCELA], data: "2026-11-23" }]);
-    expect(escolhida.ok && escolhida.itens[1].fluxoDatas).toEqual([{ caminho: [INFORMAR_DA_PARCELA], data: "2026-12-18" }]);
+    expect(escolhida.ok && escolhida.itens[1].fluxoDatas).toEqual([{ caminho: [INFORMAR_DA_PARCELA], data: "2026-12-09" }]);
     // Vistada em 20/11: a 1ª parcela (Enviar 25/11) teria o INFORMAR em 18/11, que já passou; vai hoje.
     const hoje = validarAgendamentos([comprovar({ repeticoes: meses("2026-12-30"), fluxoDatas: [] })], { ...contexto, hoje: "2026-11-20" });
     expect(hoje.ok && hoje.itens[0].fluxoDatas).toEqual([{ caminho: [INFORMAR_DA_PARCELA], data: "2026-11-20" }]);

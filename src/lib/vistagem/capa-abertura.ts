@@ -1,5 +1,5 @@
 import { chaveNome, paraDataVios } from "./agendamento";
-import { somarDiasUteis } from "./dias-uteis";
+import { calendarioDasTarefas, somarDiasUteis } from "./dias-uteis";
 import { advogadosDoEscritorioCitados, ESCRITORIO_CIVEL_INSOLVENCIA, ESCRITORIO_INSOLVENCIA, type PastaSioe } from "./triagem";
 
 /**
@@ -1007,7 +1007,7 @@ export function tarefasDaAbertura(tipo: TipoDaTarefaNova | null, hoje: string, e
       tarefa: TAREFA_DA_PASTA_NOVA,
       tarefa_id: tipo ? String(tipo.id) : null,
       etiqueta_id: String(tipo?.etiquetas[0] ?? ETIQUETA_PROVIDENCIA),
-      data: paraDataVios(somarDiasUteis(hoje, 1, ehDiaUtil)),
+      data: paraDataVios(somarDiasUteis(hoje, 1, calendarioDasTarefas(ehDiaUtil))),
       responsaveis_do_tipo: tipo?.responsaveis ?? [],
       observacao: "Pasta aberta pelo robô do Orquestra a partir de uma publicação sem pasta. Conferir e completar o cadastro: partes, valor da causa e monitoramento.",
     },
