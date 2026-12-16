@@ -123,10 +123,10 @@ export function EntradasClient() {
   );
 }
 
-export function EntradaClient({ id }: { id: string }) {
+export function EntradaClient({ id, linha = null }: { id: string; /** A linha em que a tela chega (id). */ linha?: string | null }) {
   return (
     <AcessoProcessos>
-      <Entrada id={id} />
+      <Entrada key={linha ?? ""} id={id} linha={linha} />
     </AcessoProcessos>
   );
 }
@@ -410,7 +410,7 @@ function NovaEntrada({ onFechar }: { onFechar: () => void }) {
 
 type Etapa = "" | "capas" | "classificar" | "autos" | "ler" | "area" | "enviar" | "excel";
 
-function Entrada({ id }: { id: string }) {
+function Entrada({ id, linha }: { id: string; linha: string | null }) {
   const [entrada, setEntrada] = useState<EntradaDetalhe | null>(null);
   const [erro, setErro] = useState("");
   const [feito, setFeito] = useState("");
@@ -433,18 +433,45 @@ function Entrada({ id }: { id: string }) {
   const [conferindo, setConferindo] = useState<string | null>(null);
   const [versaoAreas, setVersaoAreas] = useState(0);
 
+  const chegou = useRef(false);
+
   const carregar = useCallback(async () => {
     try {
       const resposta = await processosApi.get<{ entrada: EntradaDetalhe }>(`/entrada/${id}`);
       setEntrada(resposta.entrada);
+      // Veio da Conferência por uma linha: só ela na lista, aberta e, se o robô recusou, já na conferência.
+      const alvo = !chegou.current && linha ? resposta.entrada.itens.find((item) => item.id === linha) : undefined;
+      chegou.current = true;
+      if (alvo) {
+        setBusca(alvo.cnj ?? alvo.numeroOriginal ?? "");
+        setAberto(alvo.id);
+        if (alvo.envio?.situacao === "erro" && valido(alvo) && alvo.area) setConferindo(alvo.id);
+      }
     } catch (falha) {
       setErro(mensagemDeErro(falha));
     }
-  }, [id]);
+  }, [id, linha]);
 
   useEffect(() => {
     void carregar();
   }, [carregar]);
+
+  // A lista fica no fim da página: quem veio por uma linha desce até ela. Os quadros de cima carregam depois e a
+  // empurram, então a tela a acompanha até a pessoa mexer.
+  const carregada = Boolean(entrada);
+  useEffect(() => {
+    const alvo = carregada && linha ? document.getElementById(`linha-${linha}`) : null;
+    if (!alvo) return;
+    const observador = new ResizeObserver(() => alvo.scrollIntoView({ block: "center" }));
+    observador.observe(document.body);
+    const soltar = () => observador.disconnect();
+    const gestos = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    gestos.forEach((gesto) => window.addEventListener(gesto, soltar, { once: true, passive: true }));
+    return () => {
+      soltar();
+      gestos.forEach((gesto) => window.removeEventListener(gesto, soltar));
+    };
+  }, [carregada, linha]);
 
   // Enquanto o robô traz autos ou a leitura automática não terminou, a tela se atualiza sozinha a cada minuto.
   const emAndamento = useMemo(() => (entrada?.itens ?? []).some((item) => valido(item) && (item.autos.pedidoAberto || (item.autos.documentos > 0 && !item.leitura))), [entrada]);
@@ -909,7 +936,7 @@ function LinhaDaEntrada({
   };
 
   return (
-    <li className={cn(escolhida && "bg-[#f2fbfb]")}>
+    <li id={`linha-${item.id}`} className={cn(escolhida && "bg-[#f2fbfb]")}>
       <div className="grid gap-2 px-4 py-3 lg:grid-cols-[1.5rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,0.9fr)_9rem] lg:items-center lg:gap-3">
         <input type="checkbox" className="size-4 accent-[#347796]" checked={escolhida} disabled={!pode} onChange={onEscolher} aria-label={`Escolher a linha ${item.linha}`} />
         <div className="flex min-w-0 items-start gap-2">

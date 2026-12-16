@@ -174,7 +174,7 @@ function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaU
         ) : null}
       </div>
 
-      <div className="relative z-10 flex min-w-0 items-start justify-between gap-3 lg:pointer-events-none lg:[&_[title]]:pointer-events-auto lg:[&_button]:pointer-events-auto">
+      <div className="relative z-10 flex min-w-0 items-start justify-between gap-3 lg:pointer-events-none lg:[&_[title]]:pointer-events-auto lg:[&_a]:pointer-events-auto lg:[&_button]:pointer-events-auto">
         <div className="flex min-w-0 flex-col items-start gap-1.5">
           {agora ? <Selo tom={agora.tom}>{agora.texto}</Selo> : <p className="text-xs text-muted-foreground">Publicação não encontrada</p>}
           {pasta?.semAPasta ? (
@@ -189,7 +189,7 @@ function LinhaAbertura({ linha, onAbrir, onTentar, ocupado }: { linha: AberturaU
           <div className="flex flex-wrap items-center gap-2">
             {entrada ? (
               <Button asChild type="button" variant="outline" size="sm">
-                <Link href={`/operacoes-legais/processos/entrada/${entrada.entrada.id}`}>{entrada.situacao === "erro" ? "Corrigir na Entrada" : "Abrir a Entrada"}</Link>
+                <Link href={`/operacoes-legais/processos/entrada/${entrada.entrada.id}?linha=${entrada.id}`}>{entrada.situacao === "erro" ? "Corrigir na Entrada" : "Abrir a Entrada"}</Link>
               </Button>
             ) : null}
             {publicacao || daPasta ? <BotaoHistorico publicacaoId={linha.id} processo={processo} /> : null}

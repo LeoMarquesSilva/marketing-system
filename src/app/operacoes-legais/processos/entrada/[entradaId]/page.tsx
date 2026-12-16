@@ -9,7 +9,8 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default async function ProcessosEntradaDetalhePage({ params }: { params: Promise<{ entradaId: string }> }) {
-  const { entradaId } = await params;
-  return <EntradaClient id={entradaId} />;
+/** `?linha=<id>`: chega na linha (da Conferência › Abertura de pasta), com a conferência dela aberta se o robô recusou. */
+export default async function ProcessosEntradaDetalhePage({ params, searchParams }: { params: Promise<{ entradaId: string }>; searchParams: Promise<{ linha?: string | string[] }> }) {
+  const [{ entradaId }, { linha }] = await Promise.all([params, searchParams]);
+  return <EntradaClient id={entradaId} linha={typeof linha === "string" ? linha : null} />;
 }
