@@ -2,21 +2,14 @@ import "server-only";
 
 import { enviarEmailMicrosoft, microsoftMailConfigurado } from "@/lib/microsoft-mail";
 import { todayInSaoPaulo } from "./cleaning";
-import {
-  buildContractExpiryEmail,
-  CONTRACT_EXPIRY_RECIPIENTS,
-  contractsToWarn,
-  expiryKey,
-  type ExpiryContract,
-  type ExpiryWarning,
-} from "./contract-expiry";
+import { buildContractExpiryEmail, CONTRACT_EXPIRY_RECIPIENTS, contractsToWarn, expiryKey, type ExpiryContract, type ExpiryWarning } from "./contract-expiry";
 import { createFacilitiesAdminClient } from "./server";
 import type { SupplierContract } from "./types";
 
 export interface ContractExpiryRun {
   today: string;
   /** Contratos na janela que ainda não tinham recebido o aviso deste período. */
-  due: { contract: string; supplier: string; termEnd: string; daysLeft: number }[];
+  due: { contract: string; supplier: string; termEnd: string; daysLeft: number; decideBy: string; daysToDecide: number }[];
   sent: number;
   failed: string[];
 }
@@ -58,7 +51,13 @@ async function loadWarnings(today: string): Promise<ExpiryWarning[]> {
   const [suppliers, users, sent] = await Promise.all([
     db.from("event_suppliers").select("id, name").in("id", supplierIds),
     userIds.length ? db.from("users").select("id, name").in("id", userIds) : Promise.resolve({ data: [], error: null }),
-    db.from("supplier_contract_expiry_emails").select("contract_id, term_end").in("contract_id", rows.map((row) => row.id)),
+    db
+      .from("supplier_contract_expiry_emails")
+      .select("contract_id, term_end")
+      .in(
+        "contract_id",
+        rows.map((row) => row.id)
+      ),
   ]);
   if (suppliers.error) throw new Error(`Não foi possível ler os fornecedores: ${suppliers.error.message}`);
   if (sent.error) throw new Error(`Não foi possível ler os avisos enviados: ${sent.error.message}`);
@@ -69,7 +68,7 @@ async function loadWarnings(today: string): Promise<ExpiryWarning[]> {
   const list: ExpiryContract[] = rows.map((row) => ({
     ...row,
     supplierName: supplierName.get(row.supplier_id) ?? "Fornecedor",
-    responsibleName: row.responsible_user_id ? userName.get(row.responsible_user_id) ?? null : null,
+    responsibleName: row.responsible_user_id ? (userName.get(row.responsible_user_id) ?? null) : null,
   }));
   return contractsToWarn(list, alreadySent, today);
 }
@@ -84,7 +83,14 @@ export async function sendContractExpiryEmails(options: { now?: Date; dryRun?: b
   const warnings = await loadWarnings(today);
   const run: ContractExpiryRun = {
     today,
-    due: warnings.map((w) => ({ contract: w.contract.title, supplier: w.contract.supplierName, termEnd: w.termEnd, daysLeft: w.daysLeft })),
+    due: warnings.map((w) => ({
+      contract: w.contract.title,
+      supplier: w.contract.supplierName,
+      termEnd: w.termEnd,
+      daysLeft: w.daysLeft,
+      decideBy: w.decideBy,
+      daysToDecide: w.daysToDecide,
+    })),
     sent: 0,
     failed: [],
   };

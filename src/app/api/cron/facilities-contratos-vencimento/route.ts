@@ -6,8 +6,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * Cron diário — e-mail para o Felipe e o Financeiro quando faltam 60 dias para o fim de um contrato
- * vigente de Facilities. ?simular=1 só lista quem receberia, sem enviar.
+ * Cron diário — e-mail para o Felipe e o Financeiro quando faltam 60 dias para o prazo de aviso de
+ * um contrato vigente de Facilities (ou para o fim dele, sem aviso prévio). ?simular=1 só lista quem receberia, sem enviar.
  */
 export async function GET(request: Request) {
   if (!isAuthorizedCronRequest(request)) {
