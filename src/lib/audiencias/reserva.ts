@@ -11,13 +11,13 @@ import { ehTarefaDeAudiencia, type AudienciaNoVios } from "./vios-csv";
  * Vistagem que o tribunal ainda não mostrou entram na pauta "a confirmar no tribunal", com origem "vios":
  * - chave "vios:<CI da tarefa>"; agendamento da Vistagem que ainda não chegou ao VIOS: "vistagem:<id do agendamento>"
  *   (quando ganha a CI, passa a "vios:<CI>", a mesma chave da tarefa);
- * - só da área trabalhista, de hoje até 60 dias; audiência de um tribunal que o robô lê, só até onde ele leu (depois
- *   disso o robô ainda não olhou);
+ * - só da área trabalhista, de hoje até 400 dias. Eram 60 dias, e audiência de tribunal que o robô lê só entrava até
+ *   onde ele tinha lido: em 16/12/2026 a pauta parava em 12/02/2027, e a equipe precisava ver 2027 inteiro;
  * - quando o tribunal (PJe ou Jus.br) passa a mostrar a audiência, a do tribunal vale e herda a dupla.
  * Medido em 24/11/2026, nos 60 dias: 7 audiências de outros TRTs, 21 sessões e 23 perícias só estavam no VIOS.
  */
 
-export const DIAS_DA_RESERVA = 60;
+export const DIAS_DA_RESERVA = 400;
 
 export interface ItemDeReserva {
   chave: string;
@@ -33,12 +33,6 @@ export interface ItemDeReserva {
   viosTarefaCi: string | null;
   viosInicio: string | null;
   ciProcesso: string | null;
-}
-
-export interface CriteriosDaReserva {
-  hoje: string;
-  /** Até onde o robô leu cada tribunal (lidoAtePorTribunal). */
-  lidoAte: Map<string, string>;
 }
 
 /** Um agendamento de audiência, sessão ou perícia da Vistagem, com o processo da publicação. */
@@ -63,11 +57,6 @@ export interface AgendamentoDeAudiencia {
 export function ehTrabalhista(area: string | null | undefined, cnj?: string | null): boolean {
   if (cnj !== undefined && cnj !== null && cnj.split(".")[2] !== "5") return false;
   return !area || /trabalh/i.test(area);
-}
-
-/** Tipo que a Minha Pauta do PJe mostra: se o processo estiver nela, o robô acha. */
-function oRoboLe(tipo: TipoAudiencia): boolean {
-  return tipo !== "sessao" && tipo !== "pericia";
 }
 
 function dataBr(dia: string): string {
@@ -123,20 +112,17 @@ export function itemDaVistagem(a: AgendamentoDeAudiencia): ItemDeReserva | null 
   };
 }
 
-/** Entra agora? Ainda não acabou e começa em até 60 dias; audiência de tribunal que o robô lê, só até onde ele leu. */
-export function noHorizonte(item: Pick<ItemDeReserva, "cnj" | "inicio" | "ultimoDia" | "tipo">, crit: CriteriosDaReserva): boolean {
-  const dia = local(item.inicio).dia;
-  if (item.ultimoDia < crit.hoje || dia > somarDias(crit.hoje, DIAS_DA_RESERVA)) return false;
-  const lido = oRoboLe(item.tipo) ? crit.lidoAte.get(tribunalDoCnj(item.cnj) ?? "") : undefined;
-  return !lido || dia <= lido;
+/** Entra agora? Ainda não acabou e começa em até DIAS_DA_RESERVA dias. */
+export function noHorizonte(item: Pick<ItemDeReserva, "inicio" | "ultimoDia">, hoje: string): boolean {
+  return item.ultimoDia >= hoje && local(item.inicio).dia <= somarDias(hoje, DIAS_DA_RESERVA);
 }
 
 /** Tarefas abertas e trabalhistas do VIOS que nenhuma audiência do tribunal tomou para si na conferência. */
-export function reservasDoVios(tarefas: AudienciaNoVios[], usadas: Set<string>, crit: CriteriosDaReserva): ItemDeReserva[] {
+export function reservasDoVios(tarefas: AudienciaNoVios[], usadas: Set<string>, hoje: string): ItemDeReserva[] {
   return tarefas
     .filter((t) => t.status === "aberta" && Boolean(t.cnj) && ehTrabalhista(t.area, t.cnj) && !usadas.has(t.tarefaCi))
     .map(itemDoVios)
-    .filter((i) => noHorizonte(i, crit));
+    .filter((i) => noHorizonte(i, hoje));
 }
 
 function grupo(tipo: TipoAudiencia): string {

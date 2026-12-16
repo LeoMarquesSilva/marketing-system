@@ -7,7 +7,7 @@ import { DatePickerField } from "@/components/ui/date-picker-field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { somarDias } from "@/lib/audiencias/agenda";
 import { audienciasDaExportacao as audienciasDoExcel, doModelo, entraNoTotal, nomeDoCliente, type ModeloDaExportacao } from "@/lib/audiencias/exportacao";
-import { ROTULO_TIPO, type Audiencia, type TipoAudiencia } from "@/lib/audiencias/tipos";
+import { MAXIMO_DIAS_DO_PERIODO, ROTULO_TIPO, type Audiencia, type TipoAudiencia } from "@/lib/audiencias/tipos";
 import { cn } from "@/lib/utils";
 import { IconeOpcao, Seletor } from "../vistagem/seletor";
 import { Aviso } from "../vistagem/ui";
@@ -18,9 +18,6 @@ const MODELOS: { valor: ModeloDaExportacao; rotulo: string; icone: LucideIcon; d
   { valor: "interno", rotulo: "Interno", icone: FileSpreadsheet, dica: "Com o resumo, quem vai (titular / backup) e o link da sala." },
 ];
 
-/** O mesmo limite da API da pauta (`pautaDoPeriodo`). */
-const MAXIMO_DIAS = 120;
-
 export interface FiltroDoExcel {
   /** AAAA-MM-DD, os dois inclusive. */
   de: string;
@@ -30,7 +27,7 @@ export interface FiltroDoExcel {
 }
 
 /**
- * "Exportar Excel" com escolha (pedido de 30/11/2026): período (até 120 dias, não só o da tela), um cliente, os tipos e
+ * "Exportar Excel" com escolha (pedido de 30/11/2026): período (até 400 dias, não só o da tela), um cliente, os tipos e
  * a pessoa. Abre com os filtros da tela (a tela monta o modal a cada abertura); o período diferente do carregado é lido
  * de novo da API.
  *
@@ -57,7 +54,7 @@ export function ExportarPautaDialog({
   const [lidos, setLidos] = useState<{ chave: string; dados: DadosDaPauta } | null>(null);
   const [falha, setFalha] = useState<{ chave: string; mensagem: string } | null>(null);
 
-  const periodoInvalido = !de || !ate ? "Escolha o primeiro e o último dia." : ate < de ? "O último dia vem antes do primeiro." : somarDias(de, MAXIMO_DIAS) < ate ? `O período vai até ${MAXIMO_DIAS} dias.` : null;
+  const periodoInvalido = !de || !ate ? "Escolha o primeiro e o último dia." : ate < de ? "O último dia vem antes do primeiro." : somarDias(de, MAXIMO_DIAS_DO_PERIODO) < ate ? `O período vai até ${MAXIMO_DIAS_DO_PERIODO} dias.` : null;
 
   // O período escolhido: o da tela, se for o mesmo; senão, lido da API (a resposta de um período anterior é descartada).
   const chave = `${de}|${ate}`;

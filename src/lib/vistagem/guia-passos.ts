@@ -515,7 +515,7 @@ export const PASSOS_GUIA: Record<ModuloGuia, PassoGuia[]> = {
       alvo: "pt-pauta-periodo",
       titulo: "O período da pauta",
       texto:
-        "\"A partir de\" escolhe o primeiro dia (um dia passado mostra pautas antigas) e o período mostra 7, 15 ou 30 dias. \"Atualizado em\" é a hora da última leitura do tribunal e do VIOS; Atualizar relê a pauta.",
+        "\"A partir de\" escolhe o primeiro dia (um dia passado mostra pautas antigas) e o período mostra 7, 15, 30 ou 90 dias, ou 1 ano. A pauta vai a 400 dias à frente: o que o tribunal ainda não mostrou entra pelo VIOS, como \"a confirmar\". \"Atualizado em\" é a hora da última leitura do tribunal e do VIOS; Atualizar relê a pauta.",
     },
     {
       id: "acoes",

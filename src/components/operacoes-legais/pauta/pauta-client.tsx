@@ -45,6 +45,9 @@ const PERIODOS = [
   { value: "7", label: "7 dias" },
   { value: "15", label: "15 dias" },
   { value: "30", label: "30 dias" },
+  // 16/12/2026: a equipe precisa da pauta de 2027, e com 30 dias o recesso deixava a tela vazia.
+  { value: "90", label: "90 dias" },
+  { value: "365", label: "1 ano" },
 ];
 
 /** Os filtros do painel "No período" ("" = todas do período). */
@@ -141,7 +144,7 @@ function Pauta() {
       if (este === pedido.current) setCarregando(false);
     }
   }, [inicio, dias]);
-  const rotuloPeriodo = inicio === hoje ? `Próximos ${dias} dias` : `${dias} dias desde ${inicio.slice(8, 10)}/${inicio.slice(5, 7)}/${inicio.slice(0, 4)}`;
+  const rotuloPeriodo = inicio === hoje ? (dias === 365 ? "Próximos 12 meses" : `Próximos ${dias} dias`) : `${dias === 365 ? "12 meses" : `${dias} dias`} desde ${inicio.slice(8, 10)}/${inicio.slice(5, 7)}/${inicio.slice(0, 4)}`;
 
   useEffect(() => {
     void carregar();

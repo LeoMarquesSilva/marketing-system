@@ -1,7 +1,7 @@
 import "server-only";
 
 import { hojeEmBrasilia, local, somarDias } from "./agenda";
-import { lidoAtePorTribunal, tribunalDoCnj } from "./conferencia-vios";
+import { tribunalDoCnj } from "./conferencia-vios";
 import { duplaDaPasta } from "./duplas";
 import { passarParaOTribunal } from "./jusbr-server";
 import { pastasPorCnj } from "./pastas-server";
@@ -123,7 +123,6 @@ export async function sincronizarReservas(entrada: {
     if (t && a && a.origem !== "vios") tribunalDaTarefa.set(t.tarefaCi, a);
   }
   const tarefasPorCi = new Map(entrada.tarefas.map((t) => [t.tarefaCi, t]));
-  const crit = { hoje, lidoAte: lidoAtePorTribunal(tribunal) };
 
   // 1. O tribunal passou a mostrar: a dele vale e herda a dupla.
   const pares = reservasComTribunal(entrada.audiencias, tribunalDaTarefa);
@@ -141,8 +140,8 @@ export async function sincronizarReservas(entrada: {
     .filter((i): i is ItemDeReserva => Boolean(i))
     // A tarefa já está no VIOS: vale o que o VIOS diz dela (casou com o tribunal, foi concluída...).
     .filter((i) => !i.viosTarefaCi || !tarefasPorCi.has(i.viosTarefaCi))
-    .filter((i) => noHorizonte(i, crit));
-  const itens = juntarReservas(reservasDoVios(entrada.tarefas, new Set(tribunalDaTarefa.keys()), crit), daVistagem, tribunal);
+    .filter((i) => noHorizonte(i, hoje));
+  const itens = juntarReservas(reservasDoVios(entrada.tarefas, new Set(tribunalDaTarefa.keys()), hoje), daVistagem, tribunal);
   const itemPorChave = new Map(itens.map((i) => [i.chave, i]));
 
   // 3. As que já estão na pauta: acertar, trocar a chave (o agendamento ganhou a CI do VIOS) ou tirar.
@@ -198,6 +197,8 @@ export async function sincronizarReservas(entrada: {
   }
   const pessoas = await carregarPessoas();
   const pastas = await pastasPorCnj(novos.filter((i) => !jaExistem.has(i.chave)).map((i) => i.cnj));
+  // Em lotes: ao passar de 60 para 400 dias (16/12/2026), a primeira leitura traz umas 370 de uma vez.
+  const entram: { item: ItemDeReserva; linha: Linha }[] = [];
   for (const item of novos) {
     const antiga = jaExistem.get(item.chave);
     if (antiga) {
@@ -214,9 +215,9 @@ export async function sincronizarReservas(entrada: {
     }
     const pasta = pastas.get(item.cnj);
     const dupla = pasta && !pasta.exCliente ? duplaDaPasta(pessoas, { advogadoResponsavel: pasta.advogadoResponsavel, auxiliarSigla: pasta.auxiliarSigla }) : { titularId: null, backupId: null };
-    const { data, error } = await db()
-      .from("aud_audiencias")
-      .insert({
+    entram.push({
+      item,
+      linha: {
         chave: item.chave,
         origem: "vios",
         tribunal: tribunalDoCnj(item.cnj),
@@ -236,17 +237,25 @@ export async function sincronizarReservas(entrada: {
         vios_inicio: item.viosInicio,
         vios_situacao: item.viosTarefaCi ? "aberta" : null,
         lida_em: agora.toISOString(),
-      })
-      .select("id")
-      .single();
-    if (error) falhou("pôr na pauta a audiência a confirmar", error);
-    resumo.novas += 1;
-    if (item.fonte === "vistagem") resumo.daVistagem += 1;
-    if (data)
-      await registrarHistorico(String(data.id), item.fonte === "vios" ? "incluída pelo VIOS" : "incluída pela Vistagem", {
+      },
+    });
+  }
+  for (let i = 0; i < entram.length; i += 100) {
+    const lote = entram.slice(i, i + 100);
+    const { data, error } = await db().from("aud_audiencias").insert(lote.map((e) => e.linha)).select("id, chave");
+    if (error) falhou("pôr na pauta as audiências a confirmar", error);
+    resumo.novas += lote.length;
+    resumo.daVistagem += lote.filter((e) => e.item.fonte === "vistagem").length;
+    const idDaChave = new Map(((data ?? []) as { id: string; chave: string }[]).map((l) => [l.chave, l.id]));
+    const { error: erroHistorico } = await db().from("aud_historico").insert(
+      lote.map(({ item }) => ({
+        audiencia_id: idDaChave.get(item.chave),
+        acao: item.fonte === "vios" ? "incluída pelo VIOS" : "incluída pela Vistagem",
         para: `${quando(item.inicio)} · ${item.tipoDescricao}${item.viosTarefaCi ? ` · CI ${item.viosTarefaCi}` : ""}`,
-        feitoPor: FEITO_POR,
-      });
+        feito_por: FEITO_POR,
+      }))
+    );
+    if (erroHistorico) console.error("[pauta] histórico:", erroHistorico.message);
   }
   return resumo;
 }

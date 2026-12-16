@@ -8,7 +8,7 @@ import { lerConfig, modoOutlook, modoWhatsapp } from "./config-server";
 import { duplaDaPasta } from "./duplas";
 import { pastasPorCnj } from "./pastas-server";
 import { AudienciasError, carregarAudiencias, carregarPessoas, carregarPessoasComFotos, COLUNAS_AUDIENCIA, db, falhou, paraAudiencia, registrarHistorico, type Ator } from "./server";
-import type { Audiencia, ConvitePauta, PessoaPauta } from "./tipos";
+import { MAXIMO_DIAS_DO_PERIODO, type Audiencia, type ConvitePauta, type PessoaPauta } from "./tipos";
 
 /** O que as telas pedem: pauta de um período, distribuição dos próximos dias úteis, troca e conferência. */
 
@@ -115,7 +115,7 @@ export async function pautaDoPeriodo(params: URLSearchParams): Promise<DadosDaPa
   const lido = esquemaPeriodo.safeParse({ de: params.get("de") ?? hoje, ate: params.get("ate") ?? somarDias(hoje, 7) });
   if (!lido.success) throw new AudienciasError("Período inválido.", 400);
   const { de, ate } = lido.data;
-  if (ate < de || somarDias(de, 120) < ate) throw new AudienciasError("O período vai de 1 a 120 dias.", 400);
+  if (ate < de || somarDias(de, MAXIMO_DIAS_DO_PERIODO) < ate) throw new AudienciasError(`O período vai de 1 a ${MAXIMO_DIAS_DO_PERIODO} dias.`, 400);
   return montar(await carregarAudiencias(`${de}T00:00:00-03:00`, `${somarDias(ate, 1)}T00:00:00-03:00`));
 }
 

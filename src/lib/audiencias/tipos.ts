@@ -179,3 +179,6 @@ export interface ConvitePauta {
   status: string;
   resposta: string | null;
 }
+
+/** O maior período que a tela, o Excel e a API da pauta aceitam (a pauta vai a 400 dias à frente: DIAS_DA_RESERVA). */
+export const MAXIMO_DIAS_DO_PERIODO = 400;

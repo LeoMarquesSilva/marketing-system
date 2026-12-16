@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { alertasDaAudiencia, conflitoDaPessoa, geraAvisos, ocupaAgenda } from "./agenda";
-import { lidoAtePorTribunal } from "./conferencia-vios";
 import { dataDaReserva, itemDaVistagem, itemDoVios, juntarReservas, motivoParaSair, noHorizonte, reservasComTribunal, reservasDoVios, reservasParaOJusbr, type AgendamentoDeAudiencia } from "./reserva";
 import type { Audiencia } from "./tipos";
 import { lerCsvDoVios, type AudienciaNoVios } from "./vios-csv";
 
 const CNJ = "0011111-22.2026.5.15.0001";
-const OUTRO_TRT = "0100222-33.2026.5.01.0401";
 const HOJE = "2026-11-24";
 const AGORA = new Date("2026-11-24T12:00:00.000Z");
 
@@ -83,7 +81,6 @@ function agendamento(p: Partial<AgendamentoDeAudiencia> = {}): AgendamentoDeAudi
   return { id: "ag1", tarefa: "SESSÃO DE JULGAMENTO", data: "2026-11-26", dataLimite: "2026-12-03", hora: "13:15", viosTarefaCi: null, cnj: CNJ.replace(/\D/g, ""), area: "Trabalhista", ciProcesso: "50001", ...p };
 }
 
-const SEM_ROBO = { hoje: HOJE, lidoAte: new Map<string, string>() };
 
 describe("leitura do VIOS: primeiro dia da sessão virtual", () => {
   it("guarda a data para conclusão quando vem antes da data limite", () => {
@@ -135,24 +132,18 @@ describe("o que entra na pauta", () => {
       tarefa({ cnj: "1008214-37.2022.8.26.0019", area: null }),
       tarefa({ tipo: "pericia", tarefa: "PERÍCIA" }),
     ];
-    const itens = reservasDoVios(lista, new Set([usada.tarefaCi]), SEM_ROBO);
+    const itens = reservasDoVios(lista, new Set([usada.tarefaCi]), HOJE);
     expect(itens.map((i) => i.tipo)).toEqual(["pericia"]);
   });
 
-  it("até 60 dias; sessão virtual que já começou entra até o último dia", () => {
-    expect(noHorizonte({ cnj: CNJ, tipo: "instrucao", inicio: "2027-01-22T12:00:00.000Z", ultimoDia: "2027-01-22" }, SEM_ROBO)).toBe(true);
-    expect(noHorizonte({ cnj: CNJ, tipo: "instrucao", inicio: "2027-01-24T12:00:00.000Z", ultimoDia: "2027-01-24" }, SEM_ROBO)).toBe(false);
-    expect(noHorizonte({ cnj: CNJ, tipo: "sessao", inicio: "2026-11-20T12:00:00.000Z", ultimoDia: "2026-11-27" }, SEM_ROBO)).toBe(true);
-    expect(noHorizonte({ cnj: CNJ, tipo: "sessao", inicio: "2026-11-16T12:00:00.000Z", ultimoDia: "2026-11-23" }, SEM_ROBO)).toBe(false);
-  });
-
-  it("audiência de tribunal que o robô lê: só até onde ele leu; sessão, perícia e outro TRT não esperam o robô", () => {
-    const lidoAte = lidoAtePorTribunal([aud({ inicio: "2026-12-20T12:00:00.000Z" }), aud({ origem: "jusbr", inicio: "2027-01-10T12:00:00.000Z" })]);
-    expect(lidoAte.get("TRT15")).toBe("2026-12-20");
-    const crit = { hoje: HOJE, lidoAte };
-    expect(noHorizonte({ cnj: CNJ, tipo: "instrucao", inicio: "2027-01-05T12:00:00.000Z", ultimoDia: "2027-01-05" }, crit)).toBe(false);
-    expect(noHorizonte({ cnj: CNJ, tipo: "pericia", inicio: "2027-01-05T12:00:00.000Z", ultimoDia: "2027-01-05" }, crit)).toBe(true);
-    expect(noHorizonte({ cnj: OUTRO_TRT, tipo: "instrucao", inicio: "2027-01-05T12:00:00.000Z", ultimoDia: "2027-01-05" }, crit)).toBe(true);
+  it("até 400 dias (a pauta de 2027, 16/12/2026), mesmo além do que o robô leu; sessão virtual que já começou entra até o último dia", () => {
+    // HOJE = 24/11/2026: 400 dias depois é 29/12/2027.
+    expect(noHorizonte({ inicio: "2027-12-29T12:00:00.000Z", ultimoDia: "2027-12-29" }, HOJE)).toBe(true);
+    expect(noHorizonte({ inicio: "2027-12-30T12:00:00.000Z", ultimoDia: "2027-12-30" }, HOJE)).toBe(false);
+    expect(noHorizonte({ inicio: "2026-11-20T12:00:00.000Z", ultimoDia: "2026-11-27" }, HOJE)).toBe(true);
+    expect(noHorizonte({ inicio: "2026-11-16T12:00:00.000Z", ultimoDia: "2026-11-23" }, HOJE)).toBe(false);
+    const distante = tarefa({ tipo: "una", tarefa: "AUDIÊNCIA UNA/INICIAL", inicio: "2027-05-13T16:00:00.000Z", conclusao: null });
+    expect(reservasDoVios([distante], new Set(), HOJE).map((i) => i.inicio)).toEqual(["2027-05-13T16:00:00.000Z"]);
   });
 
   it("junta VIOS e Vistagem: um item por audiência, e sai o que o tribunal já mostra no dia", () => {

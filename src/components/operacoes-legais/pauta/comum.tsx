@@ -242,7 +242,7 @@ export function textoDaOrigem(aud: Pick<Audiencia, "origem" | "chave" | "viosTar
   if (aud.origem === "jusbr") return "Veio do Jus.br: o processo não está na Minha Pauta do PJe do certificado. Quando o PJe passar a mostrar a audiência, a do PJe vale.";
   if (aud.origem !== "vios") return null;
   const deOnde = aud.chave.startsWith("vistagem:") ? "de um agendamento da Vistagem que ainda não chegou ao VIOS" : `da tarefa${aud.viosTarefaCi ? ` CI ${aud.viosTarefaCi}` : ""} do VIOS`;
-  return `A confirmar no tribunal: veio ${deOnde}, e o robô ainda não a achou no PJe nem no Jus.br (sessão de 2º grau, perícia, outro tribunal ou processo fora da Minha Pauta). Quando o tribunal mostrar, a do tribunal vale e herda a dupla.`;
+  return `A confirmar no tribunal: veio ${deOnde}, e o robô ainda não a achou no PJe nem no Jus.br (data mais distante do que ele lê, sessão de 2º grau, perícia, outro tribunal ou processo fora da Minha Pauta). Quando o tribunal mostrar, a do tribunal vale e herda a dupla.`;
 }
 
 /** Processo encerrado como Ex-Cliente no VIOS: a audiência fica na pauta, mas fora da distribuição e dos avisos. */

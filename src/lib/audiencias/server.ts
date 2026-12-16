@@ -150,10 +150,25 @@ export async function carregarPessoasComFotos(): Promise<PessoaPauta[]> {
   }
 }
 
+/** O Supabase corta cada resposta em 1.000 linhas; a pauta de um ano passa disso, então lê em páginas. */
+const PAGINA_DA_PAUTA = 1000;
+
 export async function carregarAudiencias(de: string, ate: string): Promise<Audiencia[]> {
-  const { data, error } = await db().from("aud_audiencias").select(COLUNAS_AUDIENCIA).gte("inicio", de).lt("inicio", ate).order("inicio").limit(3000);
-  if (error) falhou("carregar a pauta", error);
-  return ((data ?? []) as Linha[]).map(paraAudiencia);
+  const linhas: Linha[] = [];
+  for (;;) {
+    const { data, error } = await db()
+      .from("aud_audiencias")
+      .select(COLUNAS_AUDIENCIA)
+      .gte("inicio", de)
+      .lt("inicio", ate)
+      .order("inicio")
+      .order("id")
+      .range(linhas.length, linhas.length + PAGINA_DA_PAUTA - 1);
+    if (error) falhou("carregar a pauta", error);
+    const pagina = (data ?? []) as Linha[];
+    linhas.push(...pagina);
+    if (pagina.length < PAGINA_DA_PAUTA) return linhas.map(paraAudiencia);
+  }
 }
 
 export async function registrarHistorico(
