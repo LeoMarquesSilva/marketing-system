@@ -6,6 +6,7 @@ import {
   ArrowRight,
   CalendarClock,
   CalendarRange,
+  ClipboardList,
   Download,
   ExternalLink,
   FileSignature,
@@ -44,7 +45,6 @@ import {
 import { duplicateNameOf, facilitiesApi, openSupplierDocument, uploadSupplierFile } from "@/lib/facilities/client";
 import {
   ADJUSTMENT_INDEX_LABEL,
-  CONTRACT_STATUS_LABEL,
   DOCUMENT_KIND_LABEL,
   FISCAL_DOCUMENT_LABEL,
   FORMALIZATION_LABEL,
@@ -60,6 +60,7 @@ import {
   type SupplierDocument,
   type SupplierInput,
 } from "@/lib/facilities/types";
+import { clauseList, contractStatusLabel, isOrder } from "@/lib/facilities/order";
 import { eventTypeLabel, expenseNatureLabel } from "@/lib/suppliers/categories";
 import { normalizeSupplierName } from "@/lib/suppliers/unique-name";
 import { cn } from "@/lib/utils";
@@ -78,6 +79,7 @@ import {
   SupplierMonogram,
   TermBar,
 } from "./facilities-visuals";
+import { OrderItemsList } from "./order-items";
 import { OpexPaidPanel, PartyTypeBadge, ThirdPartyCategoryChip } from "./opex-panel";
 import {
   DocumentForm,
@@ -152,6 +154,7 @@ function PersonFact({ people, id, empty = "Ninguém definido" }: { people: Facil
 }
 
 export function contractPeriod(contract: SupplierContract): string {
+  if (isOrder(contract) && !contract.end_date) return contract.order_number ? `nº ${contract.order_number}` : "Ordem de serviço";
   if (!contract.start_date && !contract.end_date) return "Vigência não preenchida";
   // Contrato que renova sozinho: o período original confunde ao lado de "Renova em 2027".
   if (contract.auto_renew && contract.renewal_months) {
@@ -348,7 +351,7 @@ function SummaryTab({
               </p>
               <Button type="button" variant="outline" size="sm" className="mt-2 gap-1.5" onClick={() => onOpenContract(null)}>
                 <Plus className="size-4" />
-                Cadastrar contrato
+                Cadastrar contrato ou ordem
               </Button>
             </div>
           ) : (
@@ -508,14 +511,14 @@ function ContractsTab({ supplier, onOpen }: { supplier: FacilitiesSupplier; onOp
         action={
           <Button type="button" size="sm" variant="outline" className="gap-1.5" onClick={() => onOpen(null)}>
             <Plus className="size-4" />
-            Novo contrato
+            Novo contrato ou ordem
           </Button>
         }
       >
         Contratos
       </SectionTitle>
       {supplier.contracts.length === 0 ? (
-        <EmptyLine icon={FileSignature}>Nenhum contrato. Envie o PDF e a IA preenche as datas-chave.</EmptyLine>
+        <EmptyLine icon={FileSignature}>Nenhum contrato. Envie o PDF do contrato ou da ordem de serviço e a IA preenche.</EmptyLine>
       ) : (
         <ul className="divide-y divide-[#eef3f5] rounded-md border border-[#e6eef0]">
           {supplier.contracts.map((contract) => {
@@ -533,7 +536,7 @@ function ContractsTab({ supplier, onOpen }: { supplier: FacilitiesSupplier; onOp
                   )}
                 >
                   <span className="grid size-9 shrink-0 place-items-center rounded-md bg-[#eef6f8] text-[#285f7a]" aria-hidden>
-                    <FileSignature className="size-4" />
+                    {isOrder(contract) ? <ClipboardList className="size-4" /> : <FileSignature className="size-4" />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -669,13 +672,17 @@ function ContractDetail({
   const term = termProgress(contract, today);
   const graceUntil = graceEnd(contract);
   const gracePenalty = gracePenaltyText(contract);
+  const order = isOrder(contract);
+  const clauses = clauseList(contract.clauses);
+  // A ordem pontual não tem vigência, reajuste nem carência: só aparecem se foram preenchidos.
+  const hasTermInfo = !order || Boolean(contract.start_date || contract.end_date);
 
   return (
     <div className="space-y-6 px-6 py-5">
       <section className="rounded-md bg-[#f7fbfc] p-4 ring-1 ring-inset ring-[#e6eef0]">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
           <div className="min-w-0">
-            <p className="text-xs font-medium text-muted-foreground">{CONTRACT_STATUS_LABEL[contract.status]}</p>
+            <p className="text-xs font-medium text-muted-foreground">{contractStatusLabel(contract)}</p>
             <p className="text-xl font-semibold text-[#10293a]">{contractHeadline(contract, today)}</p>
           </div>
           {contract.status === "vigente" && term.daysLeft !== null && (
@@ -706,21 +713,31 @@ function ContractDetail({
         <Fact label="Valor">{value ?? "—"}</Fact>
         <Fact label="Formalização">{FORMALIZATION_LABEL[contract.formalization]}</Fact>
         <Fact label="Contratante">{contract.contracting_party ?? "—"}</Fact>
-        <Fact label="Reajuste">
-          {contract.adjustment_index
-            ? `${ADJUSTMENT_INDEX_LABEL[contract.adjustment_index]}${contract.adjustment_month ? ` em ${MONTH_LABELS[contract.adjustment_month - 1]}` : ""}`
-            : "—"}
-        </Fact>
+        {order && (
+          <>
+            <Fact label="Número da ordem">{contract.order_number ?? "Não informado"}</Fact>
+            <Fact label="Data da ordem">{contract.order_date ? formatShortDate(contract.order_date) : "Não informada"}</Fact>
+          </>
+        )}
+        {(!order || contract.adjustment_index) && (
+          <Fact label="Reajuste">
+            {contract.adjustment_index
+              ? `${ADJUSTMENT_INDEX_LABEL[contract.adjustment_index]}${contract.adjustment_month ? ` em ${MONTH_LABELS[contract.adjustment_month - 1]}` : ""}`
+              : "—"}
+          </Fact>
+        )}
         <div className="col-span-2 min-w-0">
-          <dt className="text-xs text-muted-foreground">Gestor do contrato</dt>
+          <dt className="text-xs text-muted-foreground">{order ? "Responsável" : "Gestor do contrato"}</dt>
           <dd className="mt-0.5">
             <PersonFact people={people} id={contract.responsible_user_id} />
           </dd>
         </div>
-        <div className="col-span-2 min-w-0 sm:col-span-3">
-          <dt className="text-xs text-muted-foreground">Carência</dt>
-          <dd className="mt-0.5 text-sm font-medium text-foreground">{graceSummary(contract) ?? "Sem carência"}</dd>
-        </div>
+        {(!order || contract.grace_months != null) && (
+          <div className="col-span-2 min-w-0 sm:col-span-3">
+            <dt className="text-xs text-muted-foreground">Carência</dt>
+            <dd className="mt-0.5 text-sm font-medium text-foreground">{graceSummary(contract) ?? "Sem carência"}</dd>
+          </div>
+        )}
       </dl>
 
       {contract.object && (
@@ -730,49 +747,76 @@ function ContractDetail({
         </section>
       )}
 
-      <section className="space-y-3">
-        <SectionTitle>Datas-chave</SectionTitle>
-        {!contract.start_date && !contract.end_date ? (
-          <EmptyLine icon={CalendarRange}>Vigência não preenchida. Edite o contrato ou envie o PDF para a IA ler.</EmptyLine>
-        ) : (
-          <ol>
-            {contract.start_date && <DateStep icon={CalendarRange} title="Início da vigência" date={contract.start_date} tone="done" />}
-            {contract.grace_months != null && (
+      {order && (
+        <>
+          <section className="space-y-3">
+            <SectionTitle>Itens e serviços</SectionTitle>
+            {contract.order_items.length ? (
+              <OrderItemsList items={contract.order_items} value={contract.value} />
+            ) : (
+              <EmptyLine icon={ClipboardList}>Nenhum item. Edite a ordem ou envie o PDF para a IA ler.</EmptyLine>
+            )}
+          </section>
+          <section className="space-y-2">
+            <SectionTitle>Cláusulas</SectionTitle>
+            {clauses.length ? (
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm leading-6 text-foreground marker:text-muted-foreground">
+                {clauses.map((clause, index) => (
+                  <li key={index}>{clause}</li>
+                ))}
+              </ol>
+            ) : (
+              <p className="text-sm text-muted-foreground">Nenhuma cláusula informada.</p>
+            )}
+          </section>
+        </>
+      )}
+
+      {hasTermInfo && (
+        <section className="space-y-3">
+          <SectionTitle>Datas-chave</SectionTitle>
+          {!contract.start_date && !contract.end_date ? (
+            <EmptyLine icon={CalendarRange}>Vigência não preenchida. Edite o contrato ou envie o PDF para a IA ler.</EmptyLine>
+          ) : (
+            <ol>
+              {contract.start_date && <DateStep icon={CalendarRange} title="Início da vigência" date={contract.start_date} tone="done" />}
+              {contract.grace_months != null && (
+                <DateStep
+                  icon={Hourglass}
+                  title={graceUntil && graceUntil < today ? "Fim da carência" : "Carência até"}
+                  date={graceUntil}
+                  tone={graceUntil && graceUntil < today ? "done" : "next"}
+                >
+                  {`${contract.grace_months} ${contract.grace_months === 1 ? "mês" : "meses"} de permanência mínima${gracePenalty ? `; sair antes: ${gracePenalty}` : ""}.`}
+                </DateStep>
+              )}
+              {deadline && end && (
+                <DateStep
+                  icon={CalendarClock}
+                  title={contract.auto_renew ? "Último dia para avisar que não vai renovar" : "Último dia para avisar o encerramento"}
+                  date={deadline}
+                  tone={deadline >= today ? "next" : "muted"}
+                >
+                  Aviso prévio de {contract.notice_days} dias.
+                </DateStep>
+              )}
+              {adjustment && (
+                <DateStep icon={RefreshCw} title={`Reajuste anual em ${MONTH_LABELS[adjustment.month - 1]}`} date={null} tone="muted">
+                  {adjustment.monthsAhead === 0 ? "Neste mês." : `Daqui a ${adjustment.monthsAhead} ${adjustment.monthsAhead === 1 ? "mês" : "meses"}.`}
+                </DateStep>
+              )}
               <DateStep
-                icon={Hourglass}
-                title={graceUntil && graceUntil < today ? "Fim da carência" : "Carência até"}
-                date={graceUntil}
-                tone={graceUntil && graceUntil < today ? "done" : "next"}
+                icon={contract.auto_renew ? RefreshCw : CalendarRange}
+                title={end ? (contract.auto_renew ? "Renova automaticamente" : "Fim da vigência") : "Prazo indeterminado"}
+                date={end}
+                tone={end && end >= today ? "next" : "muted"}
               >
-                {`${contract.grace_months} ${contract.grace_months === 1 ? "mês" : "meses"} de permanência mínima${gracePenalty ? `; sair antes: ${gracePenalty}` : ""}.`}
+                {contract.auto_renew && contract.renewal_months ? `Por mais ${contract.renewal_months} meses a cada renovação.` : null}
               </DateStep>
-            )}
-            {deadline && end && (
-              <DateStep
-                icon={CalendarClock}
-                title={contract.auto_renew ? "Último dia para avisar que não vai renovar" : "Último dia para avisar o encerramento"}
-                date={deadline}
-                tone={deadline >= today ? "next" : "muted"}
-              >
-                Aviso prévio de {contract.notice_days} dias.
-              </DateStep>
-            )}
-            {adjustment && (
-              <DateStep icon={RefreshCw} title={`Reajuste anual em ${MONTH_LABELS[adjustment.month - 1]}`} date={null} tone="muted">
-                {adjustment.monthsAhead === 0 ? "Neste mês." : `Daqui a ${adjustment.monthsAhead} ${adjustment.monthsAhead === 1 ? "mês" : "meses"}.`}
-              </DateStep>
-            )}
-            <DateStep
-              icon={contract.auto_renew ? RefreshCw : CalendarRange}
-              title={end ? (contract.auto_renew ? "Renova automaticamente" : "Fim da vigência") : "Prazo indeterminado"}
-              date={end}
-              tone={end && end >= today ? "next" : "muted"}
-            >
-              {contract.auto_renew && contract.renewal_months ? `Por mais ${contract.renewal_months} meses a cada renovação.` : null}
-            </DateStep>
-          </ol>
-        )}
-      </section>
+            </ol>
+          )}
+        </section>
+      )}
 
       <section className="space-y-3">
         <SectionTitle
@@ -1225,7 +1269,7 @@ export function SupplierDialog({
     if (view.mode === "view" && currentContract) {
       header = subHeader(
         currentContract.title,
-        `${CONTRACT_STATUS_LABEL[currentContract.status]} · ${contractPeriod(currentContract)}`,
+        `${contractStatusLabel(currentContract)} · ${contractPeriod(currentContract)}`,
         () => backToSupplier("contratos")
       );
       body = (
@@ -1243,14 +1287,14 @@ export function SupplierDialog({
           {deleteControls("Excluir contrato", () => void deleteContract())}
           <Button type="button" className="gap-2" disabled={confirmDelete} onClick={() => go({ ...view, mode: "edit" })}>
             <PencilLine className="size-4" />
-            Editar contrato
+            {isOrder(currentContract) ? "Editar ordem" : "Editar contrato"}
           </Button>
         </>
       );
     } else {
       header = subHeader(
-        view.contractId ? "Editar contrato" : "Novo contrato",
-        "Datas-chave viram alertas: aviso prévio, vencimento e reajuste.",
+        isOrder(contractForm) ? (view.contractId ? "Editar ordem de serviço" : "Nova ordem de serviço") : view.contractId ? "Editar contrato" : "Novo contrato",
+        isOrder(contractForm) ? "Valor, itens contratados e cláusulas, se houver." : "Datas-chave viram alertas: aviso prévio, vencimento e reajuste.",
         () => (view.contractId ? go({ ...view, mode: "view" }) : backToSupplier("contratos"))
       );
       body = (
@@ -1267,7 +1311,7 @@ export function SupplierDialog({
       footer = (
         <>
           <div />
-          {saveButtons(view.contractId ? "Salvar contrato" : "Cadastrar contrato", () => void saveContract(), () => {
+          {saveButtons(isOrder(contractForm) ? (view.contractId ? "Salvar ordem" : "Cadastrar ordem") : view.contractId ? "Salvar contrato" : "Cadastrar contrato", () => void saveContract(), () => {
             if (currentContract) {
               setContractForm(contractToInput(currentContract));
               go({ ...view, mode: "view" });

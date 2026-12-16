@@ -118,6 +118,11 @@ export function SupplierMonogram({
 /** Uma linha que diz em que pé o contrato está (vale para lista e cabeçalho). */
 export function contractHeadline(contract: SupplierContract, today: string): string {
   const term = termProgress(contract, today);
+  if (contract.formalization === "ordem_servico" && !contract.end_date) {
+    if (contract.status === "em_negociacao") return "Em negociação";
+    const date = contract.order_date ? `Ordem de ${formatShortDate(contract.order_date)}` : "Ordem sem data";
+    return contract.status === "encerrado" ? `${date} · concluída` : date;
+  }
   if (contract.status === "encerrado") return contract.end_date ? `Encerrado em ${formatShortDate(contract.end_date)}` : "Encerrado";
   if (contract.status === "em_negociacao") return "Em negociação";
   if (!term.end) return contract.start_date ? `Desde ${formatShortDate(contract.start_date)} · prazo indeterminado` : "Vigência não preenchida";
@@ -141,6 +146,8 @@ export function TermBar({
   className?: string;
 }) {
   const term = termProgress(contract, today);
+  // Ordem pontual não tem período para mostrar.
+  if (contract.formalization === "ordem_servico" && !contract.end_date) return null;
   const closed = contract.status === "encerrado";
   const tone = closed
     ? "bg-slate-300"

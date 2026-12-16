@@ -85,14 +85,35 @@ export const CONTRACT_STATUS_LABEL: Record<ContractStatus, string> = {
   encerrado: "Encerrado",
 };
 
-export const FORMALIZATIONS = ["contrato_assinado", "proposta_aceita", "aceite_por_email", "termo_de_adesao"] as const;
+export const FORMALIZATIONS = ["contrato_assinado", "proposta_aceita", "aceite_por_email", "termo_de_adesao", "ordem_servico"] as const;
 export type Formalization = (typeof FORMALIZATIONS)[number];
 export const FORMALIZATION_LABEL: Record<Formalization, string> = {
   contrato_assinado: "Contrato assinado",
   proposta_aceita: "Proposta aceita (sem assinatura)",
   aceite_por_email: "Aceite por e-mail",
   termo_de_adesao: "Termo de adesão on-line",
+  ordem_servico: "Ordem de serviço",
 };
+
+/** Item da ordem de serviço: comodato e brinde aparecem na lista, mas não entram no valor. */
+export const ORDER_ITEM_CHARGES = ["cobrado", "nao_cobrado", "desconto"] as const;
+export type OrderItemCharge = (typeof ORDER_ITEM_CHARGES)[number];
+export const ORDER_ITEM_CHARGE_LABEL: Record<OrderItemCharge, string> = {
+  cobrado: "Cobrado",
+  nao_cobrado: "Não cobrado",
+  desconto: "Desconto",
+};
+
+export interface OrderItem {
+  description: string;
+  quantity: number | null;
+  /** Unidade como está na ordem: Un, M², hora. */
+  unit: string | null;
+  unit_price: number | null;
+  /** Total da linha (em "desconto", o valor abatido, positivo). */
+  total: number | null;
+  charge: OrderItemCharge;
+}
 
 export const ADJUSTMENT_INDEXES = ["ipca", "igpm", "inpc", "ivar", "fixo", "outro"] as const;
 export type AdjustmentIndex = (typeof ADJUSTMENT_INDEXES)[number];
@@ -119,6 +140,7 @@ export const VALUE_PERIOD_LABEL: Record<ValuePeriod, string> = {
 
 export const DOCUMENT_KINDS = [
   "contrato",
+  "ordem_servico",
   "aditivo",
   "proposta",
   "distrato",
@@ -131,6 +153,7 @@ export const DOCUMENT_KINDS = [
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 export const DOCUMENT_KIND_LABEL: Record<DocumentKind, string> = {
   contrato: "Contrato",
+  ordem_servico: "Ordem de serviço",
   aditivo: "Aditivo",
   proposta: "Proposta",
   distrato: "Distrato",
@@ -221,6 +244,12 @@ export interface SupplierContract {
   responsible_user_id: string | null;
   sharepoint_url: string | null;
   notes: string | null;
+  /** Só na ordem de serviço. */
+  order_number: string | null;
+  order_date: string | null;
+  order_items: OrderItem[];
+  /** Cláusulas e condições da ordem, uma por linha. */
+  clauses: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -320,10 +349,20 @@ export interface ContractInput {
   responsible_user_id: string | null;
   sharepoint_url: string;
   notes: string;
+  order_number: string;
+  order_date: string;
+  order_items: OrderItem[];
+  clauses: string;
 }
 
 /** O que a IA conseguiu ler do PDF do contrato (campos vazios = não encontrado). */
 export interface ContractExtraction {
+  /** Tipo do arquivo que a IA leu. */
+  document_type: "contrato" | "ordem_servico";
+  order_number: string | null;
+  order_date: string | null;
+  order_items: OrderItem[];
+  clauses: string | null;
   title: string | null;
   object: string | null;
   start_date: string | null;

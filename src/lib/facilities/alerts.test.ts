@@ -39,6 +39,10 @@ function contract(overrides: Partial<SupplierContract> = {}): SupplierContract {
     responsible_user_id: null,
     sharepoint_url: "https://sharepoint/contrato.pdf",
     notes: null,
+    order_number: null,
+    order_date: null,
+    order_items: [],
+    clauses: null,
     created_at: "2024-01-01T00:00:00Z",
     updated_at: "2024-01-01T00:00:00Z",
     ...overrides,
@@ -181,6 +185,18 @@ describe("contractAlerts", () => {
 
   it("contrato encerrado não gera alerta", () => {
     expect(contractAlerts(contract({ status: "encerrado", end_date: "2026-10-01" }), [], today)).toEqual([]);
+  });
+});
+
+describe("ordem de serviço", () => {
+  const order = contract({ formalization: "ordem_servico", start_date: null, end_date: null, sharepoint_url: null });
+
+  it("não cobra vigência, mas lembra do arquivo", () => {
+    expect(contractAlerts(order, [], "2026-12-16").map((a) => a.title)).toEqual(["Sem arquivo da ordem"]);
+  });
+
+  it("com data de fim, avisa como os contratos", () => {
+    expect(contractAlerts({ ...order, end_date: "2027-01-10" }, [], "2026-12-16").some((a) => a.kind === "vencimento")).toBe(true);
   });
 });
 

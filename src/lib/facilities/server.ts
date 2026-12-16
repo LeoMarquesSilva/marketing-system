@@ -24,6 +24,7 @@ import {
   FISCAL_DOCUMENTS,
   FORMALIZATIONS,
   GRACE_PENALTY_KINDS,
+  ORDER_ITEM_CHARGES,
   PAYMENT_METHODS,
   PERIODICITIES,
   VALUE_PERIODS,
@@ -104,7 +105,7 @@ const OPEX_COLUMNS = "fornecedor, mes, departamento, departamento_tipo, grupo_co
 const SERVICE_COLUMNS =
   "id, supplier_id, description, area, shared_cost, payer, periodicity, due_day, amount, payment_method, payment_details, fiscal_document, notes, active";
 const CONTRACT_COLUMNS =
-  "id, supplier_id, title, object, status, formalization, contracting_party, start_date, end_date, auto_renew, renewal_months, notice_days, grace_months, grace_penalty_value, grace_penalty_kind, adjustment_index, adjustment_month, value, value_period, responsible_user_id, sharepoint_url, notes, created_at, updated_at";
+  "id, supplier_id, title, object, status, formalization, contracting_party, start_date, end_date, auto_renew, renewal_months, notice_days, grace_months, grace_penalty_value, grace_penalty_kind, adjustment_index, adjustment_month, value, value_period, responsible_user_id, sharepoint_url, notes, order_number, order_date, order_items, clauses, created_at, updated_at";
 const DOCUMENT_COLUMNS =
   "id, supplier_id, contract_id, kind, title, storage_path, file_name, content_type, size_bytes, external_url, valid_until, created_at";
 
@@ -366,7 +367,16 @@ const serviceSchema = z.object({
   active: z.boolean(),
 });
 
-const contractSchema = z
+const orderItemSchema = z.object({
+  description: z.string().trim().min(1, "Descreva cada item da ordem.").max(400),
+  quantity: z.number().min(0).max(9_999_999).nullable(),
+  unit: optionalText(20).nullable(),
+  unit_price: money,
+  total: money,
+  charge: z.enum(ORDER_ITEM_CHARGES),
+});
+
+export const contractSchema = z
   .object({
     title: z.string().trim().min(1, "Dê um título ao contrato.").max(200),
     object: optionalText(4000),
@@ -390,6 +400,10 @@ const contractSchema = z
     responsible_user_id: z.string().uuid().nullable(),
     sharepoint_url: optionalUrl,
     notes: optionalText(4000),
+    order_number: optionalText(60).default(null),
+    order_date: optionalIsoDate.default(null),
+    order_items: z.array(orderItemSchema).max(100, "A ordem aceita até 100 itens.").default([]),
+    clauses: optionalText(6000).default(null),
   })
   .superRefine((value, ctx) => {
     if (value.start_date && value.end_date && value.end_date < value.start_date) {
@@ -409,6 +423,8 @@ const contractSchema = z
     grace_months: has_grace ? grace_months : null,
     grace_penalty_value: has_grace ? grace_penalty_value : null,
     grace_penalty_kind: has_grace && grace_penalty_value != null ? grace_penalty_kind : null,
+    // Número, itens e cláusulas são da ordem de serviço: nos outros tipos, ficam vazios.
+    ...(value.formalization === "ordem_servico" ? {} : { order_number: null, order_date: null, order_items: [], clauses: null }),
   }));
 
 const documentBaseSchema = z.object({
@@ -598,9 +614,25 @@ export async function deleteService(id: string): Promise<FacilitiesSupplier> {
 const attachSchema = z.array(z.string().uuid()).max(20).default([]);
 
 /** Arquivos já enviados (ex.: o PDF lido pela IA) passam a pertencer ao contrato salvo. */
-async function attachDocuments(db: SupabaseClient, supplierId: string, contractId: string, ids: string[]) {
+async function attachDocuments(db: SupabaseClient, supplierId: string, contractId: string, ids: string[], formalization: string) {
   if (!ids.length) return;
   await db.from("supplier_documents").update({ contract_id: contractId }).in("id", ids).eq("supplier_id", supplierId);
+  if (formalization !== "ordem_servico") return;
+  // O arquivo lido sobe como "Contrato" (ou já estava como "Outro"); na ordem, o tipo certo é este.
+  await db
+    .from("supplier_documents")
+    .update({ kind: "ordem_servico" })
+    .in("id", ids)
+    .eq("supplier_id", supplierId)
+    .in("kind", ["contrato", "outro"]);
+}
+
+/** Índice único do número da ordem: a mesma ordem não entra duas vezes no fornecedor. */
+function contractWriteError(error: { code?: string; message?: string } | null, orderNumber: string | null): FacilitiesHttpError {
+  if (error?.code === "23505" && /order_number/.test(error.message ?? "")) {
+    return new FacilitiesHttpError(`A ordem nº ${orderNumber} já está cadastrada neste fornecedor.`, 409, "DUPLICATE_ORDER");
+  }
+  return new FacilitiesHttpError("Não foi possível salvar o contrato.", 500, "WRITE_FAILED");
 }
 
 export async function createContract(
@@ -618,9 +650,9 @@ export async function createContract(
     .single();
   if (error || !data) {
     console.error("[facilities] cria contrato:", error);
-    throw new FacilitiesHttpError("Não foi possível salvar o contrato.", 500, "WRITE_FAILED");
+    throw contractWriteError(error, row.order_number);
   }
-  await attachDocuments(db, supplierId, data.id as string, parse(attachSchema, attach));
+  await attachDocuments(db, supplierId, data.id as string, parse(attachSchema, attach), row.formalization);
   return loadSupplier(db, supplierId);
 }
 
@@ -632,9 +664,9 @@ export async function updateContract(id: string, input: unknown, attach: unknown
   const { error } = await db.from("supplier_contracts").update({ ...row, updated_by: user.profileId }).eq("id", id);
   if (error) {
     console.error("[facilities] atualiza contrato:", error);
-    throw new FacilitiesHttpError("Não foi possível salvar o contrato.", 500, "WRITE_FAILED");
+    throw contractWriteError(error, row.order_number);
   }
-  await attachDocuments(db, supplierId, id, parse(attachSchema, attach));
+  await attachDocuments(db, supplierId, id, parse(attachSchema, attach), row.formalization);
   return loadSupplier(db, supplierId);
 }
 

@@ -63,6 +63,7 @@ const FORMALIZATION_COUNT: Record<Formalization, [string, string]> = {
   proposta_aceita: ["proposta aceita", "propostas aceitas"],
   aceite_por_email: ["aceite por e-mail", "aceites por e-mail"],
   termo_de_adesao: ["termo de adesão", "termos de adesão"],
+  ordem_servico: ["ordem de serviço", "ordens de serviço"],
 };
 
 function monthlyValue(contract: SupplierContract): number {
@@ -444,7 +445,10 @@ export function ContratosClient({
       .filter(
         (e) =>
           (status === "todos" || e.contract.status === status) &&
-          (!q || e.contract.title.toLowerCase().includes(q) || e.supplier.name.toLowerCase().includes(q))
+          (!q ||
+            e.contract.title.toLowerCase().includes(q) ||
+            e.supplier.name.toLowerCase().includes(q) ||
+            Boolean(e.contract.order_number?.toLowerCase().includes(q)))
       )
       .sort(
         (a, b) =>
@@ -580,6 +584,7 @@ export function ContratosClient({
                           <span className="block truncate text-sm font-semibold text-foreground">{contract.title}</span>
                           <span className="block truncate text-xs text-muted-foreground">
                             {supplier.name} · {FORMALIZATION_LABEL[contract.formalization]}
+                            {contract.order_number ? ` nº ${contract.order_number}` : ""}
                           </span>
                         </span>
                       </span>

@@ -184,7 +184,7 @@ export function nextAdjustment(
   return { month: contract.adjustment_month, monthsAhead: (contract.adjustment_month - current + 12) % 12 };
 }
 
-const FILE_KINDS = new Set(["contrato", "aditivo", "proposta"]);
+const FILE_KINDS = new Set(["contrato", "ordem_servico", "aditivo", "proposta"]);
 
 export function contractAlerts(
   contract: SupplierContract,
@@ -253,9 +253,10 @@ export function contractAlerts(
 
   const hasFile = contract.sharepoint_url || documents.some((doc) => doc.contract_id === contract.id && FILE_KINDS.has(doc.kind));
   if (!hasFile) {
-    alerts.push({ ...base, kind: "sem_arquivo", severity: "info", title: "Sem arquivo do contrato", date: null, days: null });
+    alerts.push({ ...base, kind: "sem_arquivo", severity: "info", title: contract.formalization === "ordem_servico" ? "Sem arquivo da ordem" : "Sem arquivo do contrato", date: null, days: null });
   }
-  if (!contract.start_date && !contract.end_date) {
+  // Ordem de serviço é pontual: sem vigência não é pendência.
+  if (!contract.start_date && !contract.end_date && contract.formalization !== "ordem_servico") {
     alerts.push({ ...base, kind: "sem_vigencia", severity: "info", title: "Vigência não preenchida", date: null, days: null });
   }
   return alerts;
