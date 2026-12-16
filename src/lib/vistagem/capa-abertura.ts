@@ -504,24 +504,29 @@ export function orgaoDoVios(cnj: Cnj | null): string | null {
   return cnj.tribunal;
 }
 
+/**
+ * O DataJud publica "Projudi" e "Eproc" com os nomes trocados (conferido na API em 16/12/2026: TJSC, TJRS e TRF4, que
+ * só usam o eproc, vêm inteiros como "Projudi"; o TJPR, do Projudi, como "Eproc"). Por isso a troca aqui.
+ */
 const SISTEMA_DO_DATAJUD: [RegExp, string][] = [
   [/^PJE/, "pje"],
   [/SAJ/, "E-saj"],
-  [/EPROC/, "E-PROC"],
-  [/PROJUDI/, "projudi"],
+  [/EPROC/, "projudi"],
+  [/PROJUDI/, "E-PROC"],
   [/THEMIS/, "Themis"],
 ];
 
 /**
  * Sistema do tribunal, com o nome da lista do VIOS: o do DataJud quando veio; senão, o provável pelo tribunal e o número.
- * TJMG: desde 2026 as pastas novas estão no eproc (65 de 94 no 1º grau, no SIOE em 10/11/2026); antes, no PJe.
+ * TJMG: desde 2026 as pastas novas estão no eproc (65 de 94 no 1º grau, no SIOE em 10/11/2026); antes, no PJe. Em 2025,
+ * os números que começam com 1 já são do eproc (12 de 16 no SIOE em 16/12/2026; os do PJe começam com 5).
  */
 export function sistemaDoTribunal(cnj: Cnj | null, doDataJud: string | null | undefined): { sistema: string; provavel: boolean } | null {
   const chave = sem(doDataJud).replace(/\s/g, "");
   const doCnj = SISTEMA_DO_DATAJUD.find(([regex]) => regex.test(chave));
   if (doCnj) return { sistema: doCnj[1], provavel: false };
   if (!cnj) return null;
-  if (cnj.tribunal === "TJMG") return { sistema: cnj.ano >= 2026 ? "E-PROC" : "pje", provavel: true };
+  if (cnj.tribunal === "TJMG") return { sistema: cnj.ano >= 2026 || (cnj.ano === 2025 && cnj.digitos.startsWith("1")) ? "E-PROC" : "pje", provavel: true };
   if (cnj.tribunal?.startsWith("TRT")) return { sistema: "pje", provavel: true };
   if (cnj.tribunal === "TJSC" || cnj.tribunal === "TJRS" || cnj.tribunal === "TRF4") return { sistema: "E-PROC", provavel: true };
   // No TJSP, os processos novos do eproc vêm com o número começando em 4; os do e-SAJ, não.
@@ -537,7 +542,8 @@ export function materiaDoVios(assuntos: string[], materias: readonly string[]): 
   const porChave = new Map(materias.map((materia) => [sem(materia), materia]));
   for (const assunto of assuntos) {
     const folha = assunto.split(/\s+[-|]\s+|\|/).pop() ?? assunto;
-    const achada = porChave.get(sem(folha)) ?? porChave.get(sem(assunto));
+    // O assunto inteiro antes da folha: "Cobrança de Aluguéis - Sem despejo" existe no VIOS, e a folha ("SEM DESPEJO") também.
+    const achada = porChave.get(sem(assunto)) ?? porChave.get(sem(folha));
     if (achada) return achada;
   }
   return null;
@@ -844,10 +850,10 @@ export function montarCapa(dados: DadosDaCapa, extras: { ajustes?: AjustesDaCapa
   const cidadeQueVale = extras.ajustes?.cidade?.valor ? cidadeDoVios(extras.ajustes.cidade.valor, cnj) : cidade;
 
   // Na capital de SP o VIOS trata cada foro como cidade ("FORO CENTRAL CIVEL.") e o órgão é o próprio foro, não o TJSP
-  // (30/11/2026, 4235479-85 parado em "Comarcas / Tribunais"). Nos regionais e nos do interior o órgão é
-  // o TJSP, como nas pastas que o VIOS já tem.
+  // (30/11/2026, 4235479-85 parado em "Comarcas / Tribunais"). Nos regionais também (16/12/2026, 1113394-22 da Lapa: a
+  // lista só tem "FORO REGIONAL IV - LAPA"); nos do interior ("Foro de Campinas") o órgão é o TJSP.
   const orgaoDoForo =
-    cnj?.tribunal === "TJSP" && !segundoGrau && /^foro\b/i.test(cidadeQueVale ?? "") && !/^foro (?:regional|d[eo])\b/i.test(cidadeQueVale ?? "") ? cidadeQueVale : null;
+    cnj?.tribunal === "TJSP" && !segundoGrau && /^foro\b/i.test(cidadeQueVale ?? "") && !/^foro d[eo]\b/i.test(cidadeQueVale ?? "") ? cidadeQueVale : null;
   const orgaoConferido = cnj?.tribunal === "TJSP" && !orgaoDoForo;
   por(
     "orgao",

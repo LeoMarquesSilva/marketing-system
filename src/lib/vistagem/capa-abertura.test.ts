@@ -224,6 +224,13 @@ describe("regras", () => {
     expect(sistemaDoTribunal(lerCnj("1001666-18.2026.5.02.0231"), null)).toEqual({ sistema: "pje", provavel: true });
     expect(sistemaDoTribunal(lerCnj("2851405-63.2026.8.13.0000"), null)).toEqual({ sistema: "E-PROC", provavel: true });
     expect(sistemaDoTribunal(lerCnj("5001234-11.2024.8.13.0024"), null)).toEqual({ sistema: "pje", provavel: true });
+    expect(sistemaDoTribunal(lerCnj("1079803-32.2025.8.13.0024"), null)).toEqual({ sistema: "E-PROC", provavel: true });
+  });
+
+  it("o DataJud troca os nomes do eproc e do Projudi (TJSC e TJRS vêm como Projudi; TJPR, como Eproc)", () => {
+    expect(sistemaDoTribunal(lerCnj("5012686-39.2024.8.24.0038"), "Projudi")).toEqual({ sistema: "E-PROC", provavel: false });
+    expect(sistemaDoTribunal(lerCnj("5002202-83.2024.8.21.0058"), "Projudi")).toEqual({ sistema: "E-PROC", provavel: false });
+    expect(sistemaDoTribunal(lerCnj("0004446-85.2024.8.16.0001"), "Eproc")).toEqual({ sistema: "projudi", provavel: false });
   });
 
   it("órgão, justiça e fase com a grafia do VIOS (CIs 61365 e 61361)", () => {
@@ -241,6 +248,8 @@ describe("regras", () => {
     expect(materiaDoVios(["DIREITO CIVIL - Empresas - Recuperação judicial e Falência"], materias)).toBe("RECUPERACAO JUDICIAL E FALENCIA");
     expect(materiaDoVios(["Habilitação de Crédito"], materias)).toBe("HABILITACAO DE CREDITO");
     expect(materiaDoVios(["Indenização por Dano Moral"], materias)).toBeNull();
+    const alugueis = ["SEM DESPEJO", "COBRANCA DE ALUGUEIS - SEM DESPEJO"];
+    expect(materiaDoVios(["Cobrança de Aluguéis - Sem despejo"], alugueis)).toBe("COBRANCA DE ALUGUEIS - SEM DESPEJO");
   });
 
   it("acha o cliente entre as partes mesmo com o nome diferente do VIOS", () => {
@@ -285,7 +294,7 @@ describe("montarCapa", () => {
     );
   });
 
-  it("16/12/2026: a cidade escolhida à mão manda no órgão, e os foros regionais ficam com o TJSP", () => {
+  it("16/12/2026: a cidade escolhida à mão manda no órgão, e nos foros regionais o órgão é o próprio foro", () => {
     const em = (cidade: string): AjustesDaCapa => ({ cidade: { valor: cidade, por: null, porNome: "Teste", em: "2026-12-16T12:00:00Z" } });
     const djen = { ...capaDoDjen(DJEN_AGRAVO), orgao: "16ª Vara Cível" };
     const dados = { ...base, numero: "1064126-96.2024.8.26.0100", esaj: null, djen };
@@ -293,7 +302,9 @@ describe("montarCapa", () => {
     expect(valorDe(central, "orgao")?.valor).toBe("FORO CENTRAL CIVEL");
     const lapa = montarCapa(dados, { listas, ajustes: em("Lapa") });
     expect(valorDe(lapa, "cidade")?.valor).toBe("FORO REGIONAL IV - LAPA");
-    expect(valorDe(lapa, "orgao")?.valor).toBe("Tribunal de Justiça do Estado de São Paulo");
+    expect(valorDe(lapa, "orgao")?.valor).toBe("FORO REGIONAL IV - LAPA");
+    const campinas = montarCapa(dados, { listas, ajustes: em("Foro de Campinas") });
+    expect(valorDe(campinas, "orgao")?.valor).toBe("Tribunal de Justiça do Estado de São Paulo");
   });
 
   it("16/12/2026: sem a lista de varas (Triagem), nada muda; com ela, o que está fora fica marcado", () => {
@@ -373,7 +384,7 @@ describe("montarCapa", () => {
       numero: "4048327-46.2026.8.26.0114",
       esaj: null,
       area: "Cível | Insolvência",
-      datajud: { achou: true, erro: null, sistema: "Eproc", ajuizamento: "20261020120000", assuntos: ["Habilitação de Crédito"], classe: null },
+      datajud: { achou: true, erro: null, sistema: "Projudi", ajuizamento: "20261020120000", assuntos: ["Habilitação de Crédito"], classe: null },
     });
     expect(valorDe(campos, "departamento")?.valor).toBe("Insolvência");
     expect(valorDe(campos, "dataAcao")).toMatchObject({ valor: "20/10/2026", fonte: "datajud" });
