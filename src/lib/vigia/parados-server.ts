@@ -1,12 +1,14 @@
 import "server-only";
 
+import type { EnvioDaLinha } from "@/lib/processos/entrada-robo";
 import { criarCalendario } from "@/lib/vistagem/dias-uteis";
 import { carregarFeriados } from "@/lib/vistagem/feriados";
 import { sama } from "@/lib/vistagem/sama";
 import { admin, hojeEmSaoPaulo } from "@/lib/vistagem/server";
 import { leituraDoVios } from "./conferencia-server";
 import { oQueAcertarNaCapa, processoDaFila, resumoDoErroDoRobo } from "./erros";
-import { ROBO_POR_OPERACAO } from "./erros-server";
+import { coletarErros } from "./erros-server";
+import { ROBO_POR_OPERACAO } from "./fontes-server";
 import { mensagemDosParados, paradoComPessoas, paradoNoRobo, tempoUtil, type GrupoParado, type ItemParado } from "./parados";
 import { abrirRodada, avisarRodadaComErro, emLotes, fecharRodada } from "./registro-server";
 
@@ -14,6 +16,10 @@ import { abrirRodada, avisarRodadaComErro, emLotes, fecharRodada } from "./regis
 
 const LIMITE = 1000;
 const HORA_MS = 60 * 60_000;
+const DIA_MS = 24 * HORA_MS;
+
+/** O catálogo do VIOS é relido uma vez por semana, com um dia de folga. */
+const CATALOGO_VALE_MS = 8 * DIA_MS;
 
 type Linha = Record<string, unknown>;
 const texto = (valor: unknown): string | null => (valor === null || valor === undefined || valor === "" ? null : String(valor));
@@ -104,9 +110,19 @@ const FONTES: Fonte[] = [
     nome: "abertura de pasta",
     grupos: async ({ agora, ehDiaUtil }) => {
       const linhas = await ler(admin().from("pastas_solicitacoes").select("id, status, origem, processo, robo, criado_em, devolvido_em").in("status", ["pendente", "robo", "corrigir"]).order("criado_em").limit(LIMITE));
+      // A Entrada de clientes manda direto ao robô desde 16/12/2026: a linha que foi de novo por lá vale no lugar do pedido.
+      const daEntrada = await ler(admin().from("proc_entrada_itens").select("id, cnj, envio").not("envio", "is", null).limit(LIMITE));
+      const digitos = (valor: unknown) => String(valor ?? "").replace(/\D/g, "");
+      const envioPorCnj = new Map(daEntrada.map((item) => [digitos(item.cnj), item.envio as EnvioDaLinha]));
       const noSharePoint: ItemParado[] = [];
-      const noRobo: ItemParado[] = [];
+      const noRobo: ItemParado[] = daEntrada.flatMap((item) => {
+        const envio = item.envio as EnvioDaLinha;
+        if (envio.situacao !== "erro" || envio.pedidoId || !envio.enviadoEm || !paradoNoRobo(envio.enviadoEm, agora)) return [];
+        return [{ rotulo: processoDaFila(texto(item.cnj)) ?? "Sem processo", desde: envio.enviadoEm, detalhe: motivo(envio.erro?.replace(/^Abertura da pasta:\s*/i, "")) }];
+      });
       for (const linha of linhas) {
+        const naEntrada = envioPorCnj.get(digitos(linha.processo));
+        if (naEntrada && naEntrada.pedidoId !== linha.id) continue;
         const robo = linha.robo as { situacao?: string; erro?: string | null } | null;
         const item: ItemParado = { rotulo: processoDaFila(texto(linha.processo)) ?? texto(linha.processo) ?? "Sem processo", desde: String(linha.criado_em) };
         if (linha.origem === "sharepoint") {
@@ -158,17 +174,22 @@ const FONTES: Fonte[] = [
     grupos: async ({ agora, ehDiaUtil }) => {
       const db = admin();
       const ultima = async (consulta: PromiseLike<{ data: unknown; error: { message: string } | null }>, coluna: string) => texto((await ler(consulta))[0]?.[coluna]);
-      const [vios, djen, kurier, pauta, processos] = await Promise.all([
+      const catalogo = (tabela: string) => ultima(sama().from(tabela).select("atualizado_em").order("atualizado_em", { ascending: false }).limit(1), "atualizado_em");
+      const [vios, djen, kurier, pauta, processos, prazos, fenix, ...catalogos] = await Promise.all([
         leituraDoVios(),
         ultima(db.from("vistagem_djen_buscas").select("executada_em").is("erro", null).order("executada_em", { ascending: false }).limit(1), "executada_em"),
         ultima(db.from("vistagem_kurier_arquivos").select("processado_em").eq("status", "processado").not("processado_em", "is", null).order("processado_em", { ascending: false }).limit(1), "processado_em"),
         ultima(db.from("aud_leituras").select("terminada_em").not("terminada_em", "is", null).order("terminada_em", { ascending: false }).limit(1), "terminada_em"),
         ultima(db.from("proc_sync_execucoes").select("iniciado_em").eq("status", "ok").order("iniciado_em", { ascending: false }).limit(1), "iniciado_em"),
+        ler(db.from("gestao_prazos_dias").select("dia, atualizado_em").order("dia", { ascending: false }).limit(1)),
+        ultima(sama().from("vios_revisoes_envio").select("criado_em").order("criado_em", { ascending: false }).limit(1), "criado_em"),
+        ...["vios_fluxos_tarefas", "vios_tipos_tarefa", "vios_materias", "vios_feriados"].map(catalogo),
       ]);
       // As rotinas rodam uma ou duas vezes por dia: 30 horas sem rodar é uma rodada perdida, não um atraso.
       const LIMITE_MS = 30 * HORA_MS;
       const todoDia = (rotulo: string, desde: string | null) => (desde && agora.getTime() - Date.parse(desde) > LIMITE_MS ? [{ rotulo, desde }] : []);
       const emDiaUtil = (rotulo: string, desde: string | null) => (desde && tempoUtil(desde, agora, ehDiaUtil) > LIMITE_MS ? [{ rotulo, desde }] : []);
+      const catalogoMaisVelho = catalogos.filter((em): em is string => Boolean(em)).sort()[0] ?? null;
       return [
         {
           titulo: "Rotina que parou de rodar",
@@ -178,6 +199,10 @@ const FONTES: Fonte[] = [
             ...emDiaUtil("Importação da Kurier", kurier),
             ...emDiaUtil("Leitura das audiências no PJe", pauta),
             ...todoDia("Atualização do Controle Processual", processos),
+            // A lista do dia sai às 6h15: esta rodada é em dia útil, depois das 12h.
+            ...(prazos[0] && prazos[0].dia !== hojeEmSaoPaulo() ? [{ rotulo: "Lista de hoje da Gestão de Prazos, que não saiu às 6h15", desde: String(prazos[0].atualizado_em) }] : []),
+            ...emDiaUtil("Captura das peças para a Fênix", fenix),
+            ...(catalogoMaisVelho && agora.getTime() - Date.parse(catalogoMaisVelho) > CATALOGO_VALE_MS ? [{ rotulo: "Atualização do catálogo do VIOS (fluxos, tipos, matérias e feriados)", desde: catalogoMaisVelho }] : []),
           ],
         },
       ];
@@ -218,7 +243,10 @@ export async function rodarParados(opcoes: { simular?: boolean; refazer?: boolea
   const rodada = simular ? null : await abrirRodada("parados", hoje, refazer);
   if (!simular && !rodada) return { ...vazio, jaRodou: true };
   try {
-    const { grupos, semResposta } = await coletarParados(agora);
+    const [parado, erros] = await Promise.all([coletarParados(agora), coletarErros(new Date(agora.getTime() - DIA_MS))]);
+    const { grupos } = parado;
+    // Fonte de erro que não responde também é um silêncio: entra na mesma lista do dia.
+    const semResposta = [...new Set([...parado.semResposta, ...erros.semResposta])];
     const parados = grupos.reduce((soma, grupo) => soma + grupo.itens.length, 0);
     const mensagem = mensagemDosParados(grupos, agora, semResposta);
     const envio = rodada ? await fecharRodada(rodada, { resumo: { parados, semResposta, grupos: grupos.map((grupo) => ({ titulo: grupo.titulo, itens: grupo.itens.length })) }, mensagem }) : null;

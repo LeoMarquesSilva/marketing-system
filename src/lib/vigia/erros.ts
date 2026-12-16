@@ -30,11 +30,25 @@ export function processoDaFila(pasta: string | null | undefined): string | null 
   return /^\d{1,7}$/.test(texto) ? `Pasta ${texto}` : null;
 }
 
+/**
+ * O que o robô anota quando termina sem fazer tudo. As notas de sempre ("Pasta aberta no VIOS", "inclua à mão a parte
+ * sem CPF") não são falha.
+ */
+const FALHA_NO_AVISO =
+  /não consegui|não gravei|não deu tempo|sem tempo|não (foi|foram) (criad|ligad|preenchid)|não entr(ou|aram)|teve um erro|não ficou como|ficaram diferentes depois|não cancelei|não identifiquei|nem toda tarefa|e deveria ser|o jurídico pediu/i;
+
+/** Dos avisos de um trabalho concluído, os que contam uma falha. */
+export function avisosDeFalha(avisos: unknown): string[] {
+  return Array.isArray(avisos) ? avisos.filter((aviso): aviso is string => typeof aviso === "string" && FALHA_NO_AVISO.test(aviso)) : [];
+}
+
 /** O erro em linguagem de gente, sem o que muda a cada processo (para o mesmo erro sair numa linha só). */
 export function resumoDoErroDoRobo(erro: string | null | undefined): string {
   const texto = String(erro ?? "")
     .replace(new RegExp(`^${CNJ.source}:\\s*`), "")
     .replace(/\s*\.?\s*Diagnóstico guardado em \S+/gi, "")
+    .replace(/^⚠️\s*/, "")
+    .replace(new RegExp(` para o processo ${CNJ.source}`), "")
     .trim();
   if (/^Graph GET \/shares\//i.test(texto)) {
     if (/\b404\b|itemNotFound/i.test(texto)) return "O link da peça não abre: o arquivo não está mais no SharePoint.";

@@ -79,7 +79,7 @@ export function foraDaListaDoCampo(chave: ChaveDaCapa, valor: string | null | un
 /** Quanto esperar pelos ids do robô num envio marcado "na fila" antes de dizer que ele não chegou lá. */
 export const ESPERA_DO_ENVIO_MS = 10 * 60_000;
 
-const temLinhaNaFila = (envio: EnvioDaLinha) => Boolean(envio.robo?.aberturaId || envio.robo?.tarefasIds?.length);
+export const temLinhaNaFila = (envio: EnvioDaLinha) => Boolean(envio.robo?.aberturaId || envio.robo?.tarefasIds?.length);
 
 /** Marcado "na fila" há um tempo e sem nenhuma linha do robô: a resposta se perdeu no meio do envio. */
 export function envioPerdido(envio: EnvioDaLinha, agora: number): boolean {

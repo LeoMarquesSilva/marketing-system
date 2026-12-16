@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { registrarFalhaDaRotina } from "@/lib/vigia/rotina-com-falha";
 import { vigiar } from "@/lib/vigia/vigia-server";
 import { autorizadoNosEnvios } from "@/lib/vistagem/envios-auth";
 import { acompanharTodasAsEntradas } from "@/lib/processos/entrada-server";
@@ -18,8 +19,9 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
   }
   if (new URL(request.url).searchParams.has("ping")) return NextResponse.json({ success: true, ping: true });
-  const entradaDeClientes = await acompanharTodasAsEntradas().catch((error: unknown) => {
+  const entradaDeClientes = await acompanharTodasAsEntradas().catch(async (error: unknown) => {
     console.error("[cron/vistagem-envios] entrada de clientes", error instanceof Error ? error.message : String(error));
+    await registrarFalhaDaRotina("Entrada de clientes, andamento do robô", error);
     return null;
   });
   try {
@@ -30,6 +32,7 @@ export async function GET(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error("[cron/vistagem-envios]", message);
+    await registrarFalhaDaRotina("Vistagem, andamento do robô", error);
     return NextResponse.json({ error: "Não foi possível ler os envios do robô.", entradaDeClientes }, { status: 500 });
   }
 }

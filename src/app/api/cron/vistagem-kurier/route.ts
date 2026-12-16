@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { alertarArquivoAtrasado, situacaoArquivoDoDia } from "@/lib/vistagem/alerta-arquivo-server";
 import { rodarRodadaDaKurier } from "@/lib/vistagem/rodada-kurier-server";
+import { registrarEtapasComFalha, registrarFalhaDaRotina } from "@/lib/vigia/rotina-com-falha";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -24,6 +25,8 @@ export async function GET(request: Request) {
             .then(async (situacao) => (situacao.atrasado ? { ...situacao, ...(await alertarArquivoAtrasado(situacao)) } : situacao))
             .catch((erro: unknown) => ({ erro: erro instanceof Error ? erro.message : String(erro) }))
         : null;
+    // O arquivo que não entrou guarda o próprio erro (vistagem_kurier_arquivos); as outras etapas, aqui.
+    await registrarEtapasComFalha("Importação da Kurier", { ...rodada, alertaArquivo });
     const falhas = rodada.resultados.filter((item) => item.situacao === "erro");
     if (falhas.length || rodada.triagem?.erro) {
       console.error("[cron/vistagem-kurier] falhas", { arquivos: falhas, triagem: rodada.triagem?.erro });
@@ -33,6 +36,7 @@ export async function GET(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao importar a Kurier.";
     console.error("[cron/vistagem-kurier]", message);
+    await registrarFalhaDaRotina("Importação da Kurier", error);
     return NextResponse.json({ error: "Não foi possível importar os arquivos da Kurier." }, { status: 500 });
   }
 }

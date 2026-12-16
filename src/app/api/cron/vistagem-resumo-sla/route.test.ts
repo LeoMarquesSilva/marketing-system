@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/vigia/rotina-com-falha", () => ({ registrarFalhaDaRotina: async () => undefined }));
+
 const resumoSlaDoJuridico = vi.fn(async () => ({ texto: "t", html: "h", diaUtil: true }));
 vi.mock("@/lib/vistagem/resumo-sla-server", () => ({ resumoSlaDoJuridico }));
 

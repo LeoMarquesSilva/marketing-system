@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { avisarLembretes } from "@/lib/audiencias/avisos-server";
 import { rodarRotina } from "@/lib/audiencias/rotina-server";
 import { verificarRobos } from "@/lib/robos/saude-server";
+import { registrarEtapasComFalha, registrarFalhaDaRotina } from "@/lib/vigia/rotina-com-falha";
 import { vigiar } from "@/lib/vigia/vigia-server";
 import { autorizadoNosEnvios } from "@/lib/vistagem/envios-auth";
 
@@ -27,13 +28,19 @@ export async function GET(request: Request) {
     if (parametros.has("lembretes")) {
       // Correm juntos e um não derruba o outro: falha na conferência dos robôs não segura os lembretes.
       const [lembretes, robos, vigia] = await Promise.allSettled([avisarLembretes(), verificarRobos(), vigiar({ rodadasDoDia: true })]);
-      if (robos.status === "rejected") console.error("[cron/pauta-tick] robôs:", robos.reason instanceof Error ? robos.reason.message : robos.reason);
+      if (robos.status === "rejected") {
+        console.error("[cron/pauta-tick] robôs:", robos.reason instanceof Error ? robos.reason.message : robos.reason);
+        await registrarFalhaDaRotina("Conferência dos robôs no ar", robos.reason);
+      }
       if (lembretes.status === "rejected") throw lembretes.reason;
       return NextResponse.json({ success: true, lembretes: lembretes.value, robos: robos.status === "fulfilled" ? robos.value : null, vigia: vigia.status === "fulfilled" ? vigia.value : null });
     }
-    return NextResponse.json({ success: true, ...(await rodarRotina()), finishedAt: new Date().toISOString() });
+    const rotina = await rodarRotina();
+    await registrarEtapasComFalha("Pauta de Audiências", rotina);
+    return NextResponse.json({ success: true, ...rotina, finishedAt: new Date().toISOString() });
   } catch (error) {
     console.error("[cron/pauta-tick]", error instanceof Error ? error.message : error);
+    await registrarFalhaDaRotina("Pauta de Audiências", error);
     return NextResponse.json({ error: "Não foi possível rodar a rotina da pauta." }, { status: 500 });
   }
 }

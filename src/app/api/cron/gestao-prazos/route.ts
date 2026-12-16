@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
 import { rodarRotina } from "@/lib/gestao-prazos/prazos-server";
 import { conferirOrientacoes } from "@/lib/gestao-prazos/redistribuicoes-server";
+import { registrarFalhaDaRotina } from "@/lib/vigia/rotina-com-falha";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ success: true, ...rotina, orientacoes });
   } catch (error) {
     console.error("[cron/gestao-prazos]", error instanceof Error ? error.message : error);
+    await registrarFalhaDaRotina("Gestão de Prazos, lista do dia", error);
     return NextResponse.json({ error: "Não foi possível montar a lista do dia." }, { status: 500 });
   }
 }

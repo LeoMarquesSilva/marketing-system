@@ -4,11 +4,13 @@ import { chaveDosEnvios } from "@/lib/vistagem/envios-auth";
 const rodarRotina = vi.fn(async () => ({ vios: "em dia" }));
 const avisarLembretes = vi.fn(async () => ({ lembretes: 1 }));
 const verificarRobos = vi.fn(async () => ({ conferidos: 6 }));
+const falhas = { registrarFalhaDaRotina: vi.fn(async () => undefined), registrarEtapasComFalha: vi.fn(async () => undefined) };
 const vigiar = vi.fn(async (): Promise<unknown> => ({ erros: null, reenviadas: 0, rodadas: [] }));
 vi.mock("@/lib/audiencias/rotina-server", () => ({ rodarRotina }));
 vi.mock("@/lib/audiencias/avisos-server", () => ({ avisarLembretes }));
 vi.mock("@/lib/robos/saude-server", () => ({ verificarRobos }));
 vi.mock("@/lib/vigia/vigia-server", () => ({ vigiar }));
+vi.mock("@/lib/vigia/rotina-com-falha", () => falhas);
 
 const { GET } = await import("./route");
 
@@ -45,6 +47,7 @@ describe("GET /api/cron/pauta-tick", () => {
     silencio.mockRestore();
     expect(await resposta.json()).toEqual({ success: true, lembretes: { lembretes: 1 }, robos: null, vigia: { erros: null, reenviadas: 0, rodadas: [] } });
     expect(vigiar).toHaveBeenCalledWith({ rodadasDoDia: true });
+    expect(falhas.registrarFalhaDaRotina).toHaveBeenCalledWith("Conferência dos robôs no ar", expect.any(Error));
     expect(rodarRotina).not.toHaveBeenCalled();
   });
 

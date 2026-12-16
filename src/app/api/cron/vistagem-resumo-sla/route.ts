@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { resumoSlaDoJuridico } from "@/lib/vistagem/resumo-sla-server";
+import { registrarFalhaDaRotina } from "@/lib/vigia/rotina-com-falha";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ export async function GET(request: Request) {
     return NextResponse.json(await resumoSlaDoJuridico());
   } catch (error) {
     console.error("[cron/vistagem-resumo-sla]", error instanceof Error ? error.message : error);
+    await registrarFalhaDaRotina("Resumo do SLA da vistagem no Teams", error);
     return NextResponse.json({ error: "Não foi possível montar o resumo do SLA." }, { status: 500 });
   }
 }

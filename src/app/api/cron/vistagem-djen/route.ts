@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAuthorizedCronRequest } from "@/lib/cron-auth";
+import { registrarFalhaDaRotina } from "@/lib/vigia/rotina-com-falha";
 import { sincronizarDjen } from "@/lib/vistagem/djen-kurier-server";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erro ao buscar no DJEN.";
     console.error("[cron/vistagem-djen]", message);
+    await registrarFalhaDaRotina("Busca no DJEN", error);
     return NextResponse.json({ error: "Não foi possível buscar no DJEN." }, { status: 500 });
   }
 }
