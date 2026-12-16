@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * Vigia dos robôs (pedido de 15/12/2026), tudo no grupo OPERAÇÕES LEGAIS - GERAL:
+ * Vigia dos robôs (pedido de 15/12/2026), tudo no grupo Operações Legais BP:
  * - sem parâmetro (Vercel, todo dia às 8h): confere no VIOS o que foi agendado nos últimos 7 dias, abre chamado no
  *   Responsum com as inconsistências novas e avisa; aproveita e avisa os erros de robô que faltarem;
  * - `?rotina=parados` (dias úteis, depois das 12h): tudo que está parado há mais de 1 dia;

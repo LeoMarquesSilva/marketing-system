@@ -3,11 +3,11 @@ import "server-only";
 import { evolutionFetch, getEvolutionConfig } from "@/lib/evolution-whatsapp";
 
 /**
- * Grupo "OPERAÇÕES LEGAIS - GERAL": recebe todos os avisos dos robôs desde 15/12/2026, o mesmo grupo da subcategoria
- * ORQUESTRAI do Responsum (de 11/11 a 15/12/2026 foi o "Operações Legais BP"). O número da "RESPONSUM - BP" (a instância
- * dos avisos de automação) está nele.
+ * Grupo "Operações Legais BP": recebe todos os avisos dos robôs desde 16/12/2026, a pedido do usuário (por algumas horas
+ * daquele dia foi o "OPERAÇÕES LEGAIS - GERAL"). O número da "RESPONSUM - BP" (a instância dos avisos de automação) está
+ * nele.
  */
-const GRUPO_OPERACOES_LEGAIS = "120363402540466773@g.us";
+const GRUPO_OPERACOES_LEGAIS = "5519988419115-1588086023@g.us";
 const INSTANCIA_AVISOS = "RESPONSUM - BP";
 
 export interface EnvioDoAviso {
