@@ -75,7 +75,7 @@ function Nameplate({ name, logoUrl }: { name: string; logoUrl: string | null }) 
   );
 }
 
-function Shell({ view, children }: { view?: GuestInviteView; children: ReactNode }) {
+export function Shell({ view, children }: { view?: GuestInviteView; children: ReactNode }) {
   const firstName = view?.firstName ?? "";
   return (
     <FestaShell
@@ -239,6 +239,32 @@ function Row({ icon: Icon, title, children }: { icon: typeof User; title: string
   );
 }
 
+/** "Salve na sua agenda": Google, Outlook e o arquivo para as outras. */
+export function SaveToCalendar({ link }: { link: string | null }) {
+  return (
+    <div className="rounded-2xl border border-[#e6d8bc] bg-white/70 px-4 py-3">
+      <p className="flex items-center gap-2 text-[15px] font-semibold text-[#0d1e2e]">
+        <CalendarPlus className="size-[18px] text-[#9c7434]" aria-hidden />
+        Salve na sua agenda
+      </p>
+      <div className="mt-3 grid gap-2">
+        <a href={guestGoogleCalendarUrl(link)} target="_blank" rel="noreferrer" className={CALENDAR_BUTTON}>
+          Google Agenda
+          <ExternalLink className="size-3.5 opacity-70" aria-hidden />
+        </a>
+        <a href={guestOutlookCalendarUrl(link, "empresa")} target="_blank" rel="noreferrer" className={CALENDAR_BUTTON}>
+          Outlook
+          <ExternalLink className="size-3.5 opacity-70" aria-hidden />
+        </a>
+        <a href={FESTA_GUEST_ICS_PATH} download="festa-10-anos-bismarchi-pires.ics" className={CALENDAR_BUTTON}>
+          iPhone, Android e outras agendas
+          <Download className="size-3.5 opacity-70" aria-hidden />
+        </a>
+      </div>
+    </div>
+  );
+}
+
 function Summary({
   answer,
   view,
@@ -289,26 +315,7 @@ function Summary({
               </>
             ) : null}
           </Row>
-          <div className="rounded-2xl border border-[#e6d8bc] bg-white/70 px-4 py-3">
-            <p className="flex items-center gap-2 text-[15px] font-semibold text-[#0d1e2e]">
-              <CalendarPlus className="size-[18px] text-[#9c7434]" aria-hidden />
-              Salve na sua agenda
-            </p>
-            <div className="mt-3 grid gap-2">
-              <a href={guestGoogleCalendarUrl(calendarLink)} target="_blank" rel="noreferrer" className={CALENDAR_BUTTON}>
-                Google Agenda
-                <ExternalLink className="size-3.5 opacity-70" aria-hidden />
-              </a>
-              <a href={guestOutlookCalendarUrl(calendarLink, "empresa")} target="_blank" rel="noreferrer" className={CALENDAR_BUTTON}>
-                Outlook
-                <ExternalLink className="size-3.5 opacity-70" aria-hidden />
-              </a>
-              <a href={FESTA_GUEST_ICS_PATH} download="festa-10-anos-bismarchi-pires.ics" className={CALENDAR_BUTTON}>
-                iPhone, Android e outras agendas
-                <Download className="size-3.5 opacity-70" aria-hidden />
-              </a>
-            </div>
-          </div>
+          <SaveToCalendar link={calendarLink} />
         </div>
       )}
 
