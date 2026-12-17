@@ -15,6 +15,7 @@ import { TeamSurveyInvite } from "@/components/pesquisas/team-survey-invite";
 import { FestaRsvpInvite } from "@/components/festa-10-anos/festa-rsvp-invite";
 import { ComunicadoObrigatorioInvite } from "@/components/comunicados/comunicado-obrigatorio-invite";
 import { WhatsappLeadNotifications } from "@/components/layout/whatsapp-lead-notifications";
+import { DevolucoesDaVistagemAvisos } from "@/components/operacoes-legais/vistagem/devolucoes-avisos";
 import { ServiceWorkerDoApp } from "@/components/layout/instalar-app";
 import { TimerProvider } from "@/contexts/timer-context";
 import { FloatingTimer } from "@/components/timer/floating-timer";
@@ -78,6 +79,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         {/* Service worker do app instalável (offline + push); só nas telas do sistema. */}
         {!isBareLayout && <ServiceWorkerDoApp />}
         {!isBareLayout && <WhatsappLeadNotifications />}
+        {!isBareLayout && <DevolucoesDaVistagemAvisos />}
         {!isBareLayout && <BpAwardsInvite />}
         {!isBareLayout && <TeamSurveyInvite />}
         {!isBareLayout && <FestaRsvpInvite />}

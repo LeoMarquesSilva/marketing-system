@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { JuridicoClient } from "@/components/operacoes-legais/vistagem/juridico-client";
 
@@ -8,5 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default function VistagemJuridicoPage() {
-  return <JuridicoClient />;
+  // A tela lê a publicação do endereço (useSearchParams), o que pede o Suspense em volta.
+  return (
+    <Suspense>
+      <JuridicoClient />
+    </Suspense>
+  );
 }

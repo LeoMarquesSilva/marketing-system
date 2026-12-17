@@ -8,14 +8,17 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { ContentScheduleNotificationsList } from "@/components/conteudo/content-schedule-notifications-list";
 import { FollowupAlertCard, requestOpenPost, useFollowupAlerts } from "@/components/conteudo/followup-alerts";
 import { AppNotificationsList, useAppNotifications } from "@/components/notifications/notifications-bell";
+import { ListaDeDevolucoes } from "@/components/operacoes-legais/vistagem/devolucoes-avisos";
 import { OpsNotificationsList, useOpsNotifications } from "@/components/ops-planner/ops-notifications-list";
 import { useUnseenDeliveries } from "@/components/planner/delivery-notices-bell";
 import { FichaColaboradorDialog } from "@/components/rh/ficha-colaborador-dialog";
 import { HrNotificationsList } from "@/components/rh/hr-notifications-list";
 import { useContentScheduleNotifications } from "@/hooks/use-content-schedule-notifications";
+import { useDevolucoesVistagem } from "@/hooks/use-devolucoes-vistagem";
 import { useHrPendingNotifications } from "@/hooks/use-hr-pending-notifications";
 import { MY_DELIVERIES_PATH } from "@/lib/request-files/domain";
 import { cn } from "@/lib/utils";
+import { enderecoDaDevolucao } from "@/lib/vistagem/devolucao-aviso";
 
 function Section({ title, count, action, children }: { title: string; count: number; action?: ReactNode; children: ReactNode }) {
   return (
@@ -36,9 +39,10 @@ function Section({ title, count, action, children }: { title: string; count: num
  * Sino único da sidebar: junta os avisos gerais do ORQESTRAI (tabela
  * notifications: feedback, boas práticas e o que vier), os do Planner Ops, as
  * atualizações de colaboradores do RH, os ajustes do calendário editorial no
- * VIOS, as novidades nos assuntos já postados (desdobramento do conteúdo) e as
- * entregas novas do Marketing para quem pediu. Cada seção só aparece para quem
- * recebe aquele tipo de aviso; as de novidades e de entregas, só quando há alguma.
+ * VIOS, as novidades nos assuntos já postados (desdobramento do conteúdo), as
+ * entregas novas do Marketing para quem pediu e as vistagens devolvidas para quem
+ * vistou (ficam até vistar de novo). Cada seção só aparece para quem recebe aquele
+ * tipo de aviso; as de novidades, de entregas e de devolvidas, só quando há alguma.
  */
 export function NotificationsBell({ className }: { className?: string }) {
   const router = useRouter();
@@ -48,12 +52,13 @@ export function NotificationsBell({ className }: { className?: string }) {
   const content = useContentScheduleNotifications();
   const followup = useFollowupAlerts();
   const deliveries = useUnseenDeliveries();
+  const devolvidas = useDevolucoesVistagem();
   const [open, setOpen] = useState(false);
   const [editEmployeeId, setEditEmployeeId] = useState<string | null>(null);
 
   const hasFollowups = followup.enabled && followup.alerts.length > 0;
   const hasDeliveries = deliveries > 0;
-  if (!general.enabled && !ops.canReceive && !hr.canReceive && !content.canReceive && !hasFollowups && !hasDeliveries) {
+  if (!general.enabled && !ops.canReceive && !hr.canReceive && !content.canReceive && !hasFollowups && !hasDeliveries && !devolvidas.length) {
     return null;
   }
 
@@ -63,7 +68,8 @@ export function NotificationsBell({ className }: { className?: string }) {
     (hr.canReceive ? hr.pendingCount : 0) +
     (content.canReceive ? content.notifications.length : 0) +
     (hasFollowups ? followup.alerts.length : 0) +
-    deliveries;
+    deliveries +
+    devolvidas.length;
   const close = () => setOpen(false);
 
   return (
@@ -104,6 +110,20 @@ export function NotificationsBell({ className }: { className?: string }) {
           className="flex max-h-[min(80dvh,40rem)] w-96 max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0"
         >
           <div className="min-h-0 overflow-y-auto">
+            {devolvidas.length > 0 && (
+              <Section title="Vistagens devolvidas para você" count={devolvidas.length}>
+                <div className="-mx-3">
+                  <ListaDeDevolucoes
+                    devolucoes={devolvidas}
+                    onAbrir={(devolucao) => {
+                      close();
+                      router.push(enderecoDaDevolucao(devolucao.id));
+                    }}
+                  />
+                </div>
+                <p className="px-1 pt-2 text-xs text-slate-600">Cada uma sai daqui quando for vistada de novo.</p>
+              </Section>
+            )}
             {general.enabled && (
               <Section
                 title="Avisos gerais"

@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
+import { avisarDevolucao } from "@/lib/vistagem/devolucao-aviso-server";
 import { exigirAcessoVistagem, respostaDeErro } from "@/lib/vistagem/http";
 import { apontarErroAgendamento, checarPublicacao, devolverPeloCheck } from "@/lib/vistagem/juridico-server";
 
@@ -25,7 +26,10 @@ export async function POST(request: Request, context: RouteContext) {
       await apontarErroAgendamento(id, { tipo: texto(corpo.tipo), subtipo: texto(corpo.subtipo), descricao: texto(corpo.descricao) }, authUserId);
       if (corpo.checar === true) await checarPublicacao(id, null, authUserId);
     } else if (corpo?.acao === "devolver") {
-      return NextResponse.json({ ok: true, ...(await devolverPeloCheck(id, authUserId)) });
+      const devolvida = await devolverPeloCheck(id, authUserId);
+      // Depois da resposta: quem devolve não espera a notificação de quem vistou.
+      after(() => avisarDevolucao(id));
+      return NextResponse.json({ ok: true, ...devolvida });
     } else return NextResponse.json({ error: "Informe acao: ok, erro ou devolver." }, { status: 400 });
     return NextResponse.json({ ok: true });
   } catch (error) {

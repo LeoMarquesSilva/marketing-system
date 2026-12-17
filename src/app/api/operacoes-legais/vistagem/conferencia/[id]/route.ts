@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { reenviarParaCentral } from "@/lib/vistagem/central-server";
+import { avisarDevolucao } from "@/lib/vistagem/devolucao-aviso-server";
 import { exigirAcessoVistagem, respostaDeErro } from "@/lib/vistagem/http";
 import {
   devolverVistagem,
@@ -21,7 +22,7 @@ function texto(valor: unknown, limite: number): string | null {
 }
 
 /**
- * acao=validar → fila do robô; acao=devolver (com motivo) → volta para o jurídico;
+ * acao=validar → fila do robô; acao=devolver (com motivo) → volta para o jurídico, com aviso no navegador de quem vistou;
  * acao=editar → ajusta data e responsáveis de uma tarefa, sem devolver (o robô lê a tarefa ao validar);
  * acao=reenviar → grava no VIOS as tarefas que só passaram em simulação;
  * acao=rodar_novamente (forcar opcional) → roda de novo no robô as tarefas que deram erro;
@@ -64,6 +65,8 @@ export async function POST(request: Request, context: RouteContext) {
         { tipo: typeof corpo.tipo === "string" ? corpo.tipo : "", descricao: typeof corpo.descricao === "string" ? corpo.descricao : "" },
         authUserId
       );
+      // Depois da resposta: quem devolve não espera a notificação de quem vistou.
+      after(() => avisarDevolucao(id));
       return NextResponse.json({ ok: true });
     }
     return NextResponse.json({ error: "Informe acao: abrir, validar, devolver, editar, reenviar, rodar_novamente ou central." }, { status: 400 });

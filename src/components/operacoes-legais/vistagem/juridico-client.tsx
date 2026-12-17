@@ -1,6 +1,7 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowLeft,
@@ -112,6 +113,7 @@ import { avisoDaFatal, calendarioDoPrazoNoTribunal, fatalComExpediente } from "@
 import { CADEIA_PADRAO, cadeiaDoFluxo, semPrazoProprio } from "@/lib/vistagem/fluxo-vios";
 import { ROTULO_AJUSTE, emOrdemDeArvore, fluxoDoPrazo, fluxoPrevisto, prazoDosEmbargos } from "@/lib/vistagem/fluxo-previsto";
 import { fataisDoFluxo, prazoLegalDaTarefa } from "@/lib/vistagem/prazo-legal";
+import { PARAMETRO_PUBLICACAO } from "@/lib/vistagem/devolucao-aviso";
 import { fatalSugerida, sugestaoNaListaAtual, type SugestaoIa } from "@/lib/vistagem/sugestao-ia";
 import { ESCRITORIOS } from "@/lib/vistagem/triagem";
 import { ehAberturaDePasta, vaiParaCentral } from "@/lib/vistagem/central";
@@ -2899,6 +2901,39 @@ function Juridico() {
     document.querySelector("[data-fila-vistagem] [aria-current=true]")?.scrollIntoView({ block: "nearest" });
   }, [aberta]);
   const riscos = (publicacoes ?? []).filter((publicacao) => publicacao.demandaRisco).length;
+
+  // Publicação pedida pelo endereço (clique no aviso de vistagem devolvida): abre sem filtros que a escondam.
+  const caminho = usePathname();
+  const pedida = useSearchParams().get(PARAMETRO_PUBLICACAO);
+  const [procurada, setProcurada] = useState<string | null>(null);
+  const jaRecarregou = useRef(false);
+  useEffect(() => {
+    if (!pedida) return;
+    jaRecarregou.current = false;
+    setVisao("fila");
+    setEscritorio("");
+    limparFiltros();
+    setListaNoCelular(false);
+    setAviso("");
+    setSelecionada(pedida);
+    setProcurada(pedida);
+    // Tira do endereço: atualizar a página não volta para ela, e um clique novo no mesmo aviso abre de novo.
+    window.history.replaceState(null, "", caminho);
+  }, [pedida, caminho]);
+  useEffect(() => {
+    if (!procurada || publicacoes === null) return;
+    if (publicacoes.some((publicacao) => publicacao.id === procurada)) {
+      setProcurada(null);
+    } else if (!jaRecarregou.current) {
+      // A tela já estava aberta quando a publicação voltou: a fila de antes não tem ela.
+      jaRecarregou.current = true;
+      void carregar("");
+    } else {
+      setProcurada(null);
+      setSelecionada(null);
+      setAviso("Essa publicação não está mais para vistar: já foi vistada de novo ou mudou de área.");
+    }
+  }, [procurada, publicacoes, carregar]);
 
   /** Vistagem reaberta no Vistado: volta para "A vistar" sem filtros que a escondam, com ela aberta. */
   function reaberta(id: string) {

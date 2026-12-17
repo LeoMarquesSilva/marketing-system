@@ -6,6 +6,8 @@ const avisarLembretes = vi.fn(async () => ({ lembretes: 1 }));
 const verificarRobos = vi.fn(async () => ({ conferidos: 6 }));
 const falhas = { registrarFalhaDaRotina: vi.fn(async () => undefined), registrarEtapasComFalha: vi.fn(async () => undefined) };
 const vigiar = vi.fn(async (): Promise<unknown> => ({ erros: null, reenviadas: 0, rodadas: [] }));
+const lembrarDevolucoes = vi.fn(async () => ({ lembradas: 1, semAviso: 0 }));
+vi.mock("@/lib/vistagem/devolucao-aviso-server", () => ({ lembrarDevolucoes }));
 vi.mock("@/lib/audiencias/rotina-server", () => ({ rodarRotina }));
 vi.mock("@/lib/audiencias/avisos-server", () => ({ avisarLembretes }));
 vi.mock("@/lib/robos/saude-server", () => ({ verificarRobos }));
@@ -45,10 +47,19 @@ describe("GET /api/cron/pauta-tick", () => {
     const silencio = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const resposta = await GET(chamada("segredo-do-cron", "lembretes"));
     silencio.mockRestore();
-    expect(await resposta.json()).toEqual({ success: true, lembretes: { lembretes: 1 }, robos: null, vigia: { erros: null, reenviadas: 0, rodadas: [] } });
+    expect(await resposta.json()).toEqual({ success: true, lembretes: { lembretes: 1 }, robos: null, vigia: { erros: null, reenviadas: 0, rodadas: [] }, devolucoes: { lembradas: 1, semAviso: 0 } });
     expect(vigiar).toHaveBeenCalledWith({ rodadasDoDia: true });
     expect(falhas.registrarFalhaDaRotina).toHaveBeenCalledWith("Conferência dos robôs no ar", expect.any(Error));
     expect(rodarRotina).not.toHaveBeenCalled();
+  });
+
+  it("falha no lembrete das devolvidas fica registrada e não segura os lembretes da Pauta", async () => {
+    lembrarDevolucoes.mockRejectedValueOnce(new Error("banco fora"));
+    const silencio = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const corpo = await (await GET(chamada("segredo-do-cron", "lembretes"))).json();
+    silencio.mockRestore();
+    expect(corpo).toMatchObject({ success: true, lembretes: { lembretes: 1 }, devolucoes: null });
+    expect(falhas.registrarFalhaDaRotina).toHaveBeenCalledWith("Lembrete das vistagens devolvidas", expect.any(Error));
   });
 
   it("roda a rotina com a chave do SAMA (pg_cron) ou com o CRON_SECRET (Vercel)", async () => {
