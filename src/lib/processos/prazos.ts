@@ -5,6 +5,7 @@
  * Sem banco: o servidor (`prazos-server.ts`) monta os calendários e grava.
  */
 
+import { MAX_OBSERVACAO } from "@/lib/vistagem/agendamento";
 import { datasDoPrazo, fatalPorContagem, noRecessoForense, somarDiasUteis, ROTULO_CONTAGEM, type ContagemPrazo } from "@/lib/vistagem/dias-uteis";
 import type { CadeiaDoPrazo } from "@/lib/vistagem/fluxo-vios";
 
@@ -184,9 +185,9 @@ export interface MotivoDoPrazo {
 export function textoDoMotivo(motivo: MotivoDoPrazo): string[] {
   const linhas: string[] = [];
   const onde = [motivo.documento, motivo.pagina ? `p. ${motivo.pagina}` : null].filter(Boolean).join(", ");
-  linhas.push(
-    `${motivo.formaIntimacao ? `${motivo.formaIntimacao} ` : "Intimação "}em ${dataBr(motivo.dataIntimacao)}${onde ? ` (${onde})` : ""} para: ${motivo.ato}.`
-  );
+  // A Providência e o Compromisso podem vir dos autos sem data de intimação.
+  const intimacao = motivo.dataIntimacao ? `${motivo.formaIntimacao ? motivo.formaIntimacao : "Intimação"} em ${dataBr(motivo.dataIntimacao)}` : "Lido nos autos";
+  linhas.push(`${intimacao}${onde ? ` (${onde})` : ""}${motivo.dataIntimacao ? " para" : ""}: ${motivo.ato}.`);
   if (motivo.trecho) linhas.push(`Trecho: "${motivo.trecho}"`);
   if (motivo.semManifestacao) linhas.push(`Em curso porque: ${motivo.semManifestacao}`);
   if (motivo.dias) {
@@ -197,9 +198,9 @@ export function textoDoMotivo(motivo: MotivoDoPrazo): string[] {
 }
 
 /**
- * Observação da tarefa no VIOS: de onde veio o prazo (não há publicação), o motivo e a conta. Até 4000 caracteres, como
- * o editor da vistagem aceita.
+ * Observação da tarefa no VIOS: de onde veio o prazo (não há publicação), o motivo e a conta. Vai até o limite da
+ * vistagem (`MAX_OBSERVACAO`): com mais, `validarAgendamentos` recusaria a tarefa e a linha inteira parava no envio.
  */
 export function observacaoDaTarefa(cabecalho: string | null, motivo: MotivoDoPrazo, calculo: Pick<PrazoCalculado, "explicacao">): string {
-  return [...(cabecalho ? [cabecalho] : []), ...textoDoMotivo(motivo), ...calculo.explicacao].join("\n").slice(0, 4000);
+  return [...(cabecalho ? [cabecalho] : []), ...textoDoMotivo(motivo), ...calculo.explicacao].join("\n").slice(0, MAX_OBSERVACAO).trimEnd();
 }

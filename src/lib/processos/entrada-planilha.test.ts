@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COLUNAS_DO_MODELO, COLUNAS_SANEAMENTO, abasDaEntrada, celulasDoSaneamento, linhasDoSaneamento, celulasDaEntrada, colunasDaAbaDaEntrada, linhasDePendencias, linhasDePrazos, linhasDoResumo, type LinhaDaEntrada } from "./entrada-planilha";
+import { COLUNAS_DO_MODELO, COLUNAS_SANEAMENTO, abasDaEntrada, celulasDoSaneamento, linhasDoSaneamento, celulasDaEntrada, colunasDaAbaDaEntrada, linhasDePendencias, linhasDePrazos, linhasDoResumo, prazosEmCurso, type LinhaDaEntrada } from "./entrada-planilha";
 
 // Dados fictícios (CNJs com dígito verificador válido, partes inventadas).
 const A = "0000001-68.2026.8.26.0100";
@@ -33,6 +33,7 @@ function linha(parcial: Partial<LinhaDaEntrada["item"]>, processo: LinhaDaEntrad
 }
 
 const prazo = (parcial: Partial<LinhaDaEntrada["prazos"][number]>): LinhaDaEntrada["prazos"][number] => ({
+  etiqueta: "PRAZO",
   ato: "Manifestar sobre o laudo",
   tarefaNome: "Manifestação",
   dataIntimacao: "2026-11-10",
@@ -60,6 +61,11 @@ const prazo = (parcial: Partial<LinhaDaEntrada["prazos"][number]>): LinhaDaEntra
 });
 
 describe("Excel da entrada", () => {
+  it("as colunas de prazo contam só o Prazo: a Providência e o Compromisso não têm fatal", () => {
+    const lista = [prazo({}), prazo({ etiqueta: "PROVIDENCIA", dataFatal: null, situacao: "aceito" }), prazo({ etiqueta: "COMPROMISSO", dataFatal: null, situacao: "aceito" })];
+    expect(prazosEmCurso(lista).map((item) => item.etiqueta)).toEqual(["PRAZO"]);
+  });
+
   it("abre cada aba com as 19 colunas do modelo e não repete as do perfil", () => {
     const colunas = colunasDaAbaDaEntrada("civel");
     expect(colunas.slice(0, 19).map((coluna) => coluna.chave)).toEqual(COLUNAS_DO_MODELO.map((coluna) => coluna.chave));

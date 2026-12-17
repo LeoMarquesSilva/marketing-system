@@ -66,6 +66,7 @@ import { criarParte } from "./partes-server";
 import { chaveNome } from "./pessoas";
 import { observacaoDaTarefa } from "./prazos";
 import { contextoDoPrazo, datasDoEnvio, moverPrazosParaArea, opcoesDePrazo, prazosDosProcessos, type PrazoDoProcesso } from "./prazos-server";
+import { agendamentoComDataPropria, faltaNaTarefa, levaRevisorDaPasta, pessoasDaTarefa } from "./tarefas";
 import { registrarNoHistorico } from "./processos-server";
 import { configuracaoDoSaneamento } from "./saneamento-config-server";
 import { db, emLotes, falhou, type Ator } from "./server";
@@ -1009,7 +1010,10 @@ export async function pedirAutosDaEntrada(entradaId: string, itemIds: string[] |
 
 export type { EnvioDaLinha } from "./entrada-robo";
 
-/** Os prazos aceitos da linha que ainda não foram ao robô, com o responsável e o revisor da pasta no que estiver vazio. */
+/**
+ * As tarefas aceitas da linha (Prazo, Providência e Compromisso) que ainda não foram ao robô, com o responsável e o
+ * revisor da pasta no que estiver vazio.
+ */
 async function prazosParaOEnvio(item: Linha, processo: Linha | null): Promise<PrazoDoProcesso[]> {
   const processoId = String(item.processo_id);
   const prazos = ((await prazosDosProcessos([processoId])).get(processoId) ?? []).filter(
@@ -1017,22 +1021,28 @@ async function prazosParaOEnvio(item: Linha, processo: Linha | null): Promise<Pr
   );
   // Sem responsável ou revisor no prazo, vão os da pasta (o par definido para a área na entrada).
   const daPasta = { responsavel: (processo?.advogado_responsavel as string | null) ?? null, revisor: primeiroAuxiliar(processo ?? undefined) };
+  const area = (item.area as string | null) ?? null;
+  const hoje = hojeEmSaoPaulo();
   for (const prazo of prazos) {
-    if (!prazo.tarefaId || !prazo.dataFatal || !prazo.dataEnviar) throw new ProcessosError(`O prazo "${prazo.ato}" está sem tipo de tarefa ou sem fatal.`, 422);
-    prazo.responsavel = prazo.responsavel ?? daPasta.responsavel;
-    prazo.revisor = prazo.revisor ?? daPasta.revisor;
-    if (!prazo.responsavel || !prazo.revisor) throw new ProcessosError(`Escolha o responsável e o revisor do prazo "${prazo.ato}".`, 422);
+    const falta = faltaNaTarefa({ ...prazo, area }, hoje);
+    if (falta) throw new ProcessosError(`Tarefa "${prazo.ato}": ${falta}`, 422);
+    if (prazo.etiqueta === "PRAZO" && !prazo.dataEnviar) throw new ProcessosError(`Tarefa "${prazo.ato}": o fluxo não tem a data do Enviar.`, 422);
+    const pessoas = pessoasDaTarefa({ ...prazo, area }, daPasta);
+    if (pessoas.falta) throw new ProcessosError(`Tarefa "${prazo.ato}": ${pessoas.falta}`, 422);
+    prazo.responsavel = pessoas.responsavel;
+    prazo.revisor = pessoas.revisor;
   }
   return prazos;
 }
 
-/** Os prazos como tarefas de Prazo, no formato do editor da Vistagem (quem valida é `tarefasValidadas`). */
+/** As tarefas aceitas no formato do editor da Vistagem (quem valida é `tarefasValidadas`). */
 async function agendamentosDosPrazos(item: Linha, prazos: PrazoDoProcesso[]): Promise<Linha[]> {
   // As datas contam no dia do envio: o Enviar calculado na leitura pode já ter passado (o VIOS contaria o Revisar e o
   // Protocolar a partir de hoje e o Protocolar passaria da fatal).
   const contexto = prazos.length ? await contextoDoPrazo(String(item.processo_id), (item.area as string | null) ?? null) : null;
   const hoje = hojeEmSaoPaulo();
   return prazos.map((prazo) => {
+    if (prazo.etiqueta !== "PRAZO") return { ...agendamentoComDataPropria(prazo) };
     const datas = contexto ? datasDoEnvio(contexto, prazo, hoje) : { enviar: prazo.dataEnviar as string, fluxoDatas: [] };
     return {
       etiqueta: "PRAZO",
@@ -1075,9 +1085,9 @@ function mensagemCompleta(erro: unknown): string {
 
 /**
  * Manda a linha direto ao robô de agendamento (16/12/2026; antes virava um pedido na Central de Solicitações do
- * Orquestra): a abertura da pasta, com a capa conferida nas listas do VIOS, e os prazos aceitos como tarefas de Prazo,
- * validados pela mesma regra da vistagem (lista da área, fluxo, feriados, revisor). Não há publicação: as tarefas levam
- * o motivo do prazo na observação. Se o processo já tem pasta no VIOS, só as tarefas vão.
+ * Orquestra): a abertura da pasta, com a capa conferida nas listas do VIOS, e as tarefas aceitas (Prazo, Providência e
+ * Compromisso), validadas pela mesma regra da vistagem (lista da área, fluxo, feriados, revisor). Não há publicação: as
+ * tarefas levam o motivo na observação. Se o processo já tem pasta no VIOS, só as tarefas vão.
  *
  * O que impede o envio (capa com campo vazio ou fora da lista, prazo sem responsável) para aqui, com o motivo, e nada
  * vai ao robô. `emLote` (o botão que manda várias): o motivo fica gravado na linha.
@@ -1530,7 +1540,8 @@ export async function definirResponsaveisDaArea(
       if (!["sugerido", "aceito"].includes(prazo.situacao)) continue;
       if (prazo.envio && ["fila", "feito"].includes(String((prazo.envio as Linha).situacao))) continue;
       const trocaResponsavel = !prazo.responsavel || prazo.responsavel === anterior.responsavel || prazo.responsavel === antes?.responsavel;
-      const trocaRevisor = !prazo.revisor || prazo.revisor === anterior.revisor || prazo.revisor === antes?.revisor;
+      // A Providência não tem revisor, e no Compromisso ele é opcional: o vazio só é preenchido onde a pasta manda o dela.
+      const trocaRevisor = prazo.revisor ? prazo.revisor === anterior.revisor || prazo.revisor === antes?.revisor : levaRevisorDaPasta({ ...prazo, area });
       if (!trocaResponsavel && !trocaRevisor) continue;
       const novo = { ...(trocaResponsavel ? { responsavel } : {}), ...(trocaRevisor ? { revisor } : {}) };
       if ((novo.responsavel ?? prazo.responsavel) === prazo.responsavel && (novo.revisor ?? prazo.revisor) === prazo.revisor) continue;
@@ -1775,7 +1786,7 @@ export interface ConferenciaDaLinha {
   acao: string | null;
   responsavel: string | null;
   revisor: string | null;
-  prazos: { id: string; ato: string; situacao: string; dataFatal: string | null; tarefa: string | null; responsavel: string | null; revisor: string | null; enviado: boolean }[];
+  prazos: (Pick<PrazoDoProcesso, "id" | "etiqueta" | "ato" | "situacao" | "dataFatal" | "data" | "hora" | "horaFim" | "area" | "responsavel" | "revisor"> & { tarefa: string | null; enviado: boolean })[];
   campos: CampoDaCapa[];
   envio: EnvioDaLinha | null;
   /**
@@ -1849,12 +1860,17 @@ export async function conferenciaDaLinha(itemId: string, escolhas: EscolhasDaLin
       .filter((prazo) => prazo.situacao === "sugerido" || prazo.situacao === "aceito")
       .map((prazo) => ({
         id: prazo.id,
+        etiqueta: prazo.etiqueta,
         ato: prazo.ato,
         situacao: prazo.situacao,
         dataFatal: prazo.dataFatal,
+        data: prazo.data,
+        hora: prazo.hora,
+        horaFim: prazo.horaFim,
         tarefa: prazo.tarefaNome,
-        responsavel: prazo.responsavel ?? valorDe("responsavel"),
-        revisor: prazo.revisor ?? valorDe("auxiliar"),
+        area: prazo.area,
+        responsavel: prazo.responsavel,
+        revisor: prazo.revisor,
         enviado: Boolean(prazo.envio && ["fila", "feito"].includes(String((prazo.envio as Linha).situacao))),
       })),
     campos,
@@ -1936,10 +1952,12 @@ export async function conferirEMandarAoRobo(itemId: string, escolhas: EscolhasDa
       }
     }
   }
-  // Os prazos aceitos sem responsável ou revisor levam os da pasta.
+  // As tarefas aceitas sem responsável ou revisor levam os da pasta (a Providência não tem revisor).
   for (const prazo of (await prazosDosProcessos([processoId])).get(processoId) ?? []) {
     if (prazo.situacao !== "aceito" || (prazo.responsavel && prazo.revisor)) continue;
-    const { error } = await db().from("proc_prazos").update({ responsavel: prazo.responsavel ?? responsavel, revisor: prazo.revisor ?? revisor }).eq("id", prazo.id);
+    const pessoas = pessoasDaTarefa({ ...prazo, area: (item.area as string | null) ?? prazo.area }, { responsavel, revisor });
+    if (pessoas.responsavel === prazo.responsavel && pessoas.revisor === prazo.revisor) continue;
+    const { error } = await db().from("proc_prazos").update({ responsavel: pessoas.responsavel, revisor: pessoas.revisor }).eq("id", prazo.id);
     if (error) falhou("gravar o responsável do prazo", error);
   }
   const { error: erroSituacao } = await db().from("proc_entrada_itens").update({ situacao: "conferido", pendencia: null }).eq("id", itemId);

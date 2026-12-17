@@ -1,54 +1,37 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { CalendarClock, Check, ChevronDown, ChevronRight, History, LoaderCircle, PencilLine, Plus, Quote, TriangleAlert, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, History, LoaderCircle, PencilLine, Plus, Quote, TriangleAlert, Undo2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ROTULO_ORIGEM_DIAS, ROTULO_SITUACAO_PRAZO, type SituacaoPrazo } from "@/lib/processos/prazos";
 import type { PrazoDoProcesso } from "@/lib/processos/prazos-server";
+import { dataDaTarefa, faltaNaTarefa, quandoDaTarefa, regraDoRevisor, responsavelPeloVios } from "@/lib/processos/tarefas";
 import { cn } from "@/lib/utils";
-import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
-import { Aviso, Campo, Painel, PainelTopo, Selo, campoClasse, type TomSelo } from "../vistagem/ui";
+import { ROTULO_ETIQUETA, chaveNome } from "@/lib/vistagem/agendamento";
+import { diaDaSemana, relativoAHoje } from "../vistagem/regua-datas";
+import { ESTILO_CLASSE, ICONE_CLASSE } from "../vistagem/tarefas-conferencia";
+import { Aviso, Painel, PainelTopo, Selo, type TomSelo } from "../vistagem/ui";
+import {
+  FORMULARIO_VAZIO,
+  FluxoDoPrazo,
+  FormularioDaTarefa,
+  corpoDoFormulario,
+  formularioDoPrazo,
+  hojeIso,
+  type Formulario,
+  type OpcoesDePrazo,
+  type Simulacao,
+} from "./formulario-da-tarefa";
 import { mensagemDeErro, processosApi } from "./processos-api";
 
 /**
- * Prazos em curso do processo. O que a IA achou nos autos chega como sugestão, com o porquê (a intimação, a página e o
- * trecho, por que não houve manifestação, de onde vêm os dias) e o fluxo do tipo de tarefa da área no VIOS (Enviar,
- * Revisar, Protocolar), contado pelo motor da vistagem. A pessoa ajusta, aceita ou recusa; o aceito vai ao robô de
+ * Prazos e tarefas do processo. O que a IA achou nos autos chega como sugestão de Prazo, com o porquê (a intimação, a
+ * página e o trecho, por que não houve manifestação, de onde vêm os dias) e o fluxo do tipo de tarefa da área no VIOS
+ * (Enviar, Revisar, Protocolar), contado pelo motor da vistagem. A equipe também inclui Providência e Compromisso
+ * (17/12/2026), com as listas da Vistagem. A pessoa ajusta, aceita ou recusa; a tarefa aceita vai ao robô de
  * agendamento junto com a abertura da pasta (sem publicação).
  */
-
-export interface OpcoesDePrazo {
-  area: string | null;
-  areaDoCatalogo: string | null;
-  contagemPadrao: "uteis" | "corridos";
-  tribunal: string | null;
-  tarefas: { id: string; nome: string; nomeVios: string | null }[];
-  usuarios: { id: string; nome: string }[];
-}
-
-interface Simulacao {
-  fatal: string;
-  enviar: string | null;
-  revisar: string | null;
-  protocolar: string | null;
-  faixa: string;
-  explicacao: string[];
-  contagem: "uteis" | "corridos";
-  tarefa: { id: string; nome: string; nomeVios?: string | null } | null;
-}
-
-interface Formulario {
-  ato: string;
-  tarefaId: string;
-  dataIntimacao: string;
-  formaIntimacao: string;
-  dias: string;
-  contagem: "" | "uteis" | "corridos";
-  fundamento: string;
-  responsavel: string;
-  revisor: string;
-}
 
 const TOM_SITUACAO: Record<SituacaoPrazo, TomSelo> = { sugerido: "ia", aceito: "sucesso", recusado: "neutro", cumprido: "marca", perdido: "perigo", cancelado: "neutro" };
 const FAIXA: Record<string, { rotulo: string; tom: TomSelo }> = {
@@ -68,54 +51,6 @@ export function dataBr(iso: string | null | undefined): string {
   if (!iso) return "—";
   const [ano, mes, dia] = iso.slice(0, 10).split("-");
   return `${dia}/${mes}/${ano}`;
-}
-
-const VAZIO: Formulario = { ato: "", tarefaId: "", dataIntimacao: "", formaIntimacao: "", dias: "", contagem: "", fundamento: "", responsavel: "", revisor: "" };
-
-const doPrazo = (prazo: PrazoDoProcesso): Formulario => ({
-  ato: prazo.ato,
-  tarefaId: prazo.tarefaId ?? "",
-  dataIntimacao: prazo.dataIntimacao ?? "",
-  formaIntimacao: prazo.formaIntimacao ?? "",
-  dias: prazo.dias ? String(prazo.dias) : "",
-  contagem: prazo.contagem ?? "",
-  fundamento: prazo.fundamento ?? "",
-  responsavel: prazo.responsavel ?? "",
-  revisor: prazo.revisor ?? "",
-});
-
-function corpoDoFormulario(form: Formulario) {
-  return {
-    ato: form.ato.trim(),
-    tarefaId: form.tarefaId || null,
-    dataIntimacao: form.dataIntimacao || null,
-    formaIntimacao: form.formaIntimacao.trim() || null,
-    dias: form.dias ? Number(form.dias) : null,
-    contagem: form.contagem || null,
-    fundamento: form.fundamento.trim() || null,
-    responsavel: form.responsavel || null,
-    revisor: form.revisor || null,
-  };
-}
-
-/** As datas do fluxo, lado a lado. */
-function Fluxo({ fatal, enviar, revisar, protocolar }: { fatal: string | null; enviar: string | null; revisar: string | null; protocolar: string | null }) {
-  const itens = [
-    ["Enviar", enviar],
-    ["Revisar", revisar],
-    ["Protocolar", protocolar],
-    ["Fatal", fatal],
-  ] as const;
-  return (
-    <dl className="grid grid-cols-4 gap-2 text-center">
-      {itens.map(([rotulo, data]) => (
-        <div key={rotulo} className={cn("rounded-md border border-[#e6eef0] px-2 py-1.5", rotulo === "Fatal" && "border-[#10293a]/30 bg-[#f4f7f8]")}>
-          <dt className="text-[11px] text-muted-foreground">{rotulo}</dt>
-          <dd className="text-sm font-semibold tabular-nums text-[#10293a]">{dataBr(data)}</dd>
-        </div>
-      ))}
-    </dl>
-  );
 }
 
 /** Por que a IA (ou a equipe) achou este prazo: a intimação e o trecho, os dias e por que segue em curso. */
@@ -165,9 +100,6 @@ function PorQue({ prazo }: { prazo: PrazoDoProcesso }) {
     </div>
   );
 }
-
-/** Hoje em Brasília, AAAA-MM-DD. */
-const hojeIso = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
 /** "há 8 anos e 2 meses", "há 3 meses", "há 12 dias". */
 function haQuanto(desde: string, ate: string): string {
@@ -290,7 +222,7 @@ function ContarDeQuando({
       {simulacao ? (
         <div className="space-y-1.5">
           <p className="text-xs text-muted-foreground">Contando do dia seguinte a {dataBr(base)}:</p>
-          <Fluxo fatal={simulacao.fatal} enviar={simulacao.enviar} revisar={simulacao.revisar} protocolar={simulacao.protocolar} />
+          <FluxoDoPrazo fatal={simulacao.fatal} enviar={simulacao.enviar} revisar={simulacao.revisar} protocolar={simulacao.protocolar} />
         </div>
       ) : null}
       {falha ? <Aviso tom="erro">{falha}</Aviso> : null}
@@ -325,111 +257,20 @@ function Memoria({ linhas }: { linhas: string[] }) {
   );
 }
 
-/** O formulário do prazo: o cálculo é refeito no servidor (motor da vistagem) a cada mudança. */
-function FormularioDoPrazo({
-  processoId,
-  area,
-  opcoes,
-  inicial,
-  comAto,
-  ocupado,
-  rodape,
-}: {
-  processoId: string;
-  area: string | null;
-  opcoes: OpcoesDePrazo;
-  inicial: Formulario;
-  comAto: boolean;
-  ocupado: boolean;
-  rodape: (form: Formulario) => ReactNode;
-}) {
-  const [form, setForm] = useState(inicial);
-  // A conta vale para os campos com que foi feita: mudou a data, os dias, a contagem ou a tarefa, some até a próxima.
-  const [conta, setConta] = useState<{ chave: string; calculo: Simulacao } | null>(null);
-  const [falha, setFalha] = useState("");
-  const muda = <K extends keyof Formulario>(chave: K, valor: Formulario[K]) => setForm((atual) => ({ ...atual, [chave]: valor }));
-
-  const dias = Number(form.dias);
-  const calculavel = /^\d{4}-\d{2}-\d{2}$/.test(form.dataIntimacao) && dias >= 1 && dias <= 365;
-  const chave = [form.dataIntimacao, form.dias, form.contagem, form.tarefaId].join("|");
-  const simulacao = calculavel && conta?.chave === chave ? conta.calculo : null;
-
-  useEffect(() => {
-    if (!calculavel) return;
-    let ativo = true;
-    const espera = setTimeout(() => {
-      processosApi
-        .post<{ calculo: Simulacao }>(`/${processoId}/prazos`, { simular: true, dataIntimacao: form.dataIntimacao, dias, contagem: form.contagem || null, tarefaId: form.tarefaId || null, area })
-        .then(
-          (resposta) => {
-            if (!ativo) return;
-            setConta({ chave, calculo: resposta.calculo });
-            setFalha("");
-          },
-          (erro: unknown) => {
-            if (ativo) setFalha(mensagemDeErro(erro));
-          }
-        );
-    }, 350);
-    return () => {
-      ativo = false;
-      clearTimeout(espera);
-    };
-  }, [processoId, area, calculavel, chave, dias, form.dataIntimacao, form.contagem, form.tarefaId]);
-
-  const tarefas: OpcaoSeletor[] = opcoes.tarefas.map((tarefa) => ({ valor: tarefa.id, rotulo: tarefa.nomeVios ?? tarefa.nome }));
-  const usuarios: OpcaoSeletor[] = opcoes.usuarios.map((usuario) => ({ valor: usuario.nome, rotulo: usuario.nome }));
-
+/** A data da Providência ou do Compromisso: dia da semana, horário e a distância de hoje. */
+function QuandoDaTarefa({ prazo }: { prazo: PrazoDoProcesso }) {
+  const hoje = hojeIso();
   return (
-    <div className="space-y-3 rounded-md border border-[#e6eef0] bg-white p-3">
-      {comAto ? (
-        <Campo rotulo="Ato ou providência">
-          <Input value={form.ato} onChange={(evento) => muda("ato", evento.target.value)} placeholder="Ex.: manifestar sobre o laudo pericial" />
-        </Campo>
+    <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-md border border-[#e6eef0] bg-[#f7fbfc] px-3 py-2 text-sm">
+      <CalendarDays className="size-4 shrink-0 text-[#3e84a8]" aria-hidden />
+      <span className="font-semibold tabular-nums text-[#10293a]">{dataBr(prazo.data)}</span>
+      {prazo.data ? <span className="text-xs text-muted-foreground">{diaDaSemana(prazo.data)}</span> : null}
+      {prazo.hora ? (
+        <span className="font-medium tabular-nums text-[#10293a]">{prazo.horaFim ? `das ${prazo.hora} às ${prazo.horaFim}` : `às ${prazo.hora}`}</span>
       ) : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Campo rotulo={`Tipo de tarefa (lista ${opcoes.areaDoCatalogo ?? opcoes.area ?? "da área"} no VIOS)`} dica="Define o fluxo: Enviar, Revisar e Protocolar.">
-          <SeletorBusca valor={form.tarefaId} onChange={(valor) => muda("tarefaId", valor)} opcoes={tarefas} rotulo="Tipo de tarefa" placeholder="Escolha o tipo de tarefa…" buscaPlaceholder="Buscar tarefa…" />
-        </Campo>
-        <Campo rotulo="Data da intimação">
-          <Input type="date" value={form.dataIntimacao} onChange={(evento) => muda("dataIntimacao", evento.target.value)} />
-        </Campo>
-        <Campo rotulo="Dias">
-          <Input type="number" min={1} max={365} value={form.dias} onChange={(evento) => muda("dias", evento.target.value)} />
-        </Campo>
-        <Campo rotulo="Contagem" dica={`Padrão da área: ${opcoes.contagemPadrao === "corridos" ? "dias corridos" : "dias úteis"}.`}>
-          <select className={campoClasse} value={form.contagem} onChange={(evento) => muda("contagem", evento.target.value as Formulario["contagem"])}>
-            <option value="">Padrão da área</option>
-            <option value="uteis">Dias úteis</option>
-            <option value="corridos">Dias corridos</option>
-          </select>
-        </Campo>
-        <Campo rotulo="Como foi intimado">
-          <Input value={form.formaIntimacao} onChange={(evento) => muda("formaIntimacao", evento.target.value)} placeholder="DJEN, portal, carta…" />
-        </Campo>
-        <Campo rotulo="Fundamento dos dias">
-          <Input value={form.fundamento} onChange={(evento) => muda("fundamento", evento.target.value)} placeholder="Ex.: art. 1.003, § 5º, do CPC" />
-        </Campo>
-        <Campo rotulo="Responsável">
-          <SeletorBusca valor={form.responsavel} onChange={(valor) => muda("responsavel", valor)} opcoes={usuarios} rotulo="Responsável" placeholder="Escolha…" buscaPlaceholder="Buscar pessoa…" />
-        </Campo>
-        <Campo rotulo="Revisor">
-          <SeletorBusca valor={form.revisor} onChange={(valor) => muda("revisor", valor)} opcoes={usuarios} rotulo="Revisor" placeholder="Escolha…" buscaPlaceholder="Buscar pessoa…" />
-        </Campo>
-      </div>
-      {simulacao ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            Conta do motor da vistagem{opcoes.tribunal ? ` (${opcoes.tribunal})` : ""}: {simulacao.contagem === "corridos" ? "dias corridos" : "dias úteis"}
-            {simulacao.tarefa ? ` · fluxo de "${simulacao.tarefa.nomeVios ?? simulacao.tarefa.nome}"` : " · sem tipo de tarefa, fluxo padrão"}
-          </p>
-          <Fluxo fatal={simulacao.fatal} enviar={simulacao.enviar} revisar={simulacao.revisar} protocolar={simulacao.protocolar} />
-          <Memoria linhas={simulacao.explicacao} />
-        </div>
-      ) : null}
-      {falha ? <Aviso tom="erro">{falha}</Aviso> : null}
-      <div className="flex flex-wrap justify-end gap-2">{ocupado ? <LoaderCircle className="size-4 animate-spin self-center text-muted-foreground" /> : null}{rodape(form)}</div>
-    </div>
+      {prazo.data ? <span className="text-xs text-muted-foreground">· {relativoAHoje(prazo.data, hoje)}</span> : null}
+      {prazo.dataLimite && prazo.dataLimite !== prazo.data ? <span className="text-xs text-muted-foreground">· data limite {dataBr(prazo.dataLimite)}</span> : null}
+    </p>
   );
 }
 
@@ -455,6 +296,11 @@ function CartaoDoPrazo({
   const envio = prazo.envio ? ENVIO[String(prazo.envio.situacao)] : null;
   const travado = Boolean(prazo.envio && ["fila", "feito"].includes(String(prazo.envio.situacao)));
   const aberto = prazo.situacao === "sugerido" || prazo.situacao === "aceito";
+  const classe = ROTULO_ETIQUETA[prazo.etiqueta];
+  const Icone = ICONE_CLASSE[prazo.etiqueta];
+  const ehPrazo = prazo.etiqueta === "PRAZO";
+  const daClasse = { ...prazo, area: area ?? prazo.area };
+  const falta = aberto && !travado ? faltaNaTarefa(daClasse, hojeIso()) : null;
 
   async function decidir(decisao: string | null, ajustes: Record<string, unknown> = {}) {
     setOcupado(true);
@@ -463,7 +309,8 @@ function CartaoDoPrazo({
       const resposta = await processosApi.patch<{ prazos: PrazoDoProcesso[] }>(`/${processoId}/prazos/${prazo.id}`, decisao ? { decisao, ...ajustes } : ajustes);
       onPrazos(resposta.prazos);
       setEditando(false);
-      onFeito?.(decisao === "aceitar" ? `Prazo aceito: ${prazo.ato}.` : decisao === "recusar" ? `Prazo recusado: ${prazo.ato}.` : decisao ? `Prazo atualizado: ${prazo.ato}.` : `Prazo ajustado: ${prazo.ato}.`);
+      const feito = decisao === "aceitar" ? "Tarefa aceita" : decisao === "recusar" ? "Tarefa recusada" : decisao ? "Tarefa atualizada" : "Tarefa ajustada";
+      onFeito?.(`${feito}: ${prazo.ato}.`);
     } catch (erro) {
       onErro(mensagemDeErro(erro));
     } finally {
@@ -473,15 +320,20 @@ function CartaoDoPrazo({
 
   const faixa = prazo.calculo?.faixa && aberto ? FAIXA[prazo.calculo.faixa] : null;
   // Fatal já passada num prazo ainda a decidir (lido em autos antigos): pergunta de que dia contar.
-  const retroativo = prazo.situacao === "sugerido" && !travado && Boolean(prazo.dataFatal && prazo.dataFatal < hojeIso());
+  const retroativo = ehPrazo && prazo.situacao === "sugerido" && !travado && Boolean(prazo.dataFatal && prazo.dataFatal < hojeIso());
 
   return (
     <li className="space-y-3 px-4 py-3">
-      <div className="flex flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-start gap-3">
+        <span className={cn("grid size-9 shrink-0 place-items-center rounded-md ring-1", ESTILO_CLASSE[prazo.etiqueta])} title={classe} aria-hidden>
+          <Icone className="size-4" />
+        </span>
+        <div className="min-w-[12rem] flex-1">
           <p className="text-sm font-semibold text-[#10293a]">{prazo.ato}</p>
           <p className="text-xs text-muted-foreground">
-            {prazo.tarefaNome ? `Tarefa no VIOS: ${prazo.tarefaNome}` : "Sem tipo de tarefa da área: escolha antes de aceitar"}
+            <span className="font-medium text-[#285f7a]">{classe}</span>
+            {" · "}
+            {prazo.tarefaNome ? (chaveNome(prazo.tarefaNome) === chaveNome(prazo.ato) ? "tarefa no VIOS" : `tarefa no VIOS: ${prazo.tarefaNome}`) : "sem tipo de tarefa da área"}
             {prazo.area ? ` · ${prazo.area}` : ""}
             {" · "}
             {prazo.origem === "ia" ? `achado pela IA${prazo.confianca ? `, ${CONFIANCA[prazo.confianca]}` : ""}` : "incluído pela equipe"}
@@ -499,39 +351,46 @@ function CartaoDoPrazo({
         </div>
       </div>
 
-      <PorQue prazo={prazo} />
-      {retroativo && !editando ? null : prazo.dataFatal ? (
-        <Fluxo fatal={prazo.dataFatal} enviar={prazo.dataEnviar} revisar={prazo.dataRevisar} protocolar={prazo.dataProtocolar} />
-      ) : (
-        <Aviso tom="alerta">Sem data da intimação ou sem os dias: a fatal não foi calculada.</Aviso>
-      )}
+      {ehPrazo || prazo.trecho || prazo.motivo ? <PorQue prazo={prazo} /> : null}
+      {!ehPrazo ? (
+        prazo.data ? (
+          <QuandoDaTarefa prazo={prazo} />
+        ) : null
+      ) : retroativo && !editando ? null : prazo.dataFatal ? (
+        <FluxoDoPrazo fatal={prazo.dataFatal} enviar={prazo.dataEnviar} revisar={prazo.dataRevisar} protocolar={prazo.dataProtocolar} />
+      ) : null}
       {retroativo && !editando ? null : <Memoria linhas={prazo.calculo?.explicacao ?? []} />}
+      {falta && !editando ? <Aviso tom="alerta">{falta}</Aviso> : null}
       {prazo.observacao ? <p className="whitespace-pre-line text-xs text-muted-foreground">{prazo.observacao}</p> : null}
-      {prazo.responsavel || prazo.revisor ? (
+      {responsavelPeloVios(daClasse) ? (
+        <p className="text-xs text-muted-foreground">Responsável: distribuída pelo VIOS entre as estagiárias</p>
+      ) : prazo.responsavel || prazo.revisor ? (
         <p className="text-xs text-muted-foreground">
-          Responsável: {prazo.responsavel ?? "—"} · Revisor: {prazo.revisor ?? "—"}
+          Responsável: {prazo.responsavel ?? "o da pasta"}
+          {regraDoRevisor(daClasse) === "nao_tem" ? "" : ` · Revisor: ${prazo.revisor ?? (regraDoRevisor(daClasse) === "obrigatorio" ? "o da pasta" : "sem revisor")}`}
         </p>
       ) : null}
       {prazo.envio?.erro ? <Aviso tom="erro">{String(prazo.envio.erro)}</Aviso> : null}
 
       {editando && opcoes ? (
-        <FormularioDoPrazo
+        <FormularioDaTarefa
           processoId={processoId}
           area={area}
           opcoes={opcoes}
-          inicial={doPrazo(prazo)}
-          comAto
+          inicial={formularioDoPrazo(prazo)}
+          titulo="Ajustar"
           ocupado={ocupado}
-          rodape={(form) => (
+          memoria={(linhas) => <Memoria linhas={linhas} />}
+          rodape={(form, pendencia) => (
             <>
               <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => setEditando(false)}>
                 Cancelar
               </Button>
-              <Button size="sm" variant="outline" disabled={ocupado} onClick={() => void decidir(null, corpoDoFormulario(form))}>
+              <Button size="sm" variant="outline" disabled={ocupado || (prazo.situacao === "aceito" && Boolean(pendencia))} onClick={() => void decidir(null, corpoDoFormulario(form))}>
                 Salvar ajustes
               </Button>
               {prazo.situacao === "sugerido" ? (
-                <Button size="sm" disabled={ocupado} onClick={() => void decidir("aceitar", corpoDoFormulario(form))}>
+                <Button size="sm" disabled={ocupado || Boolean(pendencia)} onClick={() => void decidir("aceitar", corpoDoFormulario(form))}>
                   <Check /> Ajustar e aceitar
                 </Button>
               ) : null}
@@ -557,14 +416,14 @@ function CartaoDoPrazo({
               <Button size="sm" variant="outline" disabled={ocupado} onClick={() => void decidir("recusar")}>
                 <X /> Recusar
               </Button>
-              <Button size="sm" disabled={ocupado} onClick={() => void decidir("aceitar")} title={!prazo.tarefaId ? "Escolha o tipo de tarefa em Ajustar" : undefined}>
+              <Button size="sm" disabled={ocupado || Boolean(falta)} onClick={() => void decidir("aceitar")} title={falta ? `${falta} Use o Ajustar.` : undefined}>
                 {ocupado ? <LoaderCircle className="animate-spin" /> : <Check />} Aceitar
               </Button>
             </>
           ) : (
             <>
               <Button size="sm" variant="outline" disabled={ocupado} onClick={() => void decidir("cancelar")}>
-                <Undo2 /> Cancelar prazo
+                <Undo2 /> {ehPrazo ? "Cancelar prazo" : "Cancelar tarefa"}
               </Button>
               <Button size="sm" variant="outline" disabled={ocupado} onClick={() => void decidir("cumprido")}>
                 <Check /> Cumprido
@@ -578,7 +437,7 @@ function CartaoDoPrazo({
 }
 
 /**
- * Painel de prazos de um processo (ficha e entrada de cliente). `area` troca a lista de tarefas (a área confirmada na
+ * Painel de prazos e tarefas de um processo (ficha e entrada de cliente). `area` troca a lista de tarefas (a área confirmada na
  * entrada, antes de o processo ter pasta).
  */
 export function PainelPrazos({
@@ -633,7 +492,7 @@ export function PainelPrazos({
       const resposta = await processosApi.post<{ prazos: PrazoDoProcesso[] }>(`/${processoId}/prazos`, { ...corpoDoFormulario(form), origemDias: "manual", area });
       atualizar(resposta.prazos);
       setIncluindo(false);
-      onFeito?.(`Prazo incluído: ${form.ato}.`);
+      onFeito?.(`${ROTULO_ETIQUETA[form.etiqueta]}: tarefa incluída e aceita.`);
     } catch (falha) {
       setErro(mensagemDeErro(falha));
     } finally {
@@ -643,22 +502,22 @@ export function PainelPrazos({
 
   const lista = prazos ?? [];
   const ordem: SituacaoPrazo[] = ["sugerido", "aceito"];
-  const abertos = lista.filter((prazo) => ordem.includes(prazo.situacao)).sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao) || String(a.dataFatal ?? "9").localeCompare(String(b.dataFatal ?? "9")));
+  const abertos = lista.filter((prazo) => ordem.includes(prazo.situacao)).sort((a, b) => ordem.indexOf(a.situacao) - ordem.indexOf(b.situacao) || String(dataDaTarefa(a) ?? "9").localeCompare(String(dataDaTarefa(b) ?? "9")));
   const encerrados = lista.filter((prazo) => !ordem.includes(prazo.situacao));
   const sugeridos = lista.filter((prazo) => prazo.situacao === "sugerido").length;
 
   const conteudo = (
     <>
       <PainelTopo
-        titulo="Prazos em curso"
+        titulo="Prazos e tarefas"
         descricao={
           sugeridos
             ? `${sugeridos} sugerido${sugeridos === 1 ? "" : "s"} pela leitura dos autos, a conferir. O aceito vai ao robô de agendamento com a abertura da pasta.`
-            : "Prazo em curso para o cliente, contado pelo motor da vistagem (feriados, recesso, expediente do tribunal) e pelo fluxo do tipo de tarefa."
+            : "Prazo, Providência e Compromisso, com as listas da área no VIOS. A fatal do Prazo é contada pelo motor da vistagem (feriados, recesso, expediente do tribunal)."
         }
       >
         <Button size="sm" variant="outline" disabled={!opcoes || incluindo} onClick={() => setIncluindo(true)}>
-          <Plus /> Incluir prazo
+          <Plus /> Incluir tarefa
         </Button>
       </PainelTopo>
       {erro ? (
@@ -668,19 +527,20 @@ export function PainelPrazos({
       ) : null}
       {incluindo && opcoes ? (
         <div className="px-4 pt-3">
-          <FormularioDoPrazo
+          <FormularioDaTarefa
             processoId={processoId}
             area={area}
             opcoes={opcoes}
-            inicial={VAZIO}
-            comAto
+            inicial={FORMULARIO_VAZIO}
+            titulo="Nova tarefa"
             ocupado={ocupado}
-            rodape={(form) => (
+            memoria={(linhas) => <Memoria linhas={linhas} />}
+            rodape={(form, pendencia) => (
               <>
                 <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => setIncluindo(false)}>
                   Cancelar
                 </Button>
-                <Button size="sm" disabled={ocupado || !form.ato.trim()} onClick={() => void incluir(form)}>
+                <Button size="sm" disabled={ocupado || Boolean(pendencia)} onClick={() => void incluir(form)}>
                   <Plus /> Incluir (já aceito)
                 </Button>
               </>
@@ -690,11 +550,11 @@ export function PainelPrazos({
       ) : null}
       {!prazos ? (
         <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
-          <LoaderCircle className="size-4 animate-spin" /> Carregando os prazos
+          <LoaderCircle className="size-4 animate-spin" /> Carregando os prazos e as tarefas
         </p>
       ) : !abertos.length ? (
         <p className="flex items-center gap-2 px-4 py-4 text-sm text-muted-foreground">
-          <CalendarClock className="size-4" /> Nenhum prazo em curso.
+          <CalendarClock className="size-4" /> Nenhum prazo ou tarefa em curso.
         </p>
       ) : (
         <ul className="divide-y divide-[#e6eef0]">
@@ -712,7 +572,7 @@ export function PainelPrazos({
             <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
               {encerrados.map((prazo) => (
                 <li key={prazo.id}>
-                  {ROTULO_SITUACAO_PRAZO[prazo.situacao]}: {prazo.ato} — fatal {dataBr(prazo.dataFatal)}
+                  {ROTULO_SITUACAO_PRAZO[prazo.situacao]}: {prazo.ato} — {quandoDaTarefa(prazo)}
                   {prazo.decididoPorNome ? ` (${prazo.decididoPorNome})` : ""}
                 </li>
               ))}

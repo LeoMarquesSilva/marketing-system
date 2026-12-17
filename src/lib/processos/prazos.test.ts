@@ -3,6 +3,7 @@ import { calendarioDoPrazoNoTribunal } from "@/lib/vistagem/dias-dos-tribunais";
 import { criarCalendario } from "@/lib/vistagem/dias-uteis";
 import { CADEIA_PADRAO } from "@/lib/vistagem/fluxo-vios";
 import { calcularPrazo, faixaDoPrazo, observacaoDaTarefa, textoDoMotivo } from "./prazos";
+import { MAX_OBSERVACAO } from "@/lib/vistagem/agendamento";
 
 const FERIADOS = ["2026-11-02", "2026-11-15", "2026-11-20", "2026-12-25", "2027-01-01"];
 const NOMES = { "2026-11-20": "Dia da Consciência Negra", "2026-11-02": "Finados" };
@@ -91,5 +92,15 @@ describe("motivo", () => {
       "Dias: 15, fixado na decisão.",
     ]);
     expect(observacaoDaTarefa("Entrada do cliente (ORQESTRAI)", motivo, { explicacao: ["Data fatal: 02/12/2026."] }).split("\n")).toHaveLength(6);
+  });
+
+  it("a observação não passa do limite da vistagem, que recusaria a tarefa no envio", () => {
+    const longo = observacaoDaTarefa(null, { ato: "Contestar", dataIntimacao: "2026-11-10", trecho: "palavra ".repeat(600) }, { explicacao: ["Data fatal: 02/12/2026."] });
+    expect(longo.length).toBeLessThanOrEqual(MAX_OBSERVACAO);
+    expect(longo).toMatch(/^Intimação em 10\/11\/2026 para: Contestar\./);
+  });
+
+  it("sem data da intimação, diz que foi lido nos autos", () => {
+    expect(textoDoMotivo({ ato: "Juntar a procuração", dataIntimacao: null, pagina: 4 })).toEqual(["Lido nos autos (p. 4): Juntar a procuração."]);
   });
 });

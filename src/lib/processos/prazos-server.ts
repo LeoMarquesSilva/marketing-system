@@ -1,6 +1,20 @@
 import "server-only";
 
-import { areaDoCatalogo, chaveNome, contagemPadraoDaArea, tarefasPermitidas, type OpcaoTarefa } from "@/lib/vistagem/agendamento";
+import {
+  ETIQUETAS_AGENDAMENTO,
+  areaDoCatalogo,
+  chaveNome,
+  comResponsavelFixoDaArea,
+  contagemPadraoDaArea,
+  dataLimiteDaTarefa,
+  dataValida,
+  horaFinalPadrao,
+  horaValida,
+  responsaveisNaArea,
+  tarefasPermitidas,
+  type EtiquetaAgendamento,
+  type OpcaoTarefa,
+} from "@/lib/vistagem/agendamento";
 import { lerConfiguracoes } from "@/lib/vistagem/configuracoes-server";
 import { calendarioDoPrazoNoTribunal, expedienteDoTribunal } from "@/lib/vistagem/dias-dos-tribunais";
 import { criarCalendario, datasDoPrazo, type ContagemPrazo } from "@/lib/vistagem/dias-uteis";
@@ -13,6 +27,7 @@ import { ProcessosError } from "./errors";
 import { calcularPrazo, type OrigemDosDias, type PrazoCalculado, type SituacaoPrazo } from "./prazos";
 import { registrarNoHistorico } from "./processos-server";
 import { db, falhou, type Ator } from "./server";
+import { faltaNaTarefa, quandoDaTarefa } from "./tarefas";
 import { tribunalDoCnj } from "./tribunais";
 
 /** Um prazo gravado, como a tela e o Excel leem. */
@@ -20,6 +35,8 @@ export interface PrazoDoProcesso {
   id: string;
   processoId: string;
   entradaItemId: string | null;
+  /** Classe no VIOS: o Prazo tem fatal contada da intimação; a Providência, só a data; o Compromisso, data e horário. */
+  etiqueta: EtiquetaAgendamento;
   ato: string;
   tarefaId: string | null;
   tarefaNome: string | null;
@@ -36,6 +53,13 @@ export interface PrazoDoProcesso {
   dataEnviar: string | null;
   dataRevisar: string | null;
   dataProtocolar: string | null;
+  /** Providência e Compromisso: a data da tarefa no VIOS (no Prazo, null: vale o Enviar). */
+  data: string | null;
+  /** Compromisso: horário e hora final (HH:MM). */
+  hora: string | null;
+  horaFim: string | null;
+  /** SESSÃO DE JULGAMENTO: data limite no VIOS, quando passa da data da sessão. */
+  dataLimite: string | null;
   calculo: Pick<PrazoCalculado, "explicacao" | "naoContaram" | "faixa" | "ajustada" | "inicio"> | null;
   origem: "ia" | "manual";
   documentoId: string | null;
@@ -57,7 +81,12 @@ export interface PrazoDoProcesso {
 type Linha = Record<string, unknown>;
 
 const COLUNAS =
-  "id, processo_id, entrada_item_id, ato, tarefa_id, tarefa_nome, area, data_intimacao, forma_intimacao, dias, contagem, origem_dias, fundamento, tribunal, orgao, data_fatal, data_enviar, data_revisar, data_protocolar, calculo, origem, documento_id, pagina, trecho, motivo, sem_manifestacao, confianca, situacao, responsavel, revisor, observacao, decidido_por_nome, decidido_em, envio, created_at";
+  "id, processo_id, entrada_item_id, etiqueta, data, hora, hora_fim, data_limite, ato, tarefa_id, tarefa_nome, area, data_intimacao, forma_intimacao, dias, contagem, origem_dias, fundamento, tribunal, orgao, data_fatal, data_enviar, data_revisar, data_protocolar, calculo, origem, documento_id, pagina, trecho, motivo, sem_manifestacao, confianca, situacao, responsavel, revisor, observacao, decidido_por_nome, decidido_em, envio, created_at";
+
+/** A classe gravada ou pedida; o que não é Providência nem Compromisso é Prazo (o que a tabela sempre teve). */
+function lerEtiqueta(valor: unknown): EtiquetaAgendamento {
+  return ETIQUETAS_AGENDAMENTO.find((etiqueta) => etiqueta === valor) ?? "PRAZO";
+}
 
 function paraPrazo(linha: Linha): PrazoDoProcesso {
   const texto = (chave: string) => (linha[chave] as string | null) ?? null;
@@ -65,6 +94,7 @@ function paraPrazo(linha: Linha): PrazoDoProcesso {
     id: String(linha.id),
     processoId: String(linha.processo_id),
     entradaItemId: texto("entrada_item_id"),
+    etiqueta: lerEtiqueta(linha.etiqueta),
     ato: String(linha.ato ?? ""),
     tarefaId: texto("tarefa_id"),
     tarefaNome: texto("tarefa_nome"),
@@ -81,6 +111,10 @@ function paraPrazo(linha: Linha): PrazoDoProcesso {
     dataEnviar: texto("data_enviar"),
     dataRevisar: texto("data_revisar"),
     dataProtocolar: texto("data_protocolar"),
+    data: texto("data"),
+    hora: texto("hora"),
+    horaFim: texto("hora_fim"),
+    dataLimite: texto("data_limite"),
     calculo: (linha.calculo as PrazoDoProcesso["calculo"]) ?? null,
     origem: linha.origem === "ia" ? "ia" : "manual",
     documentoId: texto("documento_id"),
@@ -110,7 +144,10 @@ export interface ContextoDoPrazo {
   tribunal: string | null;
   orgao: string | null;
   contagemPadrao: ContagemPrazo;
+  /** Tipos de Prazo da área (a leitura dos autos pela IA só propõe prazos). */
   tarefas: OpcaoTarefa[];
+  /** Os tipos da área no VIOS em cada classe, como a Vistagem lista. */
+  listas: Record<EtiquetaAgendamento, OpcaoTarefa[]>;
   usuarios: CatalogoArea["usuarios"];
   feriados: string[];
   nomesDosFeriados: Record<string, string>;
@@ -124,6 +161,13 @@ export interface ContextoDoPrazo {
 
 function hojeEmSaoPaulo(): string {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+}
+
+/** Os tipos de tarefa da classe na área, com os responsáveis fixos (os do VIOS e os da área), como na Vistagem. */
+function listaDaClasse(area: CatalogoArea, etiqueta: EtiquetaAgendamento): OpcaoTarefa[] {
+  return comResponsavelFixoDaArea(area.area, tarefasPermitidas(area.etapas, etiqueta)).map((tarefa) =>
+    tarefa.responsaveis?.length ? { ...tarefa, responsaveis: responsaveisNaArea(tarefa.responsaveis, area.usuarios) } : tarefa
+  );
 }
 
 /**
@@ -153,6 +197,11 @@ export async function contextoDoPrazo(processoId: string, area?: string | null):
   const ehDiaDePrazo = calendarioDoPrazoNoTribunal(feriados, semExpediente);
   const publicacao = { area_processo: nomeNoCatalogo, escritorio_responsavel: areaDoProcesso };
   const arvoreDaArea = arvore.size ? arvoreDaPublicacao(arvore, catalogo, publicacao) : arvore;
+  const listas: ContextoDoPrazo["listas"] = {
+    PRAZO: daArea ? listaDaClasse(daArea, "PRAZO") : [],
+    PROVIDENCIA: daArea ? listaDaClasse(daArea, "PROVIDENCIA") : [],
+    COMPROMISSO: daArea ? listaDaClasse(daArea, "COMPROMISSO") : [],
+  };
   return {
     processoId,
     area: areaDoProcesso,
@@ -160,7 +209,8 @@ export async function contextoDoPrazo(processoId: string, area?: string | null):
     tribunal,
     orgao,
     contagemPadrao: contagemPadraoDaArea(areaDoProcesso ?? nomeNoCatalogo),
-    tarefas: daArea ? tarefasPermitidas(daArea.etapas, "PRAZO") : [],
+    tarefas: listas.PRAZO,
+    listas,
     usuarios: daArea?.usuarios ?? [],
     feriados,
     nomesDosFeriados,
@@ -203,15 +253,20 @@ export function datasDoEnvio(
   return { enviar: datas.enviar, fluxoDatas };
 }
 
-/** Acha o tipo de tarefa de Prazo da área pelo id ou pelo nome (como a IA escreve). */
-export function tarefaDaArea(contexto: Pick<ContextoDoPrazo, "tarefas">, tarefa: { id?: string | null; nome?: string | null }): OpcaoTarefa | null {
+/** Acha o tipo de tarefa da área (de Prazo, se a classe não vier) pelo id ou pelo nome (como a IA escreve). */
+export function tarefaDaArea(
+  contexto: Pick<ContextoDoPrazo, "listas">,
+  tarefa: { id?: string | null; nome?: string | null },
+  etiqueta: EtiquetaAgendamento = "PRAZO"
+): OpcaoTarefa | null {
+  const lista = contexto.listas[etiqueta];
   if (tarefa.id) {
-    const porId = contexto.tarefas.find((opcao) => opcao.id === tarefa.id);
+    const porId = lista.find((opcao) => opcao.id === tarefa.id);
     if (porId) return porId;
   }
   if (!tarefa.nome) return null;
   const chave = chaveNome(tarefa.nome);
-  return contexto.tarefas.find((opcao) => chaveNome(opcao.nomeVios ?? opcao.nome) === chave || chaveNome(opcao.nome) === chave) ?? null;
+  return lista.find((opcao) => chaveNome(opcao.nomeVios ?? opcao.nome) === chave || chaveNome(opcao.nome) === chave) ?? null;
 }
 
 export interface DadosDoCalculo {
@@ -276,6 +331,12 @@ function dataIso(valor: unknown): string | null {
 
 /** Entrada da tela ou da IA para gravar um prazo. */
 export interface EntradaDoPrazo {
+  /** PRAZO (padrão), PROVIDENCIA ou COMPROMISSO. */
+  etiqueta?: unknown;
+  data?: unknown;
+  hora?: unknown;
+  horaFim?: unknown;
+  dataLimite?: unknown;
   ato?: unknown;
   tarefaId?: unknown;
   tarefaNome?: unknown;
@@ -298,7 +359,14 @@ export interface EntradaDoPrazo {
 
 function lerEntrada(entrada: EntradaDoPrazo) {
   const dias = typeof entrada.dias === "number" && Number.isInteger(entrada.dias) && entrada.dias >= 1 && entrada.dias <= 365 ? entrada.dias : null;
+  const hora = (valor: unknown) => (typeof valor === "string" && horaValida(valor.trim()) ? valor.trim() : null);
+  const dia = (valor: unknown) => (typeof valor === "string" && dataValida(valor) ? valor : null);
   return {
+    etiqueta: lerEtiqueta(entrada.etiqueta),
+    data: dia(entrada.data),
+    hora: hora(entrada.hora),
+    horaFim: hora(entrada.horaFim),
+    dataLimite: dia(entrada.dataLimite),
     ato: textoLimpo(entrada.ato, 300),
     tarefaId: textoLimpo(entrada.tarefaId, 20),
     tarefaNome: textoLimpo(entrada.tarefaNome, 200),
@@ -320,13 +388,39 @@ function lerEntrada(entrada: EntradaDoPrazo) {
   };
 }
 
-/** Colunas calculadas: fatal, fluxo e memória. Sem data ou sem dias, ficam vazias (a tela pede). */
+/** Colunas que só o Prazo tem, vazias. */
+const SEM_FATAL: Linha = { data_fatal: null, data_enviar: null, data_revisar: null, data_protocolar: null, calculo: null };
+/** Colunas que só a Providência e o Compromisso têm, vazias. */
+const SEM_DATA_PROPRIA: Linha = { data: null, hora: null, hora_fim: null, data_limite: null };
+
+/** Providência e Compromisso: a data escolhida (e o horário), sem fatal nem conta de dias. */
+function colunasComDataPropria(contexto: ContextoDoPrazo, dados: ReturnType<typeof lerEntrada>): Linha {
+  const tarefa = tarefaDaArea(contexto, { id: dados.tarefaId, nome: dados.tarefaNome }, dados.etiqueta);
+  const nome = tarefa ? (tarefa.nomeVios ?? tarefa.nome) : dados.tarefaNome;
+  const hora = dados.etiqueta === "COMPROMISSO" ? dados.hora : null;
+  return {
+    ...SEM_FATAL,
+    dias: null,
+    contagem: null,
+    origem_dias: null,
+    tarefa_id: tarefa?.id ?? null,
+    tarefa_nome: nome,
+    data: dados.data,
+    hora,
+    hora_fim: hora ? (dados.horaFim ?? horaFinalPadrao(hora)) : null,
+    data_limite: dados.data && dados.dataLimite ? dataLimiteDaTarefa(nome, dados.data, dados.dataLimite) : null,
+  };
+}
+
+/** Colunas da classe: no Prazo, a fatal, o fluxo e a memória. Sem data ou sem dias, ficam vazias (a tela pede). */
 function colunasDoCalculo(contexto: ContextoDoPrazo, dados: ReturnType<typeof lerEntrada>): Linha {
+  if (dados.etiqueta !== "PRAZO") return colunasComDataPropria(contexto, dados);
   if (!dados.dataIntimacao || !dados.dias) {
-    return { data_fatal: null, data_enviar: null, data_revisar: null, data_protocolar: null, calculo: null, contagem: dados.contagem ?? contexto.contagemPadrao };
+    return { ...SEM_FATAL, ...SEM_DATA_PROPRIA, contagem: dados.contagem ?? contexto.contagemPadrao };
   }
   const calculo = calcularNoContexto(contexto, { dataIntimacao: dados.dataIntimacao, dias: dados.dias, contagem: dados.contagem, tarefaId: dados.tarefaId, tarefaNome: dados.tarefaNome });
   return {
+    ...SEM_DATA_PROPRIA,
     contagem: calculo.contagem,
     tarefa_id: calculo.tarefa?.id ?? dados.tarefaId,
     tarefa_nome: calculo.tarefa ? (calculo.tarefa.nomeVios ?? calculo.tarefa.nome) : dados.tarefaNome,
@@ -338,9 +432,24 @@ function colunasDoCalculo(contexto: ContextoDoPrazo, dados: ReturnType<typeof le
   };
 }
 
+/** O que fazer, como a pessoa escreveu; sem texto, o nome do tipo de tarefa. */
+function atoDaTarefa(contexto: ContextoDoPrazo, dados: ReturnType<typeof lerEntrada>): string {
+  const tarefa = dados.ato ? null : tarefaDaArea(contexto, { id: dados.tarefaId, nome: dados.tarefaNome }, dados.etiqueta);
+  const ato = dados.ato ?? (tarefa ? (tarefa.nomeVios ?? tarefa.nome) : null);
+  if (!ato) throw new ProcessosError("Escolha a tarefa da lista da área no VIOS.", 400);
+  return ato;
+}
+
+/** Aceita é a tarefa que o robô vai agendar: não fica incompleta (antes o erro só aparecia na hora do envio). */
+function garantirCompleta(tarefa: Parameters<typeof faltaNaTarefa>[0]): void {
+  const falta = faltaNaTarefa(tarefa, hojeEmSaoPaulo());
+  if (falta) throw new ProcessosError(falta, 422);
+}
+
 /**
- * Grava um prazo novo. Da IA: fica "sugerido" (nunca é aceito sozinho). À mão: a pessoa já conferiu, fica "aceito".
- * O contexto pode vir pronto (lote da leitura), para não recarregar calendários a cada prazo.
+ * Grava uma tarefa nova (Prazo, Providência ou Compromisso). Da IA: fica "sugerido" (nunca é aceito sozinho). À mão: a
+ * pessoa já conferiu, fica "aceito", e por isso tem de estar completa. O contexto pode vir pronto (lote da leitura),
+ * para não recarregar calendários a cada prazo.
  */
 export async function incluirPrazo(
   processoId: string,
@@ -349,14 +458,15 @@ export async function incluirPrazo(
   opcoes: { origem?: "ia" | "manual"; entradaItemId?: string | null; area?: string | null; contexto?: ContextoDoPrazo } = {}
 ): Promise<PrazoDoProcesso> {
   const dados = lerEntrada(entrada);
-  if (!dados.ato) throw new ProcessosError("Diga qual é o ato ou a providência do prazo.", 400);
   const contexto = opcoes.contexto ?? (await contextoDoPrazo(processoId, opcoes.area));
+  const ato = atoDaTarefa(contexto, dados);
   const origem = opcoes.origem ?? "manual";
   const agora = new Date().toISOString();
   const linha: Linha = {
     processo_id: processoId,
     entrada_item_id: opcoes.entradaItemId ?? null,
-    ato: dados.ato,
+    etiqueta: dados.etiqueta,
+    ato,
     tarefa_id: dados.tarefaId,
     tarefa_nome: dados.tarefaNome,
     area: contexto.area,
@@ -383,10 +493,11 @@ export async function incluirPrazo(
     ...(origem === "manual" ? { decidido_por: ator.authUserId, decidido_por_nome: ator.nome, decidido_em: agora } : {}),
     ...colunasDoCalculo(contexto, dados),
   };
+  if (origem === "manual") garantirCompleta(paraPrazo(linha));
   const { data, error } = await db().from("proc_prazos").insert(linha).select(COLUNAS).single();
   if (error) falhou("gravar o prazo", error);
   const prazo = paraPrazo(data as Linha);
-  if (origem === "manual") await registrarNoHistorico(processoId, "prazo", null, `${prazo.ato} — fatal ${prazo.dataFatal ?? "a calcular"}`, ator);
+  if (origem === "manual") await registrarNoHistorico(processoId, "prazo", null, `${prazo.ato} — ${quandoDaTarefa(prazo)}`, ator);
   return prazo;
 }
 
@@ -402,11 +513,16 @@ async function lerPrazo(id: string): Promise<PrazoDoProcesso> {
   return paraPrazo(data as Linha);
 }
 
-/** Ajusta um prazo (data, dias, contagem, tipo de tarefa, pessoas): a fatal e o fluxo são recalculados. */
+/** Ajusta uma tarefa (classe, tipo, datas, dias, contagem, pessoas): no Prazo, a fatal e o fluxo são recalculados. */
 export async function alterarPrazo(id: string, entrada: EntradaDoPrazo, ator: Ator): Promise<PrazoDoProcesso> {
   const atual = await lerPrazo(id);
   if (atual.envio && (atual.envio as { situacao?: string }).situacao === "fila") throw new ProcessosError("O prazo já está com o robô: espere a resposta.", 409);
   const mesclado: EntradaDoPrazo = {
+    etiqueta: atual.etiqueta,
+    data: atual.data,
+    hora: atual.hora,
+    horaFim: atual.horaFim,
+    dataLimite: atual.dataLimite,
     ato: atual.ato,
     tarefaId: atual.tarefaId,
     tarefaNome: atual.tarefaNome,
@@ -430,27 +546,27 @@ export async function alterarPrazo(id: string, entrada: EntradaDoPrazo, ator: At
   // Trocar o tipo de tarefa pelo id: o nome sai do catálogo.
   if (entrada.tarefaId !== undefined && entrada.tarefaNome === undefined) mesclado.tarefaNome = null;
   const dados = lerEntrada(mesclado);
-  if (!dados.ato) throw new ProcessosError("Diga qual é o ato ou a providência do prazo.", 400);
   const contexto = await contextoDoPrazo(atual.processoId, atual.area);
-  const { error } = await db()
-    .from("proc_prazos")
-    .update({
-      ato: dados.ato,
-      tarefa_id: dados.tarefaId,
-      tarefa_nome: dados.tarefaNome,
-      data_intimacao: dados.dataIntimacao,
-      forma_intimacao: dados.formaIntimacao,
-      dias: dados.dias,
-      origem_dias: dados.origemDias,
-      fundamento: dados.fundamento,
-      responsavel: dados.responsavel,
-      revisor: dados.revisor,
-      observacao: dados.observacao,
-      ...colunasDoCalculo(contexto, dados),
-    })
-    .eq("id", id);
+  const ato = atoDaTarefa(contexto, dados);
+  const mudancas: Linha = {
+    etiqueta: dados.etiqueta,
+    ato,
+    tarefa_id: dados.tarefaId,
+    tarefa_nome: dados.tarefaNome,
+    data_intimacao: dados.dataIntimacao,
+    forma_intimacao: dados.formaIntimacao,
+    dias: dados.dias,
+    origem_dias: dados.origemDias,
+    fundamento: dados.fundamento,
+    responsavel: dados.responsavel,
+    revisor: dados.revisor,
+    observacao: dados.observacao,
+    ...colunasDoCalculo(contexto, dados),
+  };
+  if (atual.situacao === "aceito") garantirCompleta(paraPrazo({ ...mudancas, area: atual.area }));
+  const { error } = await db().from("proc_prazos").update(mudancas).eq("id", id);
   if (error) falhou("ajustar o prazo", error);
-  if (atual.situacao !== "sugerido") await registrarNoHistorico(atual.processoId, "prazo", `${atual.ato} — fatal ${atual.dataFatal ?? "—"}`, `${dados.ato} — ajustado`, ator);
+  if (atual.situacao !== "sugerido") await registrarNoHistorico(atual.processoId, "prazo", `${atual.ato} — ${quandoDaTarefa(atual)}`, `${ato} — ajustado`, ator);
   return lerPrazo(id);
 }
 
@@ -459,22 +575,19 @@ export type DecisaoDoPrazo = "aceitar" | "recusar" | "cumprido" | "perdido" | "c
 const DESTINO: Record<DecisaoDoPrazo, SituacaoPrazo> = { aceitar: "aceito", recusar: "recusado", cumprido: "cumprido", perdido: "perdido", cancelar: "cancelado" };
 
 /**
- * Aceitar (com ou sem ajuste) exige a fatal calculada e o tipo de tarefa da lista da área: é o que o robô agenda.
- * Recusar, cumprido, perdido e cancelar só mudam a situação.
+ * Aceitar (com ou sem ajuste) exige a tarefa completa (`faltaNaTarefa`): é o que o robô agenda. Recusar, cumprido,
+ * perdido e cancelar só mudam a situação.
  */
 export async function decidirPrazo(id: string, decisao: DecisaoDoPrazo, ajustes: EntradaDoPrazo | null, ator: Ator): Promise<PrazoDoProcesso> {
   if (!DESTINO[decisao]) throw new ProcessosError("Decisão inválida.", 400);
   let prazo = ajustes && Object.keys(ajustes).length ? await alterarPrazo(id, ajustes, ator) : await lerPrazo(id);
-  if (decisao === "aceitar") {
-    if (!prazo.dataFatal) throw new ProcessosError("Informe a data da intimação e os dias para calcular a fatal antes de aceitar.", 422);
-    if (!prazo.tarefaId) throw new ProcessosError("Escolha o tipo de tarefa da lista da área no VIOS antes de aceitar.", 422);
-  }
+  if (decisao === "aceitar") garantirCompleta(prazo);
   const { error } = await db()
     .from("proc_prazos")
     .update({ situacao: DESTINO[decisao], decidido_por: ator.authUserId, decidido_por_nome: ator.nome, decidido_em: new Date().toISOString() })
     .eq("id", id);
   if (error) falhou("decidir o prazo", error);
-  await registrarNoHistorico(prazo.processoId, "prazo", prazo.situacao, `${DESTINO[decisao]}: ${prazo.ato}${prazo.dataFatal ? ` — fatal ${prazo.dataFatal}` : ""}`, ator);
+  await registrarNoHistorico(prazo.processoId, "prazo", prazo.situacao, `${DESTINO[decisao]}: ${prazo.ato} — ${quandoDaTarefa(prazo)}`, ator);
   prazo = await lerPrazo(id);
   return prazo;
 }
@@ -486,15 +599,36 @@ export async function simularPrazo(processoId: string, dados: DadosDoCalculo & {
   return calcularNoContexto(contexto, dados);
 }
 
-/** Opções para o painel de prazos: tipos de Prazo da área no VIOS, usuários e contagem padrão. */
+/** As tarefas que o VIOS cria junto com a Providência ou o Compromisso (ex.: a AUDIÊNCIA UNA cria a CONTESTAÇÃO). */
+export async function tarefasCriadasJunto(processoId: string, dados: { area?: string | null; tarefaId: string }): Promise<string[]> {
+  const contexto = await contextoDoPrazo(processoId, dados.area);
+  return [...new Set((contexto.fluxoDaTarefa(dados.tarefaId)?.criacao ?? []).map((tarefa) => tarefa.nome))];
+}
+
+/** Feriados que interessam aos calendários da tela: do mês passado em diante. */
+function feriadosDaTela(contexto: Pick<ContextoDoPrazo, "feriados" | "nomesDosFeriados">) {
+  const desde = new Date(Date.now() - 31 * 86_400_000).toISOString().slice(0, 10);
+  const feriados = contexto.feriados.filter((dia) => dia >= desde);
+  return { feriados, nomesDosFeriados: Object.fromEntries(feriados.flatMap((dia) => (contexto.nomesDosFeriados[dia] ? [[dia, contexto.nomesDosFeriados[dia]]] : []))) };
+}
+
+/** Opções para o painel: os tipos de cada classe da área no VIOS, usuários, contagem padrão e feriados. */
 export async function opcoesDePrazo(processoId: string, area?: string | null) {
   const contexto = await contextoDoPrazo(processoId, area);
+  const daTela = (tarefa: OpcaoTarefa) => ({ id: tarefa.id, nome: tarefa.nome, nomeVios: tarefa.nomeVios ?? null, responsaveis: tarefa.responsaveis ?? [] });
   return {
     area: contexto.area,
     areaDoCatalogo: contexto.areaDoCatalogo,
     contagemPadrao: contexto.contagemPadrao,
     tribunal: contexto.tribunal,
-    tarefas: contexto.tarefas.map((tarefa) => ({ id: tarefa.id, nome: tarefa.nome, nomeVios: tarefa.nomeVios ?? null })),
+    ...feriadosDaTela(contexto),
+    // As abas abertas antes de 17/12/2026 leem só a lista de Prazo, aqui.
+    tarefas: contexto.listas.PRAZO.map(daTela),
+    listas: {
+      PRAZO: contexto.listas.PRAZO.map(daTela),
+      PROVIDENCIA: contexto.listas.PROVIDENCIA.map(daTela),
+      COMPROMISSO: contexto.listas.COMPROMISSO.map(daTela),
+    },
     usuarios: contexto.usuarios.map((usuario) => ({ id: usuario.id, nome: usuario.nome })),
   };
 }
@@ -516,7 +650,7 @@ export async function moverPrazosParaArea(processoId: string, area: string): Pro
   if (!abertos.length) return 0;
   const contexto = await contextoDoPrazo(processoId, area);
   for (const prazo of abertos) {
-    const tarefa = tarefaDaArea(contexto, { nome: prazo.tarefaNome });
+    const tarefa = tarefaDaArea(contexto, { nome: prazo.tarefaNome }, prazo.etiqueta);
     const dados = lerEntrada({ ...prazo, tarefaId: tarefa?.id ?? null, tarefaNome: tarefa ? (tarefa.nomeVios ?? tarefa.nome) : prazo.tarefaNome, contagem: prazo.origemDias === "decisao" ? prazo.contagem : null });
     const { error } = await db()
       .from("proc_prazos")

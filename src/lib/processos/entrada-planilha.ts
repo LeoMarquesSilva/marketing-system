@@ -27,6 +27,7 @@ export interface LinhaDaEntrada {
   processo: ProcessoDaPlanilha | null;
   prazos: Pick<
     PrazoDoProcesso,
+    | "etiqueta"
     | "ato"
     | "tarefaNome"
     | "dataIntimacao"
@@ -108,9 +109,12 @@ export function colunasDaAbaDaEntrada(perfil: PerfilArea): ColunaPlanilha[] {
   return [...COLUNAS_DO_MODELO, ...COLUNAS_DA_CONFERENCIA, ...colunasDoPerfil(perfil).filter((coluna) => !usadas.has(coluna.chave))];
 }
 
-/** Os prazos que contam como "em curso": sugeridos ou aceitos, pela fatal mais próxima. */
+/**
+ * Os prazos que contam como "em curso": sugeridos ou aceitos, pela fatal mais próxima. A Providência e o Compromisso não
+ * têm fatal nem conta de dias: ficam no painel e vão ao robô, mas não entram nas colunas de prazo do Excel.
+ */
 export function prazosEmCurso(prazos: LinhaDaEntrada["prazos"]): LinhaDaEntrada["prazos"] {
-  return prazos.filter((prazo) => prazo.situacao === "sugerido" || prazo.situacao === "aceito").sort((a, b) => String(a.dataFatal ?? "9").localeCompare(String(b.dataFatal ?? "9")));
+  return prazos.filter((prazo) => prazo.etiqueta === "PRAZO" && (prazo.situacao === "sugerido" || prazo.situacao === "aceito")).sort((a, b) => String(a.dataFatal ?? "9").localeCompare(String(b.dataFatal ?? "9")));
 }
 
 const ROTULO_SITUACAO_LINHA: Record<string, string> = { a_conferir: "A conferir", conferido: "Conferido", pendencia: "Pendência" };

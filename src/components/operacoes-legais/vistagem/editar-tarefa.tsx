@@ -31,7 +31,8 @@ import type { AgendamentoResumo, DataDoFluxo, VistagemDetalhe } from "@/lib/vist
 import { CampoData, CampoHora } from "./campo-data";
 import { ComboboxBusca } from "./combobox-busca";
 import { DialogoAcao } from "./dialogo-acao";
-import { BlocoTarefa, CampoResponsaveis, DataRetroativa, FluxoNoVios, classeNoCatalogo, comMudancaNoFluxo, pessoasDoDetalhe } from "./juridico-client";
+import { BlocoTarefa, CampoResponsaveis } from "./campos-da-tarefa";
+import { DataRetroativa, FluxoNoVios, classeNoCatalogo, comMudancaNoFluxo, pessoasDoDetalhe } from "./juridico-client";
 import { formatarData } from "./publicacao-ui";
 import { ListaDeMudancas } from "./tarefas-conferencia";
 import { Aviso, Carregando } from "./ui";

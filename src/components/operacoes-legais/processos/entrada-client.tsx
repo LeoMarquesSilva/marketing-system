@@ -31,6 +31,8 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { Input } from "@/components/ui/input";
 import type { EntradaDetalhe, EntradaResumo, EnvioDaLinha, ItemDaEntrada, PreviaDaEntrada } from "@/lib/processos/entrada-server";
 import type { PrazoDoProcesso } from "@/lib/processos/prazos-server";
+import { dataDaTarefa } from "@/lib/processos/tarefas";
+import { ROTULO_ETIQUETA } from "@/lib/vistagem/agendamento";
 import { acaoDaClasse, classeEhRito } from "@/lib/processos/classe";
 import { ESCRITORIOS } from "@/lib/vistagem/triagem";
 import { cn } from "@/lib/utils";
@@ -923,7 +925,7 @@ function LinhaDaEntrada({
   const [pendencia, setPendencia] = useState(item.pendencia ?? "");
   const abertos = prazosAbertos(item.prazos);
   const sugeridos = abertos.filter((prazo) => prazo.situacao === "sugerido").length;
-  const proximo = abertos.filter((prazo) => prazo.dataFatal).sort((a, b) => String(a.dataFatal).localeCompare(String(b.dataFatal)))[0];
+  const proximo = abertos.filter((prazo) => dataDaTarefa(prazo)).sort((a, b) => String(dataDaTarefa(a)).localeCompare(String(dataDaTarefa(b))))[0];
   const envio = item.envio as (EnvioDaLinha & Record<string, unknown>) | null;
   const selo = envio ? ENVIO[envio.situacao] : null;
   const partes = [item.dadosOriginais.autor, item.dadosOriginais.reu].filter((valor): valor is string => typeof valor === "string" && Boolean(valor)).join(" × ");
@@ -976,7 +978,11 @@ function LinhaDaEntrada({
               <p className="font-medium text-[#10293a]">
                 {abertos.length} em curso{sugeridos ? ` · ${sugeridos} a decidir` : ""}
               </p>
-              {proximo ? <p className="text-muted-foreground">Fatal {dataBr(proximo.dataFatal)}</p> : null}
+              {proximo ? (
+                <p className="text-muted-foreground">
+                  {proximo.etiqueta === "PRAZO" ? "Fatal" : ROTULO_ETIQUETA[proximo.etiqueta]} {dataBr(dataDaTarefa(proximo))}
+                </p>
+              ) : null}
             </>
           ) : (
             <SituacaoDaLeitura item={item} />
@@ -1258,7 +1264,7 @@ function DialogoEnvio({
       ocupado={ocupado}
       icone={Send}
       titulo={`Mandar ${itens.length} linha${itens.length === 1 ? "" : "s"} ao robô de agendamento`}
-      descricao="Cada linha vai direto ao robô: ele abre a pasta no VIOS (área, cliente, ação e a capa do tribunal) e agenda os prazos aceitos como tarefas de Prazo, com a fatal e o fluxo. A linha com campo vazio ou fora da lista do VIOS não vai: fica com erro, dizendo o que preencher. Não vem de publicação: nada é vinculado a publicação."
+      descricao="Cada linha vai direto ao robô: ele abre a pasta no VIOS (área, cliente, ação e a capa do tribunal) e agenda as tarefas aceitas (o Prazo com a fatal e o fluxo, a Providência e o Compromisso com a data escolhida). A linha com campo vazio ou fora da lista do VIOS não vai: fica com erro, dizendo o que preencher. Não vem de publicação: nada é vinculado a publicação."
       rodape={
         <>
           <Button variant="ghost" onClick={onFechar} disabled={ocupado}>
@@ -1273,7 +1279,7 @@ function DialogoEnvio({
       <div className="space-y-3 text-sm">
         <ul className="list-disc space-y-1 pl-5 text-[#10293a]">
           <li>
-            {aceitos} prazo{aceitos === 1 ? "" : "s"} aceito{aceitos === 1 ? "" : "s"} vai{aceitos === 1 ? "" : "ão"} como agendamento.
+            {aceitos} tarefa{aceitos === 1 ? "" : "s"} aceita{aceitos === 1 ? "" : "s"} {aceitos === 1 ? "vai" : "vão"} como agendamento.
           </li>
           {sugeridos ? <li className="text-amber-800">{sugeridos} prazo{sugeridos === 1 ? "" : "s"} ainda a decidir não vai{sugeridos === 1 ? "" : "ão"}: aceite antes, ou mande depois só o prazo.</li> : null}
           {semArea ? <li className="text-red-700">{semArea} linha{semArea === 1 ? "" : "s"} sem área confirmada: volta{semArea === 1 ? "" : "m"} com erro.</li> : null}

@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SEM_VALOR_NA_CAPA, foraDaListaDoCampo, opcoesDoCampo, podeTerGravado, type EnvioDaLinha, type ListasDaConferencia } from "@/lib/processos/entrada-robo";
 import type { ConferenciaDaLinha, ResponsaveisDaArea } from "@/lib/processos/entrada-server";
+import { pessoasDaTarefa, quandoDaTarefa, regraDoRevisor, responsavelPeloVios } from "@/lib/processos/tarefas";
+import { ROTULO_ETIQUETA } from "@/lib/vistagem/agendamento";
 import { CAMPOS_DA_CAPA, type CampoDaCapa, type ChaveDaCapa, type DefinicaoDoCampo } from "@/lib/vistagem/capa-abertura";
 import { cn } from "@/lib/utils";
 import { DialogoAcao } from "../vistagem/dialogo-acao";
 import { SeletorBusca, type OpcaoSeletor } from "../vistagem/seletor";
 import { Aviso, Campo, Painel, PainelTopo, Selo } from "../vistagem/ui";
-import { dataBr } from "./prazos-painel";
 import { mensagemDeErro, processosApi } from "./processos-api";
 
 /**
@@ -539,17 +540,18 @@ export function DialogoConferencia({
           ) : null}
 
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold text-[#10293a]">Prazos que vão como tarefa</h3>
-            {!aceitos.length && !aDecidir.length ? <p className="text-xs text-muted-foreground">Nenhum prazo em curso aceito: {temPasta ? "nada a agendar." : "só a abertura da pasta."}</p> : null}
+            <h3 className="text-sm font-semibold text-[#10293a]">Tarefas que vão ao VIOS</h3>
+            {!aceitos.length && !aDecidir.length ? <p className="text-xs text-muted-foreground">Nenhuma tarefa aceita: {temPasta ? "nada a agendar." : "só a abertura da pasta."}</p> : null}
             <ul className="space-y-1.5">
               {aceitos.map((prazo) => (
                 <li key={prazo.id} className="rounded-md border border-[#e6eef0] px-3 py-2">
                   <p className="font-medium text-[#10293a]">
-                    {prazo.tarefa ?? prazo.ato} <span className="font-normal text-muted-foreground">· fatal {prazo.dataFatal ? dataBr(prazo.dataFatal) : "—"}</span>
+                    {prazo.tarefa ?? prazo.ato}{" "}
+                    <span className="font-normal text-muted-foreground">
+                      · {ROTULO_ETIQUETA[prazo.etiqueta]}, {quandoDaTarefa(prazo)}
+                    </span>
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    {prazo.ato} · responsável {prazo.responsavel ?? responsavel ?? "—"} · revisor {prazo.revisor ?? revisor ?? "—"}
-                  </p>
+                  <QuemVaiNaTarefa prazo={prazo} area={conferencia?.area ?? prazo.area} daPasta={{ responsavel: responsavel || null, revisor: revisor || null }} />
                 </li>
               ))}
             </ul>
@@ -687,6 +689,18 @@ export function DialogoConferencia({
 
 /** Falta um dos campos que, fora do e-SAJ, só o DataJud traz. */
 const semODataJud = (campos: CampoDaCapa[]) => campos.some((campo) => (campo.chave === "materias" || campo.chave === "sistema") && !campo.valor);
+
+/** Quem vai na tarefa: o dela ou o da pasta, como no envio (a Providência não tem revisor). */
+function QuemVaiNaTarefa({ prazo, area, daPasta }: { prazo: ConferenciaDaLinha["prazos"][number]; area: string | null; daPasta: { responsavel: string | null; revisor: string | null } }) {
+  const tarefa = { etiqueta: prazo.etiqueta, tarefaNome: prazo.tarefa, area };
+  const { responsavel, revisor } = pessoasDaTarefa({ ...tarefa, responsavel: prazo.responsavel, revisor: prazo.revisor }, daPasta);
+  return (
+    <p className="text-xs text-muted-foreground">
+      {prazo.ato} · {responsavelPeloVios(tarefa) ? "responsável distribuído pelo VIOS" : `responsável ${responsavel ?? "—"}`}
+      {regraDoRevisor(tarefa) === "nao_tem" ? "" : ` · revisor ${revisor ?? "—"}`}
+    </p>
+  );
+}
 
 /** O valor que vai ao robô: o que a pessoa pôs ou, com o campo de texto apagado, o que veio. */
 function valorQueVai(campo: CampoDaCapa, escolhido: string | undefined): string | null {
