@@ -99,6 +99,22 @@ export async function resolverCaixa(endereco: string, token: string): Promise<st
   return achados[0].userPrincipalName;
 }
 
+const contaPorEndereco = new Map<string, string>();
+
+/** O id da conta Microsoft de um e-mail, principal ou apelido (o chat do Teams pede o id, não o endereço). */
+export async function idDaContaMicrosoft(endereco: string): Promise<string> {
+  const chave = endereco.trim().toLowerCase();
+  const emCache = contaPorEndereco.get(chave);
+  if (emCache) return emCache;
+  const token = await tokenGraphReaproveitado();
+  const caixa = await resolverCaixa(chave, token);
+  const resposta = await fetch(`${GRAPH}/users/${encodeURIComponent(caixa)}?$select=id`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+  const id = resposta.ok ? ((await resposta.json()) as { id?: string }).id : undefined;
+  if (!id) throw new MicrosoftMailError(`Não foi possível ler a conta ${endereco} no Microsoft 365.`, resposta.status);
+  contaPorEndereco.set(chave, id);
+  return id;
+}
+
 /** Imagem que vai dentro do corpo do e-mail (o HTML a mostra com `<img src="cid:contentId">`). */
 export interface AnexoEmbutido {
   nome: string;

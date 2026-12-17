@@ -14,6 +14,15 @@ export function chaveDosEnvios(serviceRole: string | undefined = process.env.SUP
   return createHmac("sha256", segredo).update("orquestra:vistagem-envios:v1").digest("hex");
 }
 
+/** Chamada do n8n: o resumo do SLA e, desde 17/12/2026, a fila dos avisos do Teams. Os dois fluxos usam a mesma credencial de lá. */
+export function autorizadoPeloN8n(request: Request): boolean {
+  const token = process.env.VISTAGEM_RESUMO_SLA_TOKEN?.trim();
+  if (!token) return false;
+  const recebido = Buffer.from(request.headers.get("authorization")?.trim() ?? "");
+  const esperado = Buffer.from(`Bearer ${token}`);
+  return recebido.length === esperado.length && timingSafeEqual(recebido, esperado);
+}
+
 /** Aceita o cron da Vercel (CRON_SECRET) ou o pg_cron do SAMA (chave derivada). */
 export function autorizadoNosEnvios(request: Request): boolean {
   if (isAuthorizedCronRequest(request)) return true;

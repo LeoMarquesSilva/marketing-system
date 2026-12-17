@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   tabelas: {} as Record<string, Record<string, unknown>[]>,
   erro: null as { message: string } | null,
   avisar: vi.fn(),
+  teams: vi.fn(),
   /** Roda entre a leitura e a marca do lembrete: simula outra rodada ou alguém vistando no meio. */
   antesDeMarcar: null as (() => void) | null,
 }));
@@ -49,6 +50,7 @@ vi.mock("./server", () => ({
   },
 }));
 vi.mock("./feriados", () => ({ carregarFeriados: async () => [] }));
+vi.mock("@/lib/notifications/avisos-teams-server", () => ({ avisarNoTeams: mocks.teams }));
 vi.mock("@/lib/notifications/navegador-server", () => ({ avisarNoNavegador: mocks.avisar }));
 
 const { avisarDevolucao, devolucoesParaRefazer, lembrarDevolucoes } = await import("./devolucao-aviso-server");
@@ -79,6 +81,7 @@ beforeEach(() => {
   mocks.erro = null;
   mocks.antesDeMarcar = null;
   mocks.avisar.mockResolvedValue({ enviados: 1, avisadas: ["user-mariana"] });
+  mocks.teams.mockResolvedValue({ naFila: false, motivo: "o Teams está desligado" });
   mocks.tabelas = {
     vistagem_publicacoes: [publicacao()],
     users: [
@@ -113,6 +116,14 @@ describe("aviso na hora da devolução", () => {
     expect(mocks.avisar).not.toHaveBeenCalled();
   });
 
+  it("vai também no Teams, com uma chave por devolução; basta um dos caminhos para contar como avisada", async () => {
+    mocks.avisar.mockResolvedValue({ enviados: 0, avisadas: [] });
+    expect(await avisarDevolucao("p1")).toEqual({ avisada: false, motivo: "navegador: a pessoa ainda não ativou os avisos; Teams: o Teams está desligado" });
+    mocks.teams.mockResolvedValue({ naFila: true });
+    expect(await avisarDevolucao("p1")).toEqual({ avisada: true });
+    expect(mocks.teams.mock.calls[0][0]).toMatchObject({ chave: `devolucao:p1:${DEVOLVIDA_EM}`, userId: "user-mariana", publicacaoId: "p1" });
+  });
+
   it("nunca derruba a devolução", async () => {
     mocks.erro = { message: "banco fora" };
     expect(await avisarDevolucao("p1")).toEqual({ avisada: false, motivo: "carregar a vistagem devolvida: banco fora" });
@@ -126,6 +137,8 @@ describe("lembrete de 2 horas úteis", () => {
     expect(await lembrarDevolucoes(new Date(DEPOIS.getTime() + 5 * 60_000))).toEqual({ lembradas: 0, semAviso: 0 });
     expect(mocks.avisar).toHaveBeenCalledTimes(1);
     expect(mocks.avisar.mock.calls[0][1].title).toBe("Lembrete: vistagem devolvida sem refazer");
+    expect(mocks.teams).toHaveBeenCalledTimes(1);
+    expect(mocks.teams.mock.calls[0][0].chave).toBe(`lembrete:p1:${DEVOLVIDA_EM}`);
   });
 
   it("não sai se outra rodada marcou antes ou se a pessoa vistou no meio", async () => {

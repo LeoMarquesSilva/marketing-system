@@ -6,6 +6,7 @@ const avisarLembretes = vi.fn(async () => ({ lembretes: 1 }));
 const verificarRobos = vi.fn(async () => ({ conferidos: 6 }));
 const falhas = { registrarFalhaDaRotina: vi.fn(async () => undefined), registrarEtapasComFalha: vi.fn(async () => undefined) };
 const vigiar = vi.fn(async (): Promise<unknown> => ({ erros: null, reenviadas: 0, rodadas: [] }));
+vi.mock("@/lib/notifications/avisos-teams-server", () => ({ ROTINA: "Aviso no Teams", cobrarAvisosDoTeams: vi.fn(async () => ({ naFila: 0, semResposta: 0 })) }));
 const lembrarDevolucoes = vi.fn(async () => ({ lembradas: 1, semAviso: 0 }));
 vi.mock("@/lib/vistagem/devolucao-aviso-server", () => ({ lembrarDevolucoes }));
 vi.mock("@/lib/audiencias/rotina-server", () => ({ rodarRotina }));
@@ -47,7 +48,7 @@ describe("GET /api/cron/pauta-tick", () => {
     const silencio = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const resposta = await GET(chamada("segredo-do-cron", "lembretes"));
     silencio.mockRestore();
-    expect(await resposta.json()).toEqual({ success: true, lembretes: { lembretes: 1 }, robos: null, vigia: { erros: null, reenviadas: 0, rodadas: [] }, devolucoes: { lembradas: 1, semAviso: 0 } });
+    expect(await resposta.json()).toEqual({ success: true, lembretes: { lembretes: 1 }, robos: null, vigia: { erros: null, reenviadas: 0, rodadas: [] }, devolucoes: { lembradas: 1, semAviso: 0 }, teams: { naFila: 0, semResposta: 0 } });
     expect(vigiar).toHaveBeenCalledWith({ rodadasDoDia: true });
     expect(falhas.registrarFalhaDaRotina).toHaveBeenCalledWith("Conferência dos robôs no ar", expect.any(Error));
     expect(rodarRotina).not.toHaveBeenCalled();

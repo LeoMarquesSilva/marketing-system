@@ -1,6 +1,7 @@
 import "server-only";
 
-import { avisarNoNavegador } from "@/lib/notifications/navegador-server";
+import { avisarNoTeams } from "@/lib/notifications/avisos-teams-server";
+import { avisarNoNavegador, type AvisoNoNavegador } from "@/lib/notifications/navegador-server";
 import {
   avisoDaDevolucao,
   esperaQuemVistou,
@@ -37,8 +38,18 @@ async function pessoasPorLogin(ids: (string | null)[]): Promise<Map<string, Pess
 
 const mensagemDe = (erro: unknown) => (erro instanceof Error ? erro.message : String(erro));
 
+/** Manda o aviso pelos dois caminhos: o navegador (para quem ativou) e o chat privado do Teams (quando ligado). */
+async function avisarPessoa(pessoa: Pessoa, publicacao: PublicacaoDevolvida, tipo: "devolucao" | "lembrete", aviso: AvisoNoNavegador): Promise<{ avisada: boolean; motivo?: string }> {
+  const [navegador, teams] = await Promise.all([
+    avisarNoNavegador([pessoa.id], aviso),
+    avisarNoTeams({ chave: `${tipo}:${publicacao.id}:${publicacao.devolvido_em}`, userId: pessoa.id, publicacaoId: publicacao.id, aviso }),
+  ]);
+  if (navegador.enviados > 0 || teams.naFila) return { avisada: true };
+  return { avisada: false, motivo: `navegador: ${navegador.erro ?? "a pessoa ainda não ativou os avisos"}; Teams: ${teams.motivo}` };
+}
+
 /**
- * Na hora da devolução, avisa no navegador quem vistou. Nunca lança: a devolução já valeu. Quem devolveu a própria
+ * Na hora da devolução, avisa quem vistou (navegador e Teams). Nunca lança: a devolução já valeu. Quem devolveu a própria
  * vistagem não recebe aviso do que acabou de fazer.
  */
 export async function avisarDevolucao(id: string): Promise<{ avisada: boolean; motivo?: string }> {
@@ -54,8 +65,7 @@ export async function avisarDevolucao(id: string): Promise<{ avisada: boolean; m
     const pessoa = pessoas.get(quem);
     if (!pessoa || pessoa.is_active === false) return { avisada: false, motivo: "quem vistou não está mais ativo" };
     const devolveu = publicacao.devolvido_por ? pessoas.get(publicacao.devolvido_por)?.name ?? null : null;
-    const { enviados, erro } = await avisarNoNavegador([pessoa.id], avisoDaDevolucao(publicacao, devolveu));
-    return enviados > 0 ? { avisada: true } : { avisada: false, motivo: erro ?? "a pessoa ainda não ativou os avisos no navegador" };
+    return await avisarPessoa(pessoa, publicacao, "devolucao", avisoDaDevolucao(publicacao, devolveu));
   } catch (erro) {
     console.error("[vistagem] aviso da devolução:", mensagemDe(erro));
     return { avisada: false, motivo: mensagemDe(erro) };
@@ -110,8 +120,8 @@ export async function lembrarDevolucoes(agora = new Date()): Promise<{ lembradas
       continue;
     }
     const devolveu = publicacao.devolvido_por ? pessoas.get(publicacao.devolvido_por)?.name ?? null : null;
-    const { enviados } = await avisarNoNavegador([pessoa.id], lembreteDaDevolucao(publicacao, devolveu, agora));
-    if (enviados > 0) resultado.lembradas += 1;
+    const { avisada } = await avisarPessoa(pessoa, publicacao, "lembrete", lembreteDaDevolucao(publicacao, devolveu, agora));
+    if (avisada) resultado.lembradas += 1;
     else resultado.semAviso += 1;
   }
   return resultado;
