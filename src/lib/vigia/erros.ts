@@ -42,6 +42,28 @@ export function avisosDeFalha(avisos: unknown): string[] {
   return Array.isArray(avisos) ? avisos.filter((aviso): aviso is string => typeof aviso === "string" && FALHA_NO_AVISO.test(aviso)) : [];
 }
 
+const NOMES_NO_AVISO = 3;
+
+/**
+ * Na abertura de pasta, as partes que não entraram viram um aviso só, com a pasta: ela foi aberta, e o que falta são as
+ * partes. O robô de antes de 17/12/2026 dava um aviso por parte (a 4192527-91 saiu com 18 no grupo).
+ */
+export function partesQueFaltaram(avisos: string[], ci: string | null): { erro: string | null; daParte: string[]; outros: string[] } {
+  const daParte = avisos.filter((aviso) => /^(Sem tempo para incluir|Parte .+ não entrou)/i.test(aviso));
+  const nomes = daParte.flatMap((aviso) => {
+    const varias = aviso.match(/^Sem tempo para incluir \d+ parte\(s\): (.+)\. Inclua à mão\.$/i)?.[1];
+    if (varias) return varias.split("; ");
+    const uma = aviso.match(/^Sem tempo para incluir a parte (.+): inclua à mão/i)?.[1] ?? aviso.match(/^Parte (.+?) não entrou/i)?.[1];
+    return uma ? [uma] : [];
+  });
+  const outros = avisos.filter((aviso) => !daParte.includes(aviso));
+  if (!nomes.length) return { erro: null, daParte: [], outros: avisos };
+  const citados = nomes.slice(0, NOMES_NO_AVISO).join(", ");
+  const resto = nomes.length - NOMES_NO_AVISO;
+  const quantas = nomes.length === 1 ? "Falta 1 parte" : `Faltam ${nomes.length} partes`;
+  return { erro: `${quantas}${ci ? ` na pasta CI ${ci}` : ""}: ${citados}${resto > 0 ? ` e mais ${resto}` : ""}. Inclua no VIOS.`, daParte, outros };
+}
+
 /** O erro em linguagem de gente, sem o que muda a cada processo (para o mesmo erro sair numa linha só). */
 export function resumoDoErroDoRobo(erro: string | null | undefined): string {
   const texto = String(erro ?? "")

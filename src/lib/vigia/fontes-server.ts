@@ -3,7 +3,7 @@ import "server-only";
 import { temLinhaNaFila, type EnvioDaLinha } from "@/lib/processos/entrada-robo";
 import { sama } from "@/lib/vistagem/sama";
 import { admin } from "@/lib/vistagem/server";
-import { avisosDeFalha, processoDaFila, type ErroDeRobo } from "./erros";
+import { avisosDeFalha, partesQueFaltaram, processoDaFila, type ErroDeRobo } from "./erros";
 import { impressao, PREFIXO_DA_ROTINA, semNumeros } from "./impressao";
 
 /**
@@ -83,21 +83,30 @@ export const FONTES: Fonte[] = [
     consulta: (desde) =>
       sama()
         .from("vios_agendamentos")
-        .select("id, operacao, pasta, atualizado_em, avisos:resultado->avisos")
+        .select("id, operacao, pasta, atualizado_em, avisos:resultado->avisos, ci:resultado->>ci_pasta")
         .eq("status", "concluido")
         .eq("simular", false)
         .or("operacao.neq.criar,origem_sistema.not.is.null,reuniao_id.not.is.null")
         .gte("atualizado_em", desde)
         .order("atualizado_em", { ascending: false })
         .limit(LIMITE),
-    erros: (linha) =>
-      avisosDeFalha(linha.avisos).map((aviso) => ({
+    erros: (linha) => {
+      const robo = ROBO_POR_OPERACAO[String(linha.operacao)] ?? `VIOS (${linha.operacao})`;
+      const falhas = avisosDeFalha(linha.avisos);
+      const partes = linha.operacao === "abrir_pasta" ? partesQueFaltaram(falhas, texto(linha.ci)) : { erro: null, daParte: [], outros: falhas };
+      const falha = (aviso: string, situacao: string, erro: string): ErroDeRobo => ({
         chave: `vios-aviso:${linha.id}:${impressao(aviso)}`,
-        robo: `${ROBO_POR_OPERACAO[String(linha.operacao)] ?? `VIOS (${linha.operacao})`}: terminou com falha`,
+        robo: `${robo}: ${situacao}`,
         processo: processoDaFila(texto(linha.pasta)),
-        erro: aviso,
+        erro,
         em: texto(linha.atualizado_em),
-      })),
+      });
+      return [
+        // A chave é a do primeiro aviso: o que já saiu no grupo, um por parte, não sai de novo.
+        ...(partes.erro ? [falha(partes.daParte[0], "pasta aberta, faltaram partes", partes.erro)] : []),
+        ...partes.outros.map((aviso) => falha(aviso, "terminou com falha", aviso)),
+      ];
+    },
   },
   {
     // A tarefa que nem chegou à fila do VIOS (as da fila já saem acima).

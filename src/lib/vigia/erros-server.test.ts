@@ -36,6 +36,7 @@ vi.mock("@/lib/vistagem/server", () => ({ admin: banco }));
 vi.mock("@/lib/vistagem/sama", () => ({ sama: banco }));
 
 const { avisarErrosDosRobos, coletarErros } = await import("./erros-server");
+const { impressao } = await import("./impressao");
 
 const AGORA = new Date("2026-12-15T15:00:00Z");
 const doVios = (id: string, campos = {}) => ({ id, status: "erro", operacao: "criar", pasta: "1000000-11.2026.8.26.0100", erro: "Tempo limite de 180s excedido", tentativas: 1, atualizado_em: "2026-12-15T14:55:00Z", ...campos });
@@ -63,6 +64,13 @@ describe("aviso de erro dos robôs", () => {
   it("terminou com falha: sai o aviso do robô, e não as notas de sempre", async () => {
     mocks.respostas.set("vios_agendamentos", { data: [doVios("1", { status: "concluido", operacao: "abrir_pasta", erro: null, avisos: ["Pasta aberta no VIOS: CI 1", "O robô teve um erro depois do Gravar: confira a capa no VIOS."] })], error: null });
     expect((await coletarErros(AGORA)).erros).toEqual([expect.objectContaining({ robo: "Abertura de pasta no VIOS: terminou com falha", erro: "O robô teve um erro depois do Gravar: confira a capa no VIOS." })]);
+  });
+
+  it("pasta aberta sem todas as partes: um aviso só, com a chave do primeiro", async () => {
+    const avisos = ["Pasta aberta no VIOS: CI 61907.", "Sem tempo para incluir a parte A: inclua à mão.", "Sem tempo para incluir a parte B: inclua à mão."];
+    mocks.respostas.set("vios_agendamentos", { data: [doVios("1", { status: "concluido", operacao: "abrir_pasta", erro: null, ci: "61907", avisos })], error: null });
+    const { erros } = await coletarErros(AGORA);
+    expect(erros).toEqual([expect.objectContaining({ chave: `vios-aviso:1:${impressao(avisos[1])}`, robo: "Abertura de pasta no VIOS: pasta aberta, faltaram partes", erro: "Faltam 2 partes na pasta CI 61907: A, B. Inclua no VIOS." })]);
   });
 
   it("Fênix: a falha sai; a peça sem link, que a pessoa já sabe, não", async () => {

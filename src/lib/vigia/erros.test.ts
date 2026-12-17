@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avisosDeFalha, mensagemDosErros, oQueAcertarNaCapa, processoDaFila, resumoDoErroDoRobo, type ErroDeRobo } from "./erros";
+import { avisosDeFalha, mensagemDosErros, oQueAcertarNaCapa, partesQueFaltaram, processoDaFila, resumoDoErroDoRobo, type ErroDeRobo } from "./erros";
 
 const CAPA = 'Não gravou a pasta: o VIOS recusaria: Matéria; não achou nas listas do VIOS: cidade "Lapa" (parecidas: FORO REGIONAL IV - LAPA.), materias "Cível".';
 
@@ -37,6 +37,17 @@ describe("erro de qualquer robô no WhatsApp", () => {
     ];
     expect(avisosDeFalha([...notas, ...falhas])).toEqual(falhas);
     expect(avisosDeFalha(null)).toEqual([]);
+  });
+
+  it("as partes que não entraram na pasta aberta viram um aviso só", () => {
+    const antigos = ["A", "B", "C", "D"].map((nome) => `Sem tempo para incluir a parte ${nome}: inclua à mão.`);
+    const deOutroTipo = "O VIOS gravou o processo, mas não conseguiu monitorá-lo: monitore à mão.";
+    expect(partesQueFaltaram([...antigos, deOutroTipo], "61907")).toEqual({ erro: "Faltam 4 partes na pasta CI 61907: A, B, C e mais 1. Inclua no VIOS.", daParte: antigos, outros: [deOutroTipo] });
+    const novos = ["Parte A não entrou: uma janela do VIOS ficou na frente do botão Gravar. Inclua à mão.", "Sem tempo para incluir 2 parte(s): B S.A.; C. Inclua à mão."];
+    expect(avisosDeFalha(novos)).toEqual(novos);
+    expect(partesQueFaltaram(novos, null).erro).toBe("Faltam 3 partes: A, B S.A., C. Inclua no VIOS.");
+    expect(partesQueFaltaram([novos[0]], "1").erro).toBe("Falta 1 parte na pasta CI 1: A. Inclua no VIOS.");
+    expect(partesQueFaltaram([deOutroTipo], "1")).toEqual({ erro: null, daParte: [], outros: [deOutroTipo] });
   });
 
   it("na abertura de pasta, diz o que acertar na capa", () => {
