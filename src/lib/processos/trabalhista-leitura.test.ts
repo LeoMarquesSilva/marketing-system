@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { instrucoesDaSintese } from "./sugestoes";
 import { ESQUEMA_LEITURA_TRABALHISTA, chaveDoPedido, instrucoesDaLeituraTrabalhista, juntarLeiturasTrabalhistas, leituraTrabalhistaVazia, sugestoesTrabalhistas, type LeituraTrabalhista } from "./trabalhista-leitura";
 import type { ItensTrabalhistas, PedidoTrabalhista } from "./trabalhista";
+import { leituraRescisaoVazia } from "./rescisao-indireta-leitura";
 
 const conferidor = { trecho: (pagina: number | null) => ({ pagina, conferido: true }) };
 const de = { pagina: 3, trecho: "trecho do texto dos autos", confianca: "alta" as const };
 const vazio: ItensTrabalhistas = { afastamentos: [], pedidos: [] };
 
 function lido(dados: Partial<LeituraTrabalhista>): LeituraTrabalhista {
-  return { afastamentos: [], pedidos: [], ...dados };
+  return { afastamentos: [], pedidos: [], rescisao: leituraRescisaoVazia(), ...dados };
 }
 
 function pedidoNaFicha(dados: Partial<PedidoTrabalhista>): PedidoTrabalhista {
@@ -51,8 +52,8 @@ describe("esquema e instruções", () => {
   });
 
   it("junta os pedaços", () => {
-    const a = { ...leituraTrabalhistaVazia(), trabalhista: { afastamentos: [{ inicio: "2024-01-01", fim: null, especie: "auxilio_doenca" as const, ...de }], pedidos: [] } };
-    const b = { ...leituraTrabalhistaVazia(), trabalhista: { afastamentos: [], pedidos: [{ pedido: "Horas extras", decisao: "inicial" as const, valor_pedido: 100, resultado: null, detalhe: null, prescricao: null, prescricao_marco: null, ...de }] } };
+    const a = { ...leituraTrabalhistaVazia(), trabalhista: { afastamentos: [{ inicio: "2024-01-01", fim: null, especie: "auxilio_doenca" as const, ...de }], pedidos: [], rescisao: leituraRescisaoVazia() } };
+    const b = { ...leituraTrabalhistaVazia(), trabalhista: { afastamentos: [], pedidos: [{ pedido: "Horas extras", decisao: "inicial" as const, valor_pedido: 100, resultado: null, detalhe: null, prescricao: null, prescricao_marco: null, ...de }], rescisao: leituraRescisaoVazia() } };
     const junto = juntarLeiturasTrabalhistas([a, b]);
     expect(junto.trabalhista.afastamentos).toHaveLength(1);
     expect(junto.trabalhista.pedidos).toHaveLength(1);

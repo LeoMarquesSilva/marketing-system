@@ -1,6 +1,7 @@
 import type { Valores } from "./campos";
 import type { StatusNegociacao } from "./negociacao";
 import { processoEncerrado, type AtualizacaoDosAutos } from "./rec-credito";
+import type { TriagemNaLinha } from "./rescisao-indireta";
 import { AGENTES_LAUDO, DECISOES, GRAUS, SITUACOES_PRESCRICAO, TIPOS_TERMINO } from "./trabalhista-opcoes";
 import { advogadosDoReclamante, conferirValorDaCausa, emailsDaParte, poloDoReclamante, resultadoFinal, type ItensTrabalhistas } from "./trabalhista";
 import type { Parte, Preenchimento } from "./types";
@@ -50,6 +51,8 @@ export interface LinhaCarteiraTrabalhista {
   /** O processo está na esteira de acordos. */
   emAcordos: boolean;
   valorMaximoCliente: number | null;
+  /** Triagem de rescisão indireta (cor, motivos, alertas); nula sem a migration da triagem. */
+  triagem: TriagemNaLinha | null;
 }
 
 const texto = (valor: unknown) => (typeof valor === "string" && valor ? valor : null);
@@ -78,7 +81,8 @@ export function linhaDaCarteiraTrabalhista(
   itens: ItensTrabalhistas,
   preenchimento: Preenchimento,
   autos: AtualizacaoDosAutos,
-  negociacao: { status: StatusNegociacao; valorMaximoCliente: number | null; emAcordos?: boolean }
+  negociacao: { status: StatusNegociacao; valorMaximoCliente: number | null; emAcordos?: boolean },
+  triagem: TriagemNaLinha | null = null
 ): LinhaCarteiraTrabalhista {
   const polo = poloDoReclamante(valores.polo_cliente);
   const reclamante = partes.filter((parte) => parte.papel === "parte" && parte.polo === polo).map((parte) => parte.nome).join("; ") || null;
@@ -129,5 +133,6 @@ export function linhaDaCarteiraTrabalhista(
     negociacao: negociacao.status,
     emAcordos: negociacao.emAcordos ?? false,
     valorMaximoCliente: negociacao.valorMaximoCliente,
+    triagem,
   };
 }
