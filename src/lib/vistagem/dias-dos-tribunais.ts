@@ -21,7 +21,7 @@
  * A regra de 26/11 (travar todas as tarefas nos dias sem expediente) foi substituída por esta.
  */
 
-import { criarCalendarioDePrazo } from "./dias-uteis";
+import { criarCalendarioDePrazo, noRecessoForense, somarDiasUteis, type CalendarioDePrazo } from "./dias-uteis";
 
 export interface DiaDoTribunal {
   /** AAAA-MM-DD */
@@ -211,7 +211,7 @@ export function expedienteDoTribunal(
  * menos os dias sem expediente do tribunal. Em dias úteis, a contagem pula esses dias; em dias corridos, a fatal que
  * vence num deles passa para o próximo dia com expediente. Também é o início do prazo (1º dia útil após a publicação).
  */
-export function calendarioDoPrazoNoTribunal(feriados: Iterable<string>, semExpediente: Record<string, string>): (iso: string) => boolean {
+export function calendarioDoPrazoNoTribunal(feriados: Iterable<string>, semExpediente: Record<string, string>): CalendarioDePrazo {
   return criarCalendarioDePrazo([...feriados, ...Object.keys(semExpediente)]);
 }
 
@@ -247,16 +247,24 @@ export function fatalComExpediente(fatal: string, semExpediente: Record<string, 
  * do tribunal (`expedienteDoTribunal`), a publicação passa para o próximo dia útil com expediente: 07/12 no TJSP → 09/12;
  * no TRT-2, que fecha só em 07/12, → 08/12 (em Guarulhos, que fecha também em 08/12, → 09/12). Pedido de 07/12/2026.
  *
- * `ehDiaUtil` é o calendário do expediente (fim de semana e feriados), sem o recesso: a publicação sai no recesso
- * (18/12 no TJPR → 21/12); o que o recesso suspende é a contagem.
+ * Recesso (regra da Maria, 18/12/2026): a publicação é sempre em dia útil, e de 20/12 a 20/01 não há. O divulgado em
+ * dezembro cuja publicação cairia no recesso é publicado em 21/01: o de 18/12 (a Kurier põe 07/01, como se o recesso
+ * acabasse em 06/01) e o de 17/12 no tribunal que fechou em 18/12 (TJPR, TJTO, TRT9). O que o tribunal publica em
+ * janeiro fica no dia em que saiu (08/01 → 08/01); só a contagem espera (`inicioDoPrazo`).
+ *
+ * `ehDiaUtil` é o calendário do expediente (fim de semana e feriados), sem o recesso.
  */
 export function publicacaoComExpediente(
   dataPublicacao: string,
-  publicacao: { tribunal?: string | null; djen_orgao?: string | null },
+  publicacao: { tribunal?: string | null; djen_orgao?: string | null; data_divulgacao?: string | null },
   dias: readonly DiaDoTribunal[],
   ehDiaUtil: (iso: string) => boolean
 ): string {
-  return fatalComExpediente(dataPublicacao, expedienteDoTribunal(publicacao, dias).semExpediente, ehDiaUtil);
+  const { semExpediente } = expedienteDoTribunal(publicacao, dias);
+  const noTribunal = fatalComExpediente(dataPublicacao, semExpediente, ehDiaUtil);
+  const deDezembro = noTribunal.slice(5, 7) === "12" || publicacao.data_divulgacao?.slice(5, 7) === "12";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(noTribunal) || !noRecessoForense(noTribunal) || !deDezembro) return noTribunal;
+  return somarDiasUteis(noTribunal, 1, (iso) => ehDiaUtil(iso) && !noRecessoForense(iso) && !semExpediente[iso]);
 }
 
 /**

@@ -50,12 +50,18 @@ export function depoisDoRecesso(iso: string, ehDiaUtil: (iso: string) => boolean
 }
 
 /**
+ * Calendário do prazo. `semRecesso` é o mesmo calendário sem tirar o recesso: só o início dos dias corridos usa
+ * (`inicioDoPrazo`).
+ */
+export type CalendarioDePrazo = ((iso: string) => boolean) & { semRecesso?: (iso: string) => boolean };
+
+/**
  * Calendário para contar a data fatal: dia útil e fora do recesso forense.
  * As tarefas internas (Enviar, Revisar, Protocolar) seguem calendarioDasTarefas.
  */
-export function criarCalendarioDePrazo(feriados: Iterable<string>): (iso: string) => boolean {
+export function criarCalendarioDePrazo(feriados: Iterable<string>): CalendarioDePrazo {
   const util = criarCalendario(feriados);
-  return (iso) => util(iso) && !noRecessoForense(iso);
+  return Object.assign((iso: string) => util(iso) && !noRecessoForense(iso), { semRecesso: util });
 }
 
 function deslocar(iso: string, dias: number): string {
@@ -150,14 +156,28 @@ export function fatalPorDias(dataPublicacao: string, dias: number, ehDiaUtil: (i
 }
 
 /**
- * Data fatal em dias corridos: a contagem começa no 1º dia útil após a publicação (CPC art. 224 §3º) e conta todos
+ * O 1º dia do prazo: o dia útil seguinte à publicação, fora do recesso (CPC art. 224 §3º).
+ *
+ * Exceção (regra da Maria, 18/12/2026): em dias corridos, a publicação que sai em janeiro dentro do recesso (até 20/01)
+ * começa a contar já no dia útil seguinte, e a contagem segue pelo recesso. Publicada na sexta 08/01/2027 → segunda
+ * 11/01. Em dias úteis, a mesma publicação só começa em 21/01. A publicada em 18/12/2026, último dia útil antes do
+ * recesso, começa em 21/01 nas duas contagens.
+ */
+export function inicioDoPrazo(dataPublicacao: string, contagem: ContagemPrazo, ehDiaDePrazo: CalendarioDePrazo): string {
+  const corridosEmJaneiro = contagem === "corridos" && dataPublicacao.slice(5, 10) <= "01-20";
+  return somarDiasUteis(dataPublicacao, 1, corridosEmJaneiro ? ehDiaDePrazo.semRecesso ?? criarCalendario([]) : ehDiaDePrazo);
+}
+
+/**
+ * Data fatal em dias corridos: a contagem começa no 1º dia do prazo (`inicioDoPrazo`) e conta todos
  * os dias seguintes, inclusive os do recesso forense. Um vencimento em dia sem expediente passa para o próximo dia útil
  * (CPC art. 224 §1º); no recesso, para o 1º dia útil depois dele (21/01). Exemplo do pedido de 07/12/2026: 1001518-33
  * (TJSP), 15 dias corridos da publicação de 04/12 vencem em 23/12, no recesso → 21/01/2027 (antes o recesso suspendia a
- * contagem, e dava 25/01). Use criarCalendarioDePrazo.
+ * contagem, e dava 25/01). Publicada em 08/01/2027: 5 dias vencem no recesso → 21/01; 30 dias → 10/02.
+ * Use criarCalendarioDePrazo.
  */
-export function fatalPorDiasCorridos(dataPublicacao: string, dias: number, ehDiaDePrazo: (iso: string) => boolean): string {
-  const vencimento = deslocar(somarDiasUteis(dataPublicacao, 1, ehDiaDePrazo), dias - 1);
+export function fatalPorDiasCorridos(dataPublicacao: string, dias: number, ehDiaDePrazo: CalendarioDePrazo): string {
+  const vencimento = deslocar(inicioDoPrazo(dataPublicacao, "corridos", ehDiaDePrazo), dias - 1);
   return ehDiaDePrazo(vencimento) ? vencimento : somarDiasUteis(vencimento, 1, ehDiaDePrazo);
 }
 
@@ -166,7 +186,7 @@ export function fatalPorContagem(
   dataPublicacao: string,
   dias: number,
   contagem: ContagemPrazo,
-  ehDiaDePrazo: (iso: string) => boolean
+  ehDiaDePrazo: CalendarioDePrazo
 ): string {
   return contagem === "corridos" ? fatalPorDiasCorridos(dataPublicacao, dias, ehDiaDePrazo) : fatalPorDias(dataPublicacao, dias, ehDiaDePrazo);
 }

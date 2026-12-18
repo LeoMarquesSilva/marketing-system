@@ -39,8 +39,35 @@ describe("data de publicação no dia sem expediente do tribunal (pedido de 07/1
     expect(publicacao("2026-12-08", "TRT3")).toBe("2026-12-09");
   });
 
-  it("o recesso não empurra a publicação (só a contagem): 18/12 no TJPR vai para 21/12", () => {
-    expect(publicacao("2026-12-18", "TJPR")).toBe("2026-12-21");
+  describe("no recesso (regra da Maria, 18/12/2026)", () => {
+    const divulgada = (data_divulgacao: string | null, data: string, tribunal: string) =>
+      publicacaoComExpediente(data, { tribunal, djen_orgao: null, data_divulgacao }, DIAS_DOS_TRIBUNAIS, criarCalendario(["2027-01-01"]));
+
+    it("divulgada em 18/12: a Kurier põe 07/01, e a publicação é 21/01", () => {
+      for (const tribunal of ["TRT2", "TRT3", "TST", "TJSP", "STJ"]) expect(divulgada("2026-12-18", "2027-01-07", tribunal)).toBe("2027-01-21");
+      // O resto de dezembro também, e sem a regra dos dias dos tribunais.
+      expect(divulgada("2026-12-22", "2027-01-07", "TJSP")).toBe("2027-01-21");
+      expect(publicacaoComExpediente("2027-01-07", { tribunal: "TJSP", data_divulgacao: "2026-12-18" }, [], criarCalendario([]))).toBe("2027-01-21");
+    });
+
+    it("divulgada em 17/12: 18/12 onde houve expediente, 21/01 onde o tribunal fechou", () => {
+      expect(divulgada("2026-12-17", "2026-12-18", "TJSP")).toBe("2026-12-18");
+      for (const tribunal of ["TJPR", "TJTO", "TRT9"]) expect(divulgada("2026-12-17", "2026-12-18", tribunal)).toBe("2027-01-21");
+      // Sem a data da divulgação (texto colado), a de dezembro também passa.
+      expect(divulgada(null, "2026-12-18", "TJPR")).toBe("2027-01-21");
+    });
+
+    it("publicada em janeiro fica no dia em que saiu", () => {
+      expect(divulgada("2027-01-07", "2027-01-08", "TJSP")).toBe("2027-01-08");
+      expect(divulgada("2027-01-05", "2027-01-07", "TRT2")).toBe("2027-01-07");
+      expect(divulgada(null, "2027-01-08", "TJSP")).toBe("2027-01-08");
+      expect(divulgada("2027-01-20", "2027-01-21", "TJSP")).toBe("2027-01-21");
+    });
+
+    it("21/01 sem expediente no tribunal: o próximo dia útil", () => {
+      const dias = [{ dia: "2027-01-21", tribunais: ["TJXX"], expediente: false, motivo: "Ponto facultativo" }];
+      expect(publicacaoComExpediente("2027-01-07", { tribunal: "TJXX", data_divulgacao: "2026-12-18" }, dias, criarCalendario([]))).toBe("2027-01-22");
+    });
   });
 });
 

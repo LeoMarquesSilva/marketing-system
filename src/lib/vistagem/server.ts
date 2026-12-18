@@ -284,18 +284,18 @@ async function principaisPorComunicacao(db: SupabaseClient, ids: number[], arqui
 
 /**
  * A data de publicação de cada uma no tribunal (`publicacaoComExpediente`): a Kurier não olha os dias sem expediente
- * de Vistagem › Configurações › Feriados. Sem a base de feriados do SIOE, vale o calendário com os nacionais: só
- * decide o dia útil seguinte a um dia sem expediente.
+ * de Vistagem › Configurações › Feriados nem o recesso até 20/01 (o divulgado em 18/12 vem com 07/01, e a publicação é
+ * 21/01). Sem a base de feriados do SIOE, vale o calendário com os nacionais: só decide o dia útil seguinte.
  */
 async function comDataNoTribunal(publicacoes: PublicacaoCapturada[]): Promise<PublicacaoCapturada[]> {
   const { diasDosTribunais } = await lerConfiguracoes();
-  if (!diasDosTribunais.length) return publicacoes;
   const anoAtual = new Date().getUTCFullYear();
   const feriados = await carregarFeriados().catch(() => [anoAtual, anoAtual + 1].flatMap(feriadosNacionais));
   const ehDiaUtil = criarCalendario(feriados);
   return publicacoes.map((p) => {
     if (!p.dataPublicacao) return p;
-    const data = publicacaoComExpediente(p.dataPublicacao, { tribunal: p.tribunal.sigla, djen_orgao: p.djen?.orgao ?? null }, diasDosTribunais, ehDiaUtil);
+    const onde = { tribunal: p.tribunal.sigla, djen_orgao: p.djen?.orgao ?? null, data_divulgacao: p.dataDivulgacao };
+    const data = publicacaoComExpediente(p.dataPublicacao, onde, diasDosTribunais, ehDiaUtil);
     return data === p.dataPublicacao ? p : { ...p, dataPublicacao: data };
   });
 }

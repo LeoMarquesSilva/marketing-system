@@ -6,7 +6,7 @@
  */
 
 import { MAX_OBSERVACAO } from "@/lib/vistagem/agendamento";
-import { datasDoPrazo, fatalPorContagem, noRecessoForense, somarDiasUteis, ROTULO_CONTAGEM, type ContagemPrazo } from "@/lib/vistagem/dias-uteis";
+import { datasDoPrazo, fatalPorContagem, inicioDoPrazo, noRecessoForense, somarDiasUteis, ROTULO_CONTAGEM, type CalendarioDePrazo, type ContagemPrazo } from "@/lib/vistagem/dias-uteis";
 import type { CadeiaDoPrazo } from "@/lib/vistagem/fluxo-vios";
 
 export type SituacaoPrazo = "sugerido" | "aceito" | "recusado" | "cumprido" | "perdido" | "cancelado";
@@ -51,7 +51,7 @@ export interface EntradaDoCalculo {
   dias: number;
   contagem: ContagemPrazo;
   /** Calendário da contagem no tribunal (`calendarioDoPrazoNoTribunal`): dia útil, fora do recesso e com expediente. */
-  ehDiaDePrazo: (iso: string) => boolean;
+  ehDiaDePrazo: CalendarioDePrazo;
   /** Calendário do expediente do escritório (`criarCalendario`): as tarefas internas (Enviar, Revisar, Protocolar). */
   ehDiaUtil: (iso: string) => boolean;
   /** Nome dos feriados (AAAA-MM-DD → nome), para a memória do cálculo. */
@@ -104,7 +104,7 @@ export function faixaDoPrazo(fatal: string, hoje: string, ehDiaUtil: (iso: strin
 export function calcularPrazo(entrada: EntradaDoCalculo): PrazoCalculado {
   const { dataIntimacao, dias, contagem, ehDiaDePrazo, ehDiaUtil, cadeia, hoje } = entrada;
   const fatal = fatalPorContagem(dataIntimacao, dias, contagem, ehDiaDePrazo);
-  const inicio = somarDiasUteis(dataIntimacao, 1, ehDiaDePrazo);
+  const inicio = inicioDoPrazo(dataIntimacao, contagem, ehDiaDePrazo);
   const datas = datasDoPrazo(fatal, ehDiaUtil, cadeia, hoje);
 
   const naoContaram: DiaQueNaoContou[] = [];

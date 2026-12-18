@@ -7,6 +7,7 @@ import {
   fatalPorContagem,
   fatalPorDias,
   fatalPorDiasCorridos,
+  inicioDoPrazo,
   feriadosNacionais,
   noRecessoForense,
   nomesDosFeriadosNacionais,
@@ -144,6 +145,30 @@ describe("dias corridos", () => {
     expect(fatalPorDiasCorridos("2026-12-01", 60, contaPrazo)).toBe("2027-02-01");
     // publicada no recesso: começa em 21/01/2027
     expect(fatalPorDiasCorridos("2026-12-22", 5, contaPrazo)).toBe("2027-01-25");
+  });
+
+  it("publicada em janeiro, no recesso: conta logo, e só o vencimento no recesso vai para 21/01 (regra da Maria, 18/12/2026)", () => {
+    // sexta 08/01/2027 → começa na segunda 11/01
+    expect(inicioDoPrazo("2027-01-08", "corridos", contaPrazo)).toBe("2027-01-11");
+    expect(inicioDoPrazo("2027-01-08", "uteis", contaPrazo)).toBe("2027-01-21");
+    expect(fatalPorDiasCorridos("2027-01-08", 5, contaPrazo)).toBe("2027-01-21");
+    expect(fatalPorDiasCorridos("2027-01-08", 15, contaPrazo)).toBe("2027-01-25");
+    // 11/01 + 29 = 09/02, Carnaval → 10/02
+    expect(fatalPorDiasCorridos("2027-01-08", 30, contaPrazo)).toBe("2027-02-10");
+    expect(fatalPorContagem("2027-01-08", 5, "uteis", contaPrazo)).toBe("2027-01-27");
+    // calendário sem `semRecesso`: vale o fim de semana
+    expect(fatalPorDiasCorridos("2027-01-08", 15, (iso) => contaPrazo(iso))).toBe("2027-01-25");
+  });
+
+  it("publicada em 17/12 começa em 18/12; em 18/12, o dia útil seguinte é 21/01 (Maria, 18/12/2026)", () => {
+    expect(inicioDoPrazo("2026-12-17", "corridos", contaPrazo)).toBe("2026-12-18");
+    expect(fatalPorDiasCorridos("2026-12-17", 5, contaPrazo)).toBe("2027-01-21");
+    expect(inicioDoPrazo("2026-12-18", "corridos", contaPrazo)).toBe("2027-01-21");
+    expect(fatalPorDiasCorridos("2026-12-18", 5, contaPrazo)).toBe("2027-01-25");
+    expect(fatalPorDiasCorridos("2026-12-18", 10, contaPrazo)).toBe("2027-02-01");
+    // Divulgada em 18/12: publicação 21/01, conta de 22/01 nas duas contagens.
+    expect(fatalPorDiasCorridos("2027-01-21", 5, contaPrazo)).toBe("2027-01-26");
+    expect(fatalPorContagem("2027-01-21", 5, "uteis", contaPrazo)).toBe("2027-01-28");
   });
 
   it("fatalPorContagem escolhe a contagem", () => {

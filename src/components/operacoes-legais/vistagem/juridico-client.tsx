@@ -95,6 +95,7 @@ import {
   dataDaTarefaSemPrazo,
   datasDoPrazo,
   fatalPorContagem,
+  inicioDoPrazo,
   noRecessoForense,
   somarDiasUteis,
   type ContagemPrazo,
@@ -1559,7 +1560,7 @@ export function EditorVistagem({
     },
     {
       rotulo: "Início do prazo",
-      data: publicacao.dataPublicacao ? somarDiasUteis(publicacao.dataPublicacao, 1, contaPrazo) : null,
+      data: publicacao.dataPublicacao ? inicioDoPrazo(publicacao.dataPublicacao, contagemPadrao, contaPrazo) : null,
       dica: "1º dia útil após a publicação: os dias do prazo contam a partir daqui.",
     },
     { rotulo: fatais.length > 1 ? "1ª fatal" : "Fatal", data: fatais[0] ?? null, tom: "perigo" as const },
