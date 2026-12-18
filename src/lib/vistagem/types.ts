@@ -305,7 +305,7 @@ export interface TarefaPrevista {
    * antes da fatal); "dia_util", a Ciência dos Agendamentos que cairia num dia sem expediente vai no dia útil seguinte;
    * "embargos", o Embargos de Declaração que o recurso cria conta da publicação (`datasDoEmbargos`); "recurso", o
    * Recurso Ordinário que a Sentença cria também, fora do recesso (`datasDoRecursoDoFluxo`); "recesso", a tarefa não
-   * cai de 20/12 a 06/01, que conta como feriado (`calendarioDasTarefas`); "vistagem", a que o VIOS contaria do dia do
+   * cai de 20/12 a 04/01, que conta como feriado (`calendarioDasTarefas`); "vistagem", a que o VIOS contaria do dia do
    * lançamento fica na data vista na vistagem (`primeiroDiaNaVistagem`).
    */
   ajustada?: "fatal" | "hoje" | "antecipada" | "adiada" | "dia_util" | "embargos" | "recurso" | "recesso" | "vistagem";

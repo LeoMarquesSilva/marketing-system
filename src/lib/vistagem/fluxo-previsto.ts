@@ -234,7 +234,7 @@ function dataPelaRegra(regra: NonNullable<TarefaDoFluxo["regra"]>, dataDoPai: st
  * E pedidos de 11/12/2026:
  * - o RECURSO ORDINÁRIO que a SENTENÇA cria também conta da publicação, fora do recesso (`datasDoRecursoDoFluxo`);
  * - o Revisar e o Protocolar da HABILITAÇÃO PROCESSUAL ficam como o VIOS cria (`pessoasDoFluxoDaTarefaDeCima`).
- * E a regra geral do recesso (pedido de 16/12/2026): de 20/12 a 06/01 conta como feriado em toda tarefa do fluxo
+ * E a regra geral do recesso (pedido de 16/12/2026): de 20/12 a 04/01 conta como feriado em toda tarefa do fluxo
  * (`calendarioDasTarefas`). O VIOS aceita tarefa nesses dias: o robô grava a data nova (`ajustada: "recesso"`).
  *
  * Vale a data vista na vistagem (pedido de 16/12/2026): com `diaDaVistagem`, a tarefa que o VIOS conta do dia do
@@ -441,7 +441,7 @@ export const ROTULO_AJUSTE: Record<MotivoDoAjuste, string> = {
   dia_util: "o VIOS daria num dia sem expediente: vai no dia útil seguinte",
   embargos: "conta da publicação (5 dias no calendário do tribunal), não da data do recurso",
   recurso: "conta da publicação (prazo legal no calendário do tribunal, fora do recesso), não da data da tarefa",
-  recesso: "fora do recesso (20/12 a 06/01 conta como feriado)",
+  recesso: "fora do recesso (20/12 a 04/01 conta como feriado)",
   vistagem: "data vista na vistagem: não conta do dia do envio",
 };
 

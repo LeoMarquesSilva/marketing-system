@@ -300,8 +300,8 @@ export const REGRAS_DA_ESTEIRA: EtapaDocumentada[] = [
       {
         id: "recesso-tarefas",
         titulo: "Tarefas no recesso",
-        quando: "uma data de tarefa que o sistema calcula cair entre 20/12 e 06/01",
-        entao: "esses dias contam como feriado: a conta para a frente vai para 07/01 em diante, e a conta para trás, para antes de 20/12. Vale para Enviar, Revisar, Protocolar, as tarefas do fluxo e a Ciência. A data escolhida à mão vale como está.",
+        quando: "uma data de tarefa que o sistema calcula cair entre 20/12 e 04/01",
+        entao: "esses dias contam como feriado: a conta para a frente vai para 05/01 em diante, quando o escritório volta, e a conta para trás, para antes de 20/12. Vale para Enviar, Revisar, Protocolar, as tarefas do fluxo e a Ciência. A data escolhida à mão vale como está.",
         origem: "codigo",
       },
       {

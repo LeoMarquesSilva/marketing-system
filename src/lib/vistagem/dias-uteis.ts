@@ -27,24 +27,28 @@ export function noRecessoForense(iso: string): boolean {
   return mesDia >= "12-20" || mesDia <= "01-20";
 }
 
-/** Recesso de fim de ano do escritório (no VIOS, Agenda › Feriados › "Recesso Forense"): de 20/12 a 06/01. */
+/**
+ * Recesso de fim de ano do escritório: de 20/12 a 04/01, com a volta em 05/01 (Férias › Recesso: 21/12/2026 a
+ * 04/01/2027). Até 18/12/2026 ia a 06/01, o "Recesso Forense" do VIOS, e a equipe trocava à mão a CIÊNCIA NF de 07/01
+ * para 05/01.
+ */
 export function noRecessoDeFimDeAno(iso: string): boolean {
   const mesDia = iso.slice(5, 10);
-  return mesDia >= "12-20" || mesDia <= "01-06";
+  return mesDia >= "12-20" || mesDia <= "01-04";
 }
 
 /**
  * Regra geral do recesso (pedido de 16/12/2026): em toda data de tarefa que o Orquestra calcula sozinho, de 20/12 a
- * 06/01 conta como feriado. Vale para o Enviar, o Revisar e o Protocolar, para as tarefas que o fluxo cria e para as
+ * 04/01 conta como feriado. Vale para o Enviar, o Revisar e o Protocolar, para as tarefas que o fluxo cria e para as
  * datas que o tipo já traz (Ciência NF, Verificar Renúncia, cadastro da pasta nova). Antes só a data fatal pulava o
- * recesso: a audiência lançada em 16/12 (0014458-18) dava o Protocolar da Habilitação em 21/12; agora, 07/01. A data
+ * recesso: a audiência lançada em 16/12 (0014458-18) dava o Protocolar da Habilitação em 21/12; agora, 05/01. A data
  * que alguém escolhe à mão vale como está. A fatal tem o calendário dela (criarCalendarioDePrazo, até 20/01).
  */
 export function calendarioDasTarefas(ehDiaUtil: (iso: string) => boolean): (iso: string) => boolean {
   return (iso) => ehDiaUtil(iso) && !noRecessoDeFimDeAno(iso);
 }
 
-/** O próprio dia ou, no recesso de fim de ano, o 1º dia útil depois dele (07/01). */
+/** O próprio dia ou, no recesso de fim de ano, o 1º dia útil depois dele (05/01). */
 export function depoisDoRecesso(iso: string, ehDiaUtil: (iso: string) => boolean): string {
   return noRecessoDeFimDeAno(iso) ? somarDiasUteis(iso, 1, calendarioDasTarefas(ehDiaUtil)) : iso;
 }
@@ -227,7 +231,7 @@ export interface DatasDoPrazo {
  * fica 1 dia útil antes da fatal (ou hoje, se não houver tempo) e o Revisar, na conta do fluxo, sem passar do
  * Protocolar (`ajustada`).
  *
- * O recesso de fim de ano conta como feriado (`calendarioDasTarefas`): a fatal em 07/01 dá o Enviar em 16/12. Só fica
+ * O recesso de fim de ano conta como feriado (`calendarioDasTarefas`): a fatal em 05/01 dá o Enviar em 16/12. Só fica
  * tarefa no recesso quando o prazo curto vence dentro dele ou logo depois e não há dia antes.
  */
 export function datasDoPrazo(
@@ -237,7 +241,7 @@ export function datasDoPrazo(
   hoje: string | null = null
 ): DatasDoPrazo {
   const ehDiaUtil = calendarioDasTarefas(ehDiaDeExpediente);
-  // Vistada no recesso: o Enviar vai para a volta (07/01), se ainda couber antes da fatal.
+  // Vistada no recesso: o Enviar vai para a volta (05/01), se ainda couber antes da fatal.
   const volta = hoje ? depoisDoRecesso(hoje, ehDiaDeExpediente) : null;
   const primeiroDia = volta && volta < fatal ? volta : hoje;
   const naoAntesDeHoje = (iso: string) => (primeiroDia && iso < primeiroDia ? primeiroDia : iso);

@@ -738,7 +738,7 @@ describe("pedidos de 11/12/2026: Recurso Ordinário fora do recesso e Habilitaç
     expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO")).toMatchObject({ data: "2026-12-15", dataVios: "2026-12-15" });
     expect(porCaminho(previstas, "EMBARGOS DE DECLARAÇÃO", "3. PROTOCOLAR")?.data).toBe("2026-12-17");
     // Nenhuma tarefa no recesso, e o robô grava as três datas do Recurso Ordinário sem o jurídico mexer.
-    expect(previstas.filter((tarefa) => tarefa.data && tarefa.data >= "2026-12-20" && tarefa.data <= "2027-01-06")).toEqual([]);
+    expect(previstas.filter((tarefa) => tarefa.data && tarefa.data >= "2026-12-20" && tarefa.data <= "2027-01-04")).toEqual([]);
     expect(diferentesDoVios(previstas)).toEqual([
       { caminho: ["RECURSO ORDINÁRIO"], data: "2027-01-20" },
       { caminho: ["RECURSO ORDINÁRIO", "2. REVISAR"], data: "2027-01-21" },
