@@ -4,6 +4,7 @@ import { hojeEmBrasilia, somarDias } from "@/lib/audiencias/agenda";
 import { loadEhDiaUtil } from "@/lib/ops-planner/business-days-server";
 import { pessoasPorNome } from "@/lib/vistagem/pessoas-server";
 import { sama } from "@/lib/vistagem/sama";
+import { lerDeNovoSeCortada } from "./leitura-cortada";
 import { AREAS_DA_INSOLVENCIA, PROTOCOLAR, cisAnteriores, herdar, linhaDoVios, montarListas, mudouNoVios, precisaConferir, type PreenchimentoAnterior, type TarefaVios } from "./montar";
 import { GestaoPrazosError, db, exigirQueAcompanha, falhou, type Ator } from "./server";
 import {
@@ -38,7 +39,10 @@ export async function tarefasPorCi(cis: string[]): Promise<TarefaVios[]> {
 
 async function protocolaresDoVios(dia: string): Promise<TarefaVios[]> {
   const consulta = () => sama().from("vios_tarefas").select(COLUNAS_VIOS).eq("tarefa", PROTOCOLAR).in("area_do_processo", [...AREAS_DA_INSOLVENCIA]);
-  const [doDia, vencidos] = await Promise.all([consulta().eq("data_para_conclusao", dia), consulta().lt("data_para_conclusao", dia).eq("vios_status", "Aberta")]);
+  const [doDia, vencidos] = await Promise.all([
+    lerDeNovoSeCortada(() => consulta().eq("data_para_conclusao", dia), "prazos do dia"),
+    lerDeNovoSeCortada(() => consulta().lt("data_para_conclusao", dia).eq("vios_status", "Aberta"), "prazos vencidos"),
+  ]);
   if (doDia.error) falhou("ler os prazos do VIOS", doDia.error);
   if (vencidos.error) falhou("ler os prazos do VIOS", vencidos.error);
   return [...doDia.data, ...vencidos.data] as TarefaVios[];
