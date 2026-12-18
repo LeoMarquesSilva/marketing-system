@@ -31,6 +31,8 @@ const SISTEMA_PADRAO: Record<string, SistemaTribunal> = {
   TJRN: "pje", TJDFT: "pje", TJPB: "pje", TJRO: "pje", TJRR: "pje", TJAP: "pje",
   // TJRJ: todo processo cível novo vai para o eproc desde maio de 2026 (página "Sistemas Judiciais" do tribunal).
   TJRJ: "eproc",
+  // Justiça do Trabalho: os 24 TRTs usam o PJe-JT.
+  ...Object.fromEntries(Array.from({ length: 24 }, (_, i) => [`TRT${i + 1}`, "pje" as const])),
 };
 
 /**
@@ -54,7 +56,7 @@ export const CONECTORES_DISPONIVEIS: Partial<Record<SistemaTribunal, string[]>> 
   esaj: ["TJSP", "TJCE", "TJAL", "TJMS"],
   eproc: ["TJSP", "TJRJ"],
   dcp: ["TJRJ"],
-  pje: ["TJRJ"],
+  pje: ["TJRJ", "TRT2"],
 };
 
 export function digitosDoCnj(cnj: string | null | undefined): string | null {
@@ -67,7 +69,7 @@ export function mascararCnj(digitos: string): string {
   return `${digitos.slice(0, 7)}-${digitos.slice(7, 9)}.${digitos.slice(9, 13)}.${digitos.slice(13, 14)}.${digitos.slice(14, 16)}.${digitos.slice(16, 20)}`;
 }
 
-/** Sigla do tribunal pelo J.TR do CNJ. Só a justiça estadual (J = 8) tem robô previsto por enquanto. */
+/** Sigla do tribunal pelo J.TR do CNJ: TJ (J = 8), TRT (J = 5) e TRF (J = 4). */
 export function tribunalDoCnj(cnj: string | null | undefined): string | null {
   const digitos = digitosDoCnj(cnj);
   if (!digitos) return null;
