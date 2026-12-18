@@ -5,8 +5,11 @@ import {
   isOwnStorageUrl,
   isShareToken,
   normalizeShareLabel,
+  normalizeShareMessage,
+  SHARE_MESSAGE_MAX,
   shareExpiresAt,
   shareImageUrl,
+  shareMessageParagraphs,
   shareStatus,
   splitIntoParts,
 } from "@/lib/event-photos/share";
@@ -54,6 +57,28 @@ describe("shareExpiresAt", () => {
   it("valor fora das opções cai no padrão de 90 dias", () => {
     expect(shareExpiresAt(7, NOW)).toBe("2027-02-11T12:00:00.000Z");
     expect(shareExpiresAt(undefined, NOW)).toBe("2027-02-11T12:00:00.000Z");
+  });
+});
+
+describe("normalizeShareMessage", () => {
+  it("mantém os parágrafos e tira o espaço sobrando", () => {
+    expect(normalizeShareMessage("  Obrigado   por vir ", " Primeiro.\r\n\r\n\r\n  Segundo \n linha  dois. \n\n")).toEqual({
+      title: "Obrigado por vir",
+      body: "Primeiro.\n\nSegundo\nlinha dois.",
+    });
+  });
+  it("vazia = sem mensagem; título é opcional", () => {
+    expect(normalizeShareMessage("", "  \n ")).toBeNull();
+    expect(normalizeShareMessage(undefined, undefined)).toBeNull();
+    expect(normalizeShareMessage("", "Só o texto")).toEqual({ title: null, body: "Só o texto" });
+  });
+  it("recusa título sem texto e textos acima do limite", () => {
+    expect(normalizeShareMessage("Obrigado", "")).toBeUndefined();
+    expect(normalizeShareMessage("x".repeat(81), "ok")).toBeUndefined();
+    expect(normalizeShareMessage("", "x".repeat(SHARE_MESSAGE_MAX + 1))).toBeUndefined();
+  });
+  it("separa em parágrafos para a página", () => {
+    expect(shareMessageParagraphs("Um.\n\nDois.")).toEqual(["Um.", "Dois."]);
   });
 });
 

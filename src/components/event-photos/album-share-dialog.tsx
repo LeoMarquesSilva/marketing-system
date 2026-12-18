@@ -10,6 +10,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  MessageSquareText,
   ShieldCheck,
   Unlink,
 } from "lucide-react";
@@ -17,8 +18,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { createAlbumShare, fetchAlbumShares, searchShareLogos, updateAlbumShare } from "@/lib/event-photos/api";
-import { SHARE_DEFAULT_EXPIRY_DAYS, SHARE_EXPIRY_OPTIONS, shareStatus } from "@/lib/event-photos/share";
+import {
+  SHARE_DEFAULT_EXPIRY_DAYS,
+  SHARE_EXPIRY_OPTIONS,
+  SHARE_MESSAGE_MAX,
+  SHARE_MESSAGE_TITLE_MAX,
+  normalizeShareMessage,
+  shareStatus,
+} from "@/lib/event-photos/share";
 import type { EventPhotoShare } from "@/lib/event-photos/types";
 import { cn } from "@/lib/utils";
 
@@ -53,6 +62,47 @@ function LogoBox({ url, size = "md" }: { url: string | null; size?: "sm" | "md" 
   );
 }
 
+interface MessageDraft {
+  title: string;
+  body: string;
+}
+
+const EMPTY_MESSAGE: MessageDraft = { title: "", body: "" };
+
+/** Título e texto do recado ao convidado (agradecimento pela presença etc.). */
+function MessageFields({ idPrefix, value, onChange }: { idPrefix: string; value: MessageDraft; onChange: (next: MessageDraft) => void }) {
+  return (
+    <div className="grid gap-2">
+      <Label htmlFor={`${idPrefix}-titulo`} className="text-xs font-semibold text-[#456370]">
+        Mensagem ao convidado (opcional)
+      </Label>
+      <Input
+        id={`${idPrefix}-titulo`}
+        value={value.title}
+        maxLength={SHARE_MESSAGE_TITLE_MAX}
+        placeholder="Título. Ex.: Obrigado por celebrar conosco"
+        onChange={(event) => onChange({ ...value, title: event.target.value })}
+        className="bg-white"
+      />
+      <Textarea
+        aria-label="Texto da mensagem"
+        value={value.body}
+        maxLength={SHARE_MESSAGE_MAX}
+        rows={6}
+        placeholder="Escreva o texto. Uma linha em branco separa os parágrafos."
+        onChange={(event) => onChange({ ...value, body: event.target.value })}
+        className="bg-white"
+      />
+      <p className="flex justify-between gap-3 text-[11px] text-[#6b8590]">
+        <span>Aparece na página do convidado, entre a capa e as fotos.</span>
+        <span className="tabular-nums">
+          {value.body.length}/{SHARE_MESSAGE_MAX}
+        </span>
+      </p>
+    </div>
+  );
+}
+
 const STATUS_CHIP: Record<ReturnType<typeof shareStatus>, { label: string; className: string }> = {
   active: { label: "Ativo", className: "bg-[#e3f4ea] text-[#22603f]" },
   expired: { label: "Vencido", className: "bg-[#f4efe3] text-[#7a5a1f]" },
@@ -72,15 +122,18 @@ function ShareRow({
   const [confirmRevoke, setConfirmRevoke] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Rascunho da mensagem enquanto edita; null = fechado. */
+  const [draft, setDraft] = useState<MessageDraft | null>(null);
   const status = shareStatus(share);
   const chip = STATUS_CHIP[status];
 
-  const patch = async (body: { revoke?: true; allowDownload?: boolean }) => {
+  const patch = async (body: { revoke?: true; allowDownload?: boolean; messageTitle?: string; message?: string }) => {
     setBusy(true);
     setError(null);
     try {
       onChange(await updateAlbumShare(share.id, body));
       setConfirmRevoke(false);
+      setDraft(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erro ao atualizar o link.");
     } finally {
@@ -160,6 +213,18 @@ function ShareRow({
             {share.allowDownload ? <EyeOff className="h-4 w-4" /> : <Download className="h-4 w-4" />}
             {share.allowDownload ? "Bloquear download" : "Liberar download"}
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="gap-1.5"
+            disabled={busy}
+            aria-expanded={draft !== null}
+            onClick={() => setDraft(draft ? null : { title: share.message?.title ?? "", body: share.message?.body ?? "" })}
+          >
+            <MessageSquareText className="h-4 w-4" />
+            {share.message ? "Editar mensagem" : "Escrever mensagem"}
+          </Button>
           {confirmRevoke ? (
             <span className="ml-auto inline-flex items-center gap-2 text-xs text-[#7a2d2d]">
               Desativar? O link para de funcionar na hora.
@@ -182,6 +247,26 @@ function ShareRow({
               Desativar
             </Button>
           )}
+        </div>
+      )}
+      {status === "active" && draft && (
+        <div className="mt-3 rounded-lg bg-[#f7fbfc] p-3 ring-1 ring-[#dbe8eb]">
+          <MessageFields idPrefix={`share-${share.id}`} value={draft} onChange={setDraft} />
+          <div className="mt-3 flex justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 bg-[#347796] text-white hover:bg-[#285f7a]"
+              disabled={busy || normalizeShareMessage(draft.title, draft.body) === undefined}
+              onClick={() => void patch({ messageTitle: draft.title, message: draft.body })}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              Salvar mensagem
+            </Button>
+          </div>
         </div>
       )}
       {error && <p className="mt-2 text-xs text-destructive">{error}</p>}
@@ -212,6 +297,7 @@ export function AlbumShareDialog({
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [expiry, setExpiry] = useState<number | null>(SHARE_DEFAULT_EXPIRY_DAYS);
   const [allowDownload, setAllowDownload] = useState(true);
+  const [message, setMessage] = useState<MessageDraft>(EMPTY_MESSAGE);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [newId, setNewId] = useState<string | null>(null);
@@ -252,10 +338,18 @@ export function AlbumShareDialog({
     setCreating(true);
     setCreateError(null);
     try {
-      const share = await createAlbumShare(albumId, { label, logoUrl, allowDownload, expiresInDays: expiry });
+      const share = await createAlbumShare(albumId, {
+        label,
+        logoUrl,
+        messageTitle: message.title,
+        message: message.body,
+        allowDownload,
+        expiresInDays: expiry,
+      });
       setShares((prev) => [share, ...(prev ?? [])]);
       setNewId(share.id);
       setLabel("");
+      setMessage(EMPTY_MESSAGE);
       setLogos([]);
       setLogoUrl(null);
       logoPicked.current = false;
@@ -352,6 +446,8 @@ export function AlbumShareDialog({
                 </div>
               )}
 
+              <MessageFields idPrefix="share-new" value={message} onChange={setMessage} />
+
               <div>
                 <p className="text-xs font-semibold text-[#456370]">Validade</p>
                 <div className="mt-1.5 inline-flex flex-wrap gap-1 rounded-lg bg-white p-1 ring-1 ring-[#dbe8eb]">
@@ -388,7 +484,9 @@ export function AlbumShareDialog({
                 <Button
                   type="button"
                   className="gap-1.5 bg-[#347796] text-white hover:bg-[#285f7a]"
-                  disabled={creating || label.trim().length === 0}
+                  disabled={
+                    creating || label.trim().length === 0 || normalizeShareMessage(message.title, message.body) === undefined
+                  }
                   onClick={() => void create()}
                 >
                   {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Link2 className="h-4 w-4" />}

@@ -1,3 +1,5 @@
+import type { ShareMessage } from "@/lib/event-photos/share";
+
 export interface EventPhotoAlbum {
   id: string;
   slug: string;
@@ -40,6 +42,7 @@ export interface EventPhotoShare {
   url: string;
   label: string;
   logoUrl: string | null;
+  message: ShareMessage | null;
   allowDownload: boolean;
   expiresAt: string | null;
   revokedAt: string | null;
@@ -65,6 +68,8 @@ export interface PublicGallery {
   token: string;
   label: string;
   logoUrl: string | null;
+  /** Agradecimento ou recado, entre a capa e as fotos. */
+  message: ShareMessage | null;
   allowDownload: boolean;
   expiresAt: string | null;
   album: {
@@ -74,7 +79,14 @@ export interface PublicGallery {
     eventDate: string | null;
     location: string | null;
   };
-  cover: { url: string; shareImageUrl: string } | null;
+  cover: {
+    url: string;
+    shareImageUrl: string;
+    /** Altura da foto que fica visível (0 = topo, 100 = base). */
+    focusY: number;
+    /** Foto deitada: no celular aparece inteira na largura, em vez de cortada dos lados. */
+    landscape: boolean;
+  } | null;
   photos: PublicGalleryPhoto[];
 }
 

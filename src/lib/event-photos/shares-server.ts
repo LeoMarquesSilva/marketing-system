@@ -15,16 +15,20 @@ import {
   isOwnStorageUrl,
   isShareToken,
   normalizeShareLabel,
+  normalizeShareMessage,
+  SHARE_MESSAGE_MAX,
+  SHARE_MESSAGE_TITLE_MAX,
   shareExpiresAt,
   shareImageUrl,
   shareStatus,
+  type ShareMessage,
 } from "@/lib/event-photos/share";
 import type { EventPhotoShare, PublicGallery, PublicGalleryPhoto } from "@/lib/event-photos/types";
 
 type Actor = Awaited<ReturnType<typeof resolveAppUser>>;
 
 const SHARE_SELECT =
-  "id, album_id, token, label, logo_url, allow_download, expires_at, revoked_at, open_count, last_opened_at, created_at, " +
+  "id, album_id, token, label, logo_url, message_title, message, allow_download, expires_at, revoked_at, open_count, last_opened_at, created_at, " +
   "creator:users!event_photo_album_shares_created_by_fkey(name)";
 
 interface ShareRow {
@@ -33,6 +37,8 @@ interface ShareRow {
   token: string;
   label: string;
   logo_url: string | null;
+  message_title: string | null;
+  message: string | null;
   allow_download: boolean;
   expires_at: string | null;
   revoked_at: string | null;
@@ -46,6 +52,18 @@ function supabaseUrl(): string {
   return (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/$/, "");
 }
 
+function mapMessage(row: { message_title: string | null; message: string | null }): ShareMessage | null {
+  return row.message ? { title: row.message_title, body: row.message } : null;
+}
+
+function messageColumns(rawTitle: unknown, rawBody: unknown): { message_title: string | null; message: string | null } {
+  const message = normalizeShareMessage(rawTitle, rawBody);
+  if (message === undefined) {
+    throw new PhotoHttpError(400, `Escreva a mensagem (até ${SHARE_MESSAGE_MAX} caracteres) e um título de até ${SHARE_MESSAGE_TITLE_MAX}.`);
+  }
+  return { message_title: message?.title ?? null, message: message?.body ?? null };
+}
+
 function mapShare(row: ShareRow): EventPhotoShare {
   return {
     id: row.id,
@@ -54,6 +72,7 @@ function mapShare(row: ShareRow): EventPhotoShare {
     url: galleryUrl(row.token),
     label: row.label,
     logoUrl: row.logo_url,
+    message: mapMessage(row),
     allowDownload: row.allow_download,
     expiresAt: row.expires_at,
     revokedAt: row.revoked_at,
@@ -92,7 +111,14 @@ export async function listAlbumShares(actor: Actor, albumId: string): Promise<Ev
 export async function createAlbumShare(
   actor: Actor,
   albumId: string,
-  input: { label?: unknown; logoUrl?: unknown; allowDownload?: unknown; expiresInDays?: unknown }
+  input: {
+    label?: unknown;
+    logoUrl?: unknown;
+    messageTitle?: unknown;
+    message?: unknown;
+    allowDownload?: unknown;
+    expiresInDays?: unknown;
+  }
 ): Promise<EventPhotoShare> {
   assertManager(actor);
   await requireAlbumId(albumId);
@@ -108,6 +134,7 @@ export async function createAlbumShare(
       token: randomBytes(16).toString("base64url"),
       label,
       logo_url: logoUrl,
+      ...messageColumns(input.messageTitle, input.message),
       allow_download: input.allowDownload !== false,
       expires_at: shareExpiresAt(input.expiresInDays),
       created_by: actor.id,
@@ -118,16 +145,17 @@ export async function createAlbumShare(
   return mapShare(data as unknown as ShareRow);
 }
 
-/** Revogar ou liberar/bloquear o download. A página pública é refeita na hora. */
+/** Revogar, liberar/bloquear o download ou trocar a mensagem. A página pública é refeita na hora. */
 export async function updateAlbumShare(
   actor: Actor,
   shareId: string,
-  patch: { revoke?: unknown; allowDownload?: unknown }
+  patch: { revoke?: unknown; allowDownload?: unknown; messageTitle?: unknown; message?: unknown }
 ): Promise<EventPhotoShare> {
   assertManager(actor);
   const update: Record<string, unknown> = {};
   if (patch.revoke === true) update.revoked_at = new Date().toISOString();
   if (typeof patch.allowDownload === "boolean") update.allow_download = patch.allowDownload;
+  if (patch.message !== undefined) Object.assign(update, messageColumns(patch.messageTitle, patch.message));
   if (Object.keys(update).length === 0) throw new PhotoHttpError(400, "Nada para alterar.");
 
   const db = await getServerDb();
@@ -199,7 +227,7 @@ export async function loadPublicGallery(token: string): Promise<PublicGallery | 
   const db = await getServerDb();
   const { data: share, error } = await db
     .from("event_photo_album_shares")
-    .select("album_id, token, label, logo_url, allow_download, expires_at, revoked_at")
+    .select("album_id, token, label, logo_url, message_title, message, allow_download, expires_at, revoked_at")
     .eq("token", token)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -208,7 +236,7 @@ export async function loadPublicGallery(token: string): Promise<PublicGallery | 
 
   const { data: album, error: albumError } = await db
     .from("event_photo_albums")
-    .select("id, slug, title, description, event_date, event_id, cover_photo_id, is_published")
+    .select("id, slug, title, description, event_date, event_id, cover_photo_id, cover_focus_y, is_published")
     .eq("id", share.album_id)
     .maybeSingle();
   if (albumError) throw new Error(albumError.message);
@@ -252,6 +280,7 @@ export async function loadPublicGallery(token: string): Promise<PublicGallery | 
     token: share.token as string,
     label: share.label as string,
     logoUrl: (share.logo_url as string | null) ?? null,
+    message: mapMessage(share as { message_title: string | null; message: string | null }),
     allowDownload: share.allow_download as boolean,
     expiresAt: (share.expires_at as string | null) ?? null,
     album: {
@@ -262,7 +291,12 @@ export async function loadPublicGallery(token: string): Promise<PublicGallery | 
       location,
     },
     cover: coverRow
-      ? { url: coverRow.preview_url ?? coverRow.public_url, shareImageUrl: shareImageUrl(coverRow.public_url) }
+      ? {
+          url: coverRow.preview_url ?? coverRow.public_url,
+          shareImageUrl: shareImageUrl(coverRow.public_url),
+          focusY: (album.cover_focus_y as number | null) ?? 50,
+          landscape: (coverRow.width ?? 0) > (coverRow.height ?? 0) * 1.2,
+        }
       : null,
     photos,
   };

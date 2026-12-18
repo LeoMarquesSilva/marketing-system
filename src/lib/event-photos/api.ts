@@ -286,7 +286,14 @@ export async function fetchAlbumShares(albumId: string): Promise<EventPhotoShare
 
 export async function createAlbumShare(
   albumId: string,
-  input: { label: string; logoUrl: string | null; allowDownload: boolean; expiresInDays: number | null }
+  input: {
+    label: string;
+    logoUrl: string | null;
+    messageTitle: string;
+    message: string;
+    allowDownload: boolean;
+    expiresInDays: number | null;
+  }
 ): Promise<EventPhotoShare> {
   const data = await jsonRequest<{ share: EventPhotoShare }>(
     `/api/event-photos/albums/${albumId}/shares`,
@@ -298,7 +305,7 @@ export async function createAlbumShare(
 
 export async function updateAlbumShare(
   shareId: string,
-  patch: { revoke?: true; allowDownload?: boolean }
+  patch: { revoke?: true; allowDownload?: boolean; messageTitle?: string; message?: string }
 ): Promise<EventPhotoShare> {
   const data = await jsonRequest<{ share: EventPhotoShare }>(
     `/api/event-photos/shares/${shareId}`,

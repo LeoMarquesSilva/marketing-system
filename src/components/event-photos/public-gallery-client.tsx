@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { EventPhotoLightbox } from "@/components/event-photos/event-photo-lightbox";
 import { PublicGalleryUnavailable } from "@/components/event-photos/public-gallery-unavailable";
 import { formatAlbumDate } from "@/lib/event-photos/domain";
-import { formatBytes, splitIntoParts } from "@/lib/event-photos/share";
+import { formatBytes, shareMessageParagraphs, splitIntoParts, type ShareMessage } from "@/lib/event-photos/share";
 import {
   canSaveZipToDisk,
   downloadZipInMemory,
@@ -377,6 +377,54 @@ function DownloadPanel({ job }: { job: DownloadJob }) {
   );
 }
 
+/** Fio dourado com losango, o mesmo ornamento do convite da festa. */
+function GoldOrnament() {
+  return (
+    <div className="mx-auto flex w-full max-w-[280px] items-center gap-3 text-[#cfab68]" aria-hidden>
+      <span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#cfab68]" />
+      <svg width="46" height="14" viewBox="0 0 46 14" fill="none">
+        <circle cx="4" cy="7" r="1.6" fill="currentColor" />
+        <path d="M10 7c3-4.5 7-4.5 9 0-2 4.5-6 4.5-9 0Z" stroke="currentColor" strokeWidth="1.1" />
+        <path d="M23 2.5 27.5 7 23 11.5 18.5 7 23 2.5Z" fill="currentColor" />
+        <path d="M36 7c-3-4.5-7-4.5-9 0 2 4.5 6 4.5 9 0Z" stroke="currentColor" strokeWidth="1.1" />
+        <circle cx="42" cy="7" r="1.6" fill="currentColor" />
+      </svg>
+      <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#cfab68]" />
+    </div>
+  );
+}
+
+/** O nome do escritório não quebra de linha no meio. */
+const keepFirmName = (text: string) => text.replace(/Bismarchi \| Pires/g, "Bismarchi\u00a0|\u00a0Pires");
+
+/** Recado a quem recebeu o link (ex.: agradecimento pela presença), entre a capa e as fotos. */
+function GuestMessage({ message }: { message: ShareMessage }) {
+  return (
+    <section
+      aria-label={message.title ?? "Mensagem"}
+      className="bg-[radial-gradient(ellipse_at_top_left,#f3e7d3_0%,transparent_48%),radial-gradient(ellipse_at_bottom_right,#f3e7d3_0%,transparent_42%)] px-6 py-14 text-center sm:py-20"
+    >
+      <div className="mx-auto max-w-2xl">
+        {message.title && (
+          <h2 className="text-balance font-[family-name:var(--font-galeria-display)] text-[clamp(2.4rem,6.5vw,4rem)] uppercase leading-[0.95] tracking-[0.01em] text-[#B98D45]">
+            {keepFirmName(message.title)}
+          </h2>
+        )}
+        <div className="mt-6">
+          <GoldOrnament />
+        </div>
+        <div className="mt-7 space-y-5 text-pretty text-[15.5px] leading-[1.8] text-[#26323d] sm:text-[17px]">
+          {shareMessageParagraphs(message.body).map((paragraph, index) => (
+            <p key={index} className="whitespace-pre-line">
+              {keepFirmName(paragraph)}
+            </p>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function PublicGalleryClient({ gallery }: { gallery: PublicGallery }) {
   useRecordOpen(gallery.token);
   const { album, photos } = gallery;
@@ -425,7 +473,14 @@ export function PublicGalleryClient({ gallery }: { gallery: PublicGallery }) {
             src={gallery.cover.url}
             alt=""
             fetchPriority="high"
-            className="absolute inset-0 -z-20 h-full w-full object-cover"
+            style={{ objectPosition: `50% ${gallery.cover.focusY}%` }}
+            className={cn(
+              "absolute -z-20 object-cover",
+              gallery.cover.landscape
+                ? // Celular: a foto deitada fica no alto, quase inteira, e se dissolve no azul.
+                  "max-sm:left-1/2 max-sm:top-0 max-sm:h-auto max-sm:w-[132%] max-sm:max-w-none max-sm:-translate-x-1/2 max-sm:[mask-image:linear-gradient(180deg,#000_68%,transparent_100%)] sm:inset-0 sm:h-full sm:w-full"
+                : "inset-0 h-full w-full"
+            )}
           />
         )}
         <div
@@ -483,6 +538,8 @@ export function PublicGalleryClient({ gallery }: { gallery: PublicGallery }) {
           </div>
         </div>
       </header>
+
+      {gallery.message && <GuestMessage message={gallery.message} />}
 
       <section ref={gridRef} className="scroll-mt-0" aria-label="Fotos">
         <div className="sticky top-0 z-30 border-b border-[#e6dccb] bg-[#FCF9F5]/92 backdrop-blur-md">

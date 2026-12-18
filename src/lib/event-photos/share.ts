@@ -10,6 +10,8 @@ export const GALLERY_PATH_PREFIX = "/galeria";
 export const SHARE_EXPIRY_OPTIONS = [30, 90, 365, null] as const;
 export const SHARE_DEFAULT_EXPIRY_DAYS = 90;
 export const SHARE_LABEL_MAX = 120;
+export const SHARE_MESSAGE_TITLE_MAX = 80;
+export const SHARE_MESSAGE_MAX = 1500;
 /** Fora do Chrome/Edge o ZIP é montado na memória: cada parte fica abaixo disso. */
 export const ZIP_PART_MAX_BYTES = 450 * 1024 * 1024;
 
@@ -51,6 +53,38 @@ export function normalizeShareLabel(raw: unknown): string | null {
   const label = raw.replace(/\s+/g, " ").trim();
   if (!label || label.length > SHARE_LABEL_MAX) return null;
   return label;
+}
+
+export interface ShareMessage {
+  title: string | null;
+  /** Parágrafos separados por linha em branco. */
+  body: string;
+}
+
+/**
+ * Mensagem ao convidado (agradecimento etc.). undefined = inválida (passou do limite ou título sem texto);
+ * null = sem mensagem. Mantém os parágrafos e tira espaço sobrando.
+ */
+export function normalizeShareMessage(rawTitle: unknown, rawBody: unknown): ShareMessage | null | undefined {
+  const title = typeof rawTitle === "string" ? rawTitle.replace(/\s+/g, " ").trim() : "";
+  const body = shareMessageParagraphs(typeof rawBody === "string" ? rawBody : "").join("\n\n");
+  if (!title && !body) return null;
+  if (!body || title.length > SHARE_MESSAGE_TITLE_MAX || body.length > SHARE_MESSAGE_MAX) return undefined;
+  return { title: title || null, body };
+}
+
+export function shareMessageParagraphs(body: string): string[] {
+  return body
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n/)
+    .map((paragraph) =>
+      paragraph
+        .split("\n")
+        .map((line) => line.replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+        .join("\n")
+    )
+    .filter(Boolean);
 }
 
 /** Só aceita logo hospedada no nosso Storage (evita link para imagem de terceiros na página). */

@@ -5,7 +5,7 @@ import { updateAlbumShare } from "@/lib/event-photos/shares-server";
 
 export const dynamic = "force-dynamic";
 
-/** { revoke: true } desativa o link; { allowDownload } libera ou bloqueia o download. */
+/** { revoke: true } desativa o link; { allowDownload } libera ou bloqueia o download; { messageTitle, message } troca a mensagem. */
 export async function PATCH(request: Request, context: { params: Promise<{ shareId: string }> }) {
   try {
     const authUser = await requireAuthenticatedUser();
